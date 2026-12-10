@@ -1,0 +1,35 @@
+<div class="tax-wrap">
+  {% if section.show_hsn_summary is not sameas false and data.hsn_summary %}
+    <div class="label-xs" style="margin-bottom: 2pt;">GST &amp; SAC Summary</div>
+    <table class="inv-table style-{{ tpl.theme.table_style }}">
+      <thead>
+        <tr>
+          <th>SAC</th>
+          <th class="num">Taxable Value</th>
+          {% if data.is_intra_state %}
+            <th class="num">CGST</th>
+            <th class="num">SGST</th>
+          {% else %}
+            <th class="num">IGST</th>
+          {% endif %}
+          <th class="num">Total Tax</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in data.hsn_summary %}
+          <tr>
+            <td>{{ row.sac }} ({{ row.rate_percent }}%)</td>
+            <td class="num">{{ row.taxable_paise | inr }}</td>
+            {% if data.is_intra_state %}
+              <td class="num">{{ row.cgst_paise | inr }}</td>
+              <td class="num">{{ row.sgst_paise | inr }}</td>
+            {% else %}
+              <td class="num">{{ row.igst_paise | inr }}</td>
+            {% endif %}
+            <td class="num">{{ row.total_tax_paise | inr }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% endif %}
+</div>

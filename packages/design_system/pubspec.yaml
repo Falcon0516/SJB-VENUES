@@ -1,0 +1,54 @@
+name: design_system
+description: The Quiet Atrium design system tokens, theme, SVG icon set, brand mark, components, layout, and motion widgets.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.5.0
+  flutter: '>=3.24.0'
+
+resolution: workspace
+
+dependencies:
+  animations: ^2.0.11
+  core: ^0.1.0
+  fl_chart: ^0.70.2
+  flutter:
+    sdk: flutter
+  flutter_animate: ^4.5.2
+  flutter_svg: ^2.0.17
+  intl: ^0.20.2
+  qr_flutter: ^4.1.0
+  video_player: ^2.9.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  mocktail: ^1.0.4
+  very_good_analysis: ^6.0.0
+
+flutter:
+  assets:
+    - assets/brand/
+    - assets/decor/surfaces/
+    - assets/decor/patterns/
+    - assets/decor/overlays/
+    - assets/icons/
+    - assets/splash/
+  fonts:
+    - family: Fraunces
+      fonts:
+        - asset: assets/fonts/Fraunces-Variable.ttf
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Inter-Italic.ttf
+          weight: 400
+          style: italic
+        - asset: assets/fonts/Inter-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Inter-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Inter-Bold.ttf
+          weight: 700

@@ -1,0 +1,22 @@
+{% set opts = section.options or {} %}
+<div class="inst-header {% if opts.get('logo_align') == 'right' %}logo-right{% endif %}">
+  <div class="inst-brand">
+    {% if opts.get('show_logo', True) and data.institution.logo_data_uri %}
+      <img class="inst-logo" src="{{ data.institution.logo_data_uri }}" alt="{{ data.institution.short_name }}" />
+    {% endif %}
+    <div>
+      <div class="inst-name heading-font">{{ data.institution.legal_name }}</div>
+      {% if opts.get('show_address', True) %}
+        <div class="inst-sub">{{ data.institution.address }}</div>
+      {% endif %}
+      <div class="inst-sub">{{ data.institution.email }}{% if data.institution.phone %} | {{ data.institution.phone }}{% endif %}</div>
+    </div>
+  </div>
+  {% if opts.get('show_gstin', True) %}
+    <div class="inst-gst">
+      <div class="label-xs">Supplier Details</div>
+      <div><strong>{{ data.institution.gstin or "GSTIN: to be added" }}</strong></div>
+      <div>State: {{ data.institution.state_code }} - {{ data.institution.state_name }}</div>
+    </div>
+  {% endif %}
+</div>

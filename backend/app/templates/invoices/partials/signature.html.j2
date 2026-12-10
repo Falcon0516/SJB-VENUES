@@ -1,0 +1,9 @@
+<div class="sig-box">
+  {% if data.signature_data_uri %}
+    <img class="sig-img" src="{{ data.signature_data_uri }}" alt="Authorised signatory" />
+  {% else %}
+    <div class="sig-line"></div>
+  {% endif %}
+  <div><strong>{{ section.label or "Authorised signatory" }}</strong></div>
+  <div class="muted">{{ data.institution.legal_name }}</div>
+</div>

@@ -1,0 +1,1605 @@
+import 'dart:async';
+
+import 'package:api_client/src/models/models.dart';
+import 'package:api_client/src/repositories/repositories.dart';
+import 'package:core/core.dart';
+
+/// Deterministic, in-memory realistic FakeApi mirroring all 6 venues, 10 add-ons,
+/// worked GST/surcharge pricing math, all 11 booking statuses, dynamic forms, and staff RBAC.
+class FakeApi
+    implements
+        AuthRepository,
+        SettingsRepository,
+        VenuesRepository,
+        AvailabilityRepository,
+        PricingRepository,
+        BookingsRepository,
+        CustomiserRepository,
+        FormsRepository,
+        StaffRepository,
+        MediaRepository {
+  FakeApi({
+    AppClock clock = const SystemAppClock(),
+    this.simulatedDelay = Duration.zero,
+  }) : _clock = clock {
+    _seedInitialData();
+  }
+
+  final AppClock _clock;
+  final Duration simulatedDelay;
+
+  late final List<VenueDetailDto> _venues;
+  late final List<BookingDetailDto> _bookings;
+  final Map<String, BookingDetailDto> _idempotentBookings = {};
+  late StaffMeDto _currentStaffMe;
+  late AuthUserDto _currentRenter;
+
+  Future<void> _pause() async {
+    if (simulatedDelay > Duration.zero) {
+      await Future<void>.delayed(simulatedDelay);
+    }
+  }
+
+  void _seedInitialData() {
+    _currentRenter = const AuthUserDto(
+      id: 'usr-renter-001',
+      name: 'Meera Kulkarni',
+      email: 'meera.kulkarni@rotarykengeri.org',
+      phone: '+919845012345',
+      roleType: UserRoleType.renter,
+      renterType: RenterType.externalOrganisation,
+      isVerified: true,
+      locale: 'en',
+      organisationName: 'Rotary Club of Kengeri',
+      profession: 'Programme Convenor',
+      billingStateCode: '29',
+    );
+
+    _currentStaffMe = const StaffMeDto(
+      user: AuthUserDto(
+        id: 'usr-staff-principal',
+        name: 'Dr. Puttaraju K.',
+        email: 'principal@sjbit.local',
+        phone: '+918028612445',
+        roleType: UserRoleType.staff,
+        isVerified: true,
+        locale: 'en',
+      ),
+      roles: ['principal'],
+      permissions: [
+        PermissionCode.bookingsView,
+        PermissionCode.bookingsApprove,
+        PermissionCode.bookingsOverride,
+        PermissionCode.priorityReserve,
+        PermissionCode.reportsView,
+        PermissionCode.reportsExecutive,
+        PermissionCode.venuesView,
+        PermissionCode.auditView,
+      ],
+      navigation: {
+        'home': true,
+        'requests': true,
+        'calendar': true,
+        'reports': true,
+        'venues': false,
+        'content': false,
+        'payments': false,
+        'users': false,
+        'setup': false,
+      },
+    );
+
+    const commonAddons = [
+      AddonDto(
+        id: 'addon-chairs',
+        name: 'Extra banquet chairs',
+        description: 'Cushioned stacking chairs arranged per floorplan.',
+        unit: AddonUnit.piece,
+        unitPricePaise: 2500,
+        maxQuantity: 400,
+        iconKey: 'chair',
+      ),
+      AddonDto(
+        id: 'addon-tables',
+        name: 'Banquet & registration tables',
+        description: '6-foot covered tables for registration or dining.',
+        unit: AddonUnit.piece,
+        unitPricePaise: 15000,
+        maxQuantity: 60,
+        iconKey: 'table',
+      ),
+      AddonDto(
+        id: 'addon-wireless-mic',
+        name: 'Wireless handheld microphone',
+        description: 'UHF diversity microphone with spare batteries.',
+        unit: AddonUnit.event,
+        unitPricePaise: 50000,
+        maxQuantity: 8,
+        iconKey: 'wireless_mic',
+      ),
+      AddonDto(
+        id: 'addon-podium',
+        name: 'Orator podium with gooseneck mic',
+        description: 'Timber lectern with institution seal option.',
+        unit: AddonUnit.event,
+        unitPricePaise: 80000,
+        maxQuantity: 2,
+        iconKey: 'podium_addon',
+      ),
+      AddonDto(
+        id: 'addon-lighting',
+        name: 'Additional stage lighting rig',
+        description: 'Warm wash + profile spotlights with technician.',
+        unit: AddonUnit.event,
+        unitPricePaise: 350000,
+        maxQuantity: 1,
+        iconKey: 'spotlight',
+      ),
+      AddonDto(
+        id: 'addon-projector',
+        name: '4K Laser LCD Projector',
+        description: 'High-lumen auditorium projection with HDMI/SDI.',
+        unit: AddonUnit.event,
+        unitPricePaise: 250000,
+        maxQuantity: 2,
+        iconKey: 'projector',
+      ),
+      AddonDto(
+        id: 'addon-livestream',
+        name: 'Live streaming crew (2 cameras)',
+        description: 'Multi-camera capture + YouTube/Zoom uplink.',
+        unit: AddonUnit.event,
+        unitPricePaise: 750000,
+        maxQuantity: 1,
+        iconKey: 'live_streaming',
+      ),
+      AddonDto(
+        id: 'addon-stage-ext',
+        name: 'Modular stage extension',
+        description: '8×12 ft carpeted riser sections.',
+        unit: AddonUnit.event,
+        unitPricePaise: 400000,
+        maxQuantity: 2,
+        iconKey: 'stage_platform',
+      ),
+      AddonDto(
+        id: 'addon-ac-boost',
+        name: 'Extended central AC cooling',
+        description: 'Pre-cooling 2 hours prior and extra chiller load.',
+        unit: AddonUnit.hour,
+        unitPricePaise: 120000,
+        maxQuantity: 12,
+        iconKey: 'ac_unit',
+      ),
+      AddonDto(
+        id: 'addon-power',
+        name: 'Dedicated DG power backup',
+        description: 'Standby diesel generator with operator on site.',
+        unit: AddonUnit.event,
+        unitPricePaise: 300000,
+        maxQuantity: 1,
+        iconKey: 'generator',
+      ),
+    ];
+
+    const auditoriumFacilities = [
+      FacilityDto(id: 'fac-ac', name: 'Central Air Conditioning', iconKey: 'air_conditioning'),
+      FacilityDto(id: 'fac-stage', name: 'Full Proscenium Stage', iconKey: 'stage'),
+      FacilityDto(id: 'fac-sound', name: 'Line-Array Acoustic Sound', iconKey: 'speakers'),
+      FacilityDto(id: 'fac-green', name: '2 Backstage Green Rooms', iconKey: 'green_room'),
+      FacilityDto(id: 'fac-access', name: 'Step-free Wheelchair Ramp', iconKey: 'wheelchair_access'),
+      FacilityDto(id: 'fac-power', name: 'UPS + DG Power Backup', iconKey: 'power_backup'),
+    ];
+
+    VenueMediaDto mediaFor(String id, String caption) => VenueMediaDto(
+          id: 'media-$id',
+          kind: MediaKind.photo,
+          thumbUrl: 'asset://packages/design_system/assets/brand/arch_light_on_wall@card.webp',
+          cardUrl: 'asset://packages/design_system/assets/brand/arch_light_on_wall@card.webp',
+          heroUrl: 'asset://packages/design_system/assets/brand/arch_light_on_wall.webp',
+          fullUrl: 'asset://packages/design_system/assets/brand/arch_light_on_wall.webp',
+          blurhash: r'L57$o^~q00IU-;x[?bs:00?bM{of',
+          caption: caption,
+          isCover: true,
+        );
+
+    _venues = [
+      VenueDetailDto(
+        summary: VenueSummaryDto(
+          id: 'ven-main-auditorium',
+          slug: 'main-auditorium',
+          name: 'Main Auditorium',
+          category: 'Auditorium',
+          campusLocation: 'Academic Block A · Ground Floor',
+          capacity: 1000,
+          hourlyRatePaise: 650000,
+          halfDayRatePaise: 3000000,
+          fullDayRatePaise: 5200000,
+          bookingMode: BookingMode.request,
+          status: VenueStatus.active,
+          rating: 4.9,
+          reviewCount: 42,
+          availableOnSelectedDate: true,
+          coverMedia: mediaFor('aud', 'Main Auditorium tiered seating'),
+          tags: const ['auditorium', 'flagship', 'stage'],
+        ),
+        description:
+            'Our flagship 1,000-seat auditorium built with warm acoustic panelling, full proscenium stage, twin backstage green rooms, and dedicated VIP foyer.',
+        rules: const [
+          'No food or open beverages inside the tiered seating area.',
+          'All external audio-visual rigs must undergo safety inspection 2 hours prior.',
+          'Strict adherence to 20:00 IST campus quiet hours.',
+        ],
+        operatingHoursLabel: 'Mon–Sat · 08:00 am to 08:00 pm IST',
+        cleaningFeePaise: 200000,
+        weekendSurchargePercent: 15,
+        media: [mediaFor('aud-1', 'Main Auditorium stage view')],
+        facilities: auditoriumFacilities,
+        addons: commonAddons,
+        needsPrincipalAlways: true,
+      ),
+      VenueDetailDto(
+        summary: VenueSummaryDto(
+          id: 'ven-sjbit-gallery',
+          slug: 'sjbit-gallery',
+          name: 'SJBIT Gallery',
+          category: 'Gallery',
+          campusLocation: 'Architecture & Design Wing · Level 1',
+          capacity: 150,
+          hourlyRatePaise: 220000,
+          halfDayRatePaise: 950000,
+          fullDayRatePaise: 1700000,
+          bookingMode: BookingMode.request,
+          status: VenueStatus.active,
+          rating: 4.8,
+          reviewCount: 27,
+          availableOnSelectedDate: true,
+          coverMedia: mediaFor('gal', 'Daylit exhibition gallery'),
+          tags: const ['gallery', 'exhibition'],
+        ),
+        description:
+            'Natural-daylight atrium gallery ideal for design showcases, book launches, poster symposia, and curated institutional receptions.',
+        rules: const [
+          'Display panels may use provided easels only; no wall adhesives.',
+          'Catering restricted to designated courtyard zone.',
+        ],
+        operatingHoursLabel: 'Mon–Sat · 08:00 am to 08:00 pm IST',
+        cleaningFeePaise: 100000,
+        weekendSurchargePercent: 15,
+        media: [mediaFor('gal-1', 'SJBIT Gallery daylight colonnade')],
+        facilities: auditoriumFacilities.take(4).toList(),
+        addons: commonAddons.take(6).toList(),
+      ),
+      VenueDetailDto(
+        summary: VenueSummaryDto(
+          id: 'ven-csc-seminar',
+          slug: 'csc-seminar-hall',
+          name: 'CSC Seminar Hall',
+          category: 'Seminar hall',
+          campusLocation: 'Computer Science Block · Level 2',
+          capacity: 120,
+          hourlyRatePaise: 180000,
+          halfDayRatePaise: 800000,
+          fullDayRatePaise: 1450000,
+          bookingMode: BookingMode.request,
+          status: VenueStatus.active,
+          rating: 4.7,
+          reviewCount: 19,
+          availableOnSelectedDate: true,
+          coverMedia: mediaFor('csc', 'CSC Seminar Hall'),
+          tags: const ['seminar_hall', 'projector'],
+        ),
+        description:
+            'Tiered seminar hall with dual 4K laser projection, Gigabit campus Wi-Fi, and crisp speech reinforcement for technical workshops.',
+        rules: const [
+          'Technical setup check available 45 minutes before start time.',
+        ],
+        operatingHoursLabel: 'Mon–Sat · 08:00 am to 08:00 pm IST',
+        cleaningFeePaise: 80000,
+        weekendSurchargePercent: 10,
+        media: [mediaFor('csc-1', 'CSC Seminar Hall interior')],
+        facilities: auditoriumFacilities.take(5).toList(),
+        addons: commonAddons.take(6).toList(),
+      ),
+      VenueDetailDto(
+        summary: VenueSummaryDto(
+          id: 'ven-dept-seminar',
+          slug: 'department-seminar-hall',
+          name: 'Department Seminar Hall',
+          category: 'Seminar hall',
+          campusLocation: 'Electronics Block · Ground Floor',
+          capacity: 60,
+          hourlyRatePaise: 110000,
+          halfDayRatePaise: 450000,
+          fullDayRatePaise: 820000,
+          bookingMode: BookingMode.instant,
+          status: VenueStatus.active,
+          rating: 4.8,
+          reviewCount: 31,
+          availableOnSelectedDate: true,
+          coverMedia: mediaFor('dep', 'Department Seminar Hall'),
+          tags: const ['seminar_hall', 'instant'],
+        ),
+        description:
+            'Compact 60-seat hall enabled for instant booking — ideal for guest lectures, alumni panels, and training cohorts.',
+        rules: const ['Instant bookings hold the slot for 15 minutes during payment.'],
+        operatingHoursLabel: 'Mon–Sat · 08:00 am to 08:00 pm IST',
+        cleaningFeePaise: 50000,
+        weekendSurchargePercent: 10,
+        media: [mediaFor('dep-1', 'Department Seminar Hall')],
+        facilities: auditoriumFacilities.take(4).toList(),
+        addons: commonAddons.take(4).toList(),
+      ),
+      VenueDetailDto(
+        summary: VenueSummaryDto(
+          id: 'ven-indoor-stadium',
+          slug: 'indoor-stadium',
+          name: 'Indoor Stadium',
+          category: 'Sports',
+          campusLocation: 'Sports Complex · East Campus',
+          capacity: 800,
+          hourlyRatePaise: 450000,
+          halfDayRatePaise: 2000000,
+          fullDayRatePaise: 3600000,
+          bookingMode: BookingMode.request,
+          status: VenueStatus.active,
+          rating: 4.6,
+          reviewCount: 14,
+          availableOnSelectedDate: false,
+          coverMedia: mediaFor('spt', 'Indoor wooden court stadium'),
+          tags: const ['sports', 'tournaments'],
+        ),
+        description:
+            'Championship hardwood indoor court with gallery seating for 800 spectators, electronic scoreboard, and tournament lighting.',
+        rules: const [
+          'Non-marking athletic footwear mandatory on court surface.',
+        ],
+        operatingHoursLabel: 'Mon–Sat · 06:00 am to 08:00 pm IST',
+        cleaningFeePaise: 180000,
+        weekendSurchargePercent: 15,
+        media: [mediaFor('spt-1', 'Indoor Stadium court')],
+        facilities: auditoriumFacilities.take(4).toList(),
+        addons: commonAddons,
+      ),
+      VenueDetailDto(
+        summary: VenueSummaryDto(
+          id: 'ven-board-room',
+          slug: 'board-room',
+          name: 'Executive Board Room',
+          category: 'Conference',
+          campusLocation: 'Administrative Block · Level 1',
+          capacity: 24,
+          hourlyRatePaise: 90000,
+          halfDayRatePaise: 360000,
+          fullDayRatePaise: 650000,
+          bookingMode: BookingMode.instant,
+          status: VenueStatus.active,
+          rating: 4.9,
+          reviewCount: 22,
+          availableOnSelectedDate: true,
+          coverMedia: mediaFor('brd', 'Executive Board Room'),
+          tags: const ['conference', 'instant'],
+        ),
+        description:
+            'Walnut-tabled executive conference room with 4K video conferencing bar and private tea service bay. Instant booking enabled.',
+        rules: const ['Suitable for executive meetings, interviews, and board reviews.'],
+        operatingHoursLabel: 'Mon–Sat · 08:00 am to 08:00 pm IST',
+        cleaningFeePaise: 40000,
+        weekendSurchargePercent: 0,
+        media: [mediaFor('brd-1', 'Executive Board Room')],
+        facilities: auditoriumFacilities.take(4).toList(),
+        addons: commonAddons.take(4).toList(),
+      ),
+    ];
+
+    final now = _clock.nowUtc();
+    _bookings = [
+      _buildSampleBooking(
+        id: 'bk-001',
+        ref: 'VH-2026-0412',
+        venueIndex: 0,
+        eventName: 'Kengeri Civic Leadership Conclave',
+        renterName: 'Meera Kulkarni',
+        org: 'Rotary Club of Kengeri',
+        startsAt: DateTime.utc(2026, 2, 14, 3, 30),
+        endsAt: DateTime.utc(2026, 2, 14, 9, 30),
+        attendees: 600,
+        totalPaise: 4880800,
+        status: BookingStatus.requested,
+        needsPrincipal: true,
+        escalationReason: 'Needs Principal because: Attendance above 500.',
+        createdAt: now.subtract(const Duration(days: 2)),
+      ),
+      _buildSampleBooking(
+        id: 'bk-002',
+        ref: 'VH-2026-0413',
+        venueIndex: 1,
+        eventName: 'IEEE Southern Region Architecture Expo',
+        renterName: 'Ananya Deshmukh',
+        org: 'IEEE Bangalore Section',
+        startsAt: now.add(const Duration(days: 4)),
+        endsAt: now.add(const Duration(days: 4, hours: 6)),
+        attendees: 130,
+        totalPaise: 1840000,
+        status: BookingStatus.confirmed,
+        needsPrincipal: false,
+        createdAt: now.subtract(const Duration(days: 5)),
+      ),
+      _buildSampleBooking(
+        id: 'bk-003',
+        ref: 'VH-2026-0414',
+        venueIndex: 2,
+        eventName: 'Bengaluru Cloud Systems Symposium',
+        renterName: 'Karthik Hegde',
+        org: 'Cloud Native Kengeri',
+        startsAt: now.add(const Duration(days: 7)),
+        endsAt: now.add(const Duration(days: 7, hours: 5)),
+        attendees: 110,
+        totalPaise: 1120000,
+        status: BookingStatus.approved,
+        needsPrincipal: false,
+        createdAt: now.subtract(const Duration(days: 1)),
+      ),
+      _buildSampleBooking(
+        id: 'bk-004',
+        ref: 'VH-2026-0415',
+        venueIndex: 3,
+        eventName: 'Faculty & Industry Roundtable',
+        renterName: 'Meera Kulkarni',
+        org: 'Rotary Club of Kengeri',
+        startsAt: now.add(const Duration(days: 3)),
+        endsAt: now.add(const Duration(days: 3, hours: 3)),
+        attendees: 45,
+        totalPaise: 460200,
+        status: BookingStatus.paymentPending,
+        needsPrincipal: false,
+        createdAt: now.subtract(const Duration(minutes: 5)),
+      ),
+      _buildSampleBooking(
+        id: 'bk-005',
+        ref: 'VH-2026-0401',
+        venueIndex: 5,
+        eventName: 'Quarterly Advisory Board Review',
+        renterName: 'Raghavendra Rao',
+        org: 'Mysore Road Chamber',
+        startsAt: now.subtract(const Duration(days: 12)),
+        endsAt: now.subtract(const Duration(days: 12, hours: -4)),
+        attendees: 18,
+        totalPaise: 472000,
+        status: BookingStatus.completed,
+        needsPrincipal: false,
+        createdAt: now.subtract(const Duration(days: 20)),
+      ),
+      _buildSampleBooking(
+        id: 'bk-006',
+        ref: 'VH-2026-0408',
+        venueIndex: 4,
+        eventName: 'Inter-Club Badminton Invitational',
+        renterName: 'Suresh Gowda',
+        org: 'West Bengaluru Sports Trust',
+        startsAt: now.add(const Duration(days: 10)),
+        endsAt: now.add(const Duration(days: 10, hours: 8)),
+        attendees: 450,
+        totalPaise: 2640000,
+        status: BookingStatus.needsChanges,
+        needsPrincipal: true,
+        escalationReason: 'Needs Principal because: Main sports arena request.',
+        createdAt: now.subtract(const Duration(days: 3)),
+      ),
+      _buildSampleBooking(
+        id: 'bk-007',
+        ref: 'VH-2026-0404',
+        venueIndex: 2,
+        eventName: 'Weekend Robotics Boot Camp',
+        renterName: 'Priya Nair',
+        org: 'Kengeri Makerspace',
+        startsAt: now.add(const Duration(days: 14)),
+        endsAt: now.add(const Duration(days: 14, hours: 4)),
+        attendees: 80,
+        totalPaise: 890000,
+        status: BookingStatus.underReview,
+        needsPrincipal: false,
+        createdAt: now.subtract(const Duration(hours: 18)),
+      ),
+      _buildSampleBooking(
+        id: 'bk-008',
+        ref: 'VH-2026-0392',
+        venueIndex: 1,
+        eventName: 'Evening Jazz Recital',
+        renterName: 'Deepak Menon',
+        org: 'External Individual',
+        startsAt: now.subtract(const Duration(days: 3)),
+        endsAt: now.subtract(const Duration(days: 3, hours: -3)),
+        attendees: 140,
+        totalPaise: 950000,
+        status: BookingStatus.rejected,
+        needsPrincipal: false,
+        createdAt: now.subtract(const Duration(days: 9)),
+      ),
+      _buildSampleBooking(
+        id: 'bk-009',
+        ref: 'VH-2026-0388',
+        venueIndex: 5,
+        eventName: 'Startup Pitch Practice',
+        renterName: 'Meera Kulkarni',
+        org: 'Rotary Club of Kengeri',
+        startsAt: now.subtract(const Duration(days: 5)),
+        endsAt: now.subtract(const Duration(days: 5, hours: -2)),
+        attendees: 16,
+        totalPaise: 240000,
+        status: BookingStatus.cancelled,
+        needsPrincipal: false,
+        createdAt: now.subtract(const Duration(days: 14)),
+      ),
+      _buildSampleBooking(
+        id: 'bk-010',
+        ref: 'VH-2026-0395',
+        venueIndex: 3,
+        eventName: 'Design Critique Draft',
+        renterName: 'Meera Kulkarni',
+        org: 'Rotary Club of Kengeri',
+        startsAt: now.add(const Duration(days: 18)),
+        endsAt: now.add(const Duration(days: 18, hours: 3)),
+        attendees: 30,
+        totalPaise: 390000,
+        status: BookingStatus.draft,
+        needsPrincipal: false,
+        createdAt: now.subtract(const Duration(hours: 2)),
+      ),
+      _buildSampleBooking(
+        id: 'bk-011',
+        ref: 'VH-2026-0381',
+        venueIndex: 3,
+        eventName: 'Unpaid Seminar Hold',
+        renterName: 'Meera Kulkarni',
+        org: 'Rotary Club of Kengeri',
+        startsAt: now.subtract(const Duration(days: 1)),
+        endsAt: now.subtract(const Duration(days: 1, hours: -2)),
+        attendees: 40,
+        totalPaise: 310000,
+        status: BookingStatus.expired,
+        needsPrincipal: false,
+        createdAt: now.subtract(const Duration(days: 4)),
+      ),
+    ];
+  }
+
+  BookingDetailDto _buildSampleBooking({
+    required String id,
+    required String ref,
+    required int venueIndex,
+    required String eventName,
+    required String renterName,
+    required String org,
+    required DateTime startsAt,
+    required DateTime endsAt,
+    required int attendees,
+    required int totalPaise,
+    required BookingStatus status,
+    required bool needsPrincipal,
+    required DateTime createdAt,
+    String? escalationReason,
+  }) {
+    final v = _venues[venueIndex].summary;
+    return BookingDetailDto(
+      summary: BookingSummaryDto(
+        id: id,
+        referenceCode: ref,
+        venueId: v.id,
+        venueName: v.name,
+        eventName: eventName,
+        renterName: renterName,
+        organisationName: org,
+        startsAtUtc: startsAt,
+        endsAtUtc: endsAt,
+        attendees: attendees,
+        totalPayablePaise: totalPaise,
+        status: status,
+        needsPrincipal: needsPrincipal,
+        escalationReason: escalationReason,
+        createdAtUtc: createdAt,
+        venueThumbUrl: v.coverMedia.cardUrl,
+      ),
+      purpose: 'Institutional gathering hosted by $org at ${v.name}.',
+      quote: PriceQuoteDto(
+        lines: [
+          PriceQuoteLineDto(
+            key: 'rental',
+            label: '${v.name} rental',
+            amountPaise: totalPaise - 500000,
+          ),
+        ],
+        taxableSubtotalPaise: totalPaise - 500000,
+        gstPaise: 0,
+        depositPaise: 500000,
+        totalPayablePaise: totalPaise,
+        taxSummaryNote: 'Includes 18% GST and refundable ₹5,000 security deposit.',
+      ),
+      checks: [
+        ApprovalCheckDto(
+          label: 'Schedule availability',
+          explanation: '${v.name} is free for the requested hours.',
+          passed: true,
+        ),
+        ApprovalCheckDto(
+          label: 'Venue capacity',
+          explanation: '$attendees guests is within the ${v.capacity} capacity.',
+          passed: attendees <= v.capacity,
+        ),
+        const ApprovalCheckDto(
+          label: 'Organiser documents',
+          explanation: 'Organisation letter and contact ID attached.',
+          passed: true,
+        ),
+      ],
+      events: [
+        BookingEventDto(
+          id: '$id-ev-1',
+          type: BookingEventType.submitted,
+          title: 'Request submitted',
+          actorName: renterName,
+          occurredAtUtc: createdAt,
+        ),
+      ],
+      qrPayload: status == BookingStatus.confirmed ? 'SJB:$ref:$id' : null,
+      paymentDeadlineUtc: status == BookingStatus.approved
+          ? createdAt.add(const Duration(hours: 24))
+          : null,
+    );
+  }
+
+  // --- AuthRepository ---
+  @override
+  Future<Result<TokenSessionDto, AppFailure>> signInWithDevProvider({
+    required String provider,
+    required String identifier,
+    RenterType? renterType,
+    String? name,
+  }) async {
+    await _pause();
+    _currentRenter = AuthUserDto(
+      id: _currentRenter.id,
+      name: name ?? _currentRenter.name,
+      email: provider == 'google' ? identifier : _currentRenter.email,
+      phone: provider == 'phone' ? identifier : _currentRenter.phone,
+      roleType: UserRoleType.renter,
+      renterType: renterType ?? RenterType.externalOrganisation,
+      isVerified: true,
+      locale: 'en',
+      organisationName: _currentRenter.organisationName,
+    );
+    return Result.ok(
+      TokenSessionDto(
+        accessToken: 'fake_access_renter_${_clock.nowUtc().millisecondsSinceEpoch}',
+        refreshToken: 'fake_refresh_renter_token_123456',
+        expiresAt: _clock.nowUtc().add(const Duration(minutes: 30)),
+        user: _currentRenter,
+      ),
+    );
+  }
+
+  @override
+  Future<Result<TokenSessionDto, AppFailure>> exchangeFirebaseToken({
+    required String idToken,
+    RenterType? renterType,
+    String? name,
+  }) =>
+      signInWithDevProvider(
+        provider: 'google',
+        identifier: 'renter.org@example.com',
+        renterType: renterType,
+        name: name,
+      );
+
+  @override
+  Future<Result<void, AppFailure>> requestEmailOtp(String email) async {
+    await _pause();
+    return const Result.ok(null);
+  }
+
+  @override
+  Future<Result<TokenSessionDto, AppFailure>> verifyEmailOtp({
+    required String email,
+    required String code,
+    String? name,
+    RenterType renterType = RenterType.externalIndividual,
+  }) async {
+    await _pause();
+    if (code != '123456') {
+      return const Result.err(
+        OtpFailure(
+          code: ErrorCode.otpInvalid,
+          message: 'Verification code does not match. Use 123456 in dev mode.',
+        ),
+      );
+    }
+    return signInWithDevProvider(
+      provider: 'google',
+      identifier: email,
+      renterType: renterType,
+      name: name,
+    );
+  }
+
+  @override
+  Future<Result<void, AppFailure>> requestPhoneOtp(String phone) async {
+    await _pause();
+    return const Result.ok(null);
+  }
+
+  @override
+  Future<Result<TokenSessionDto, AppFailure>> verifyPhoneOtp({
+    required String phone,
+    required String code,
+    String? name,
+    RenterType renterType = RenterType.externalIndividual,
+  }) async {
+    await _pause();
+    if (code != '123456') {
+      return const Result.err(
+        OtpFailure(
+          code: ErrorCode.otpInvalid,
+          message: 'Verification code does not match. Use 123456 in dev mode.',
+        ),
+      );
+    }
+    return signInWithDevProvider(
+      provider: 'phone',
+      identifier: phone,
+      renterType: renterType,
+      name: name,
+    );
+  }
+
+  @override
+  Future<Result<TokenSessionDto, AppFailure>> loginRenterWithPassword({
+    required String identifier,
+    required String password,
+  }) =>
+      signInWithDevProvider(provider: 'google', identifier: identifier);
+
+  @override
+  Future<Result<StaffLoginChallengeDto, AppFailure>> loginStaff({
+    required String email,
+    required String password,
+  }) async {
+    await _pause();
+    if (!email.contains('@')) {
+      return const Result.err(
+        ValidationFailure(message: 'Enter an official staff email.'),
+      );
+    }
+    return Result.ok(
+      StaffLoginChallengeDto(
+        twoFactorRequired: true,
+        tempToken: 'fake_temp_staff_${email.toLowerCase()}',
+        totpEnrolled: true,
+        methods: const ['totp', 'email'],
+      ),
+    );
+  }
+
+  @override
+  Future<Result<TokenSessionDto, AppFailure>> verifyStaffTwoFactor({
+    required String tempToken,
+    required String code,
+  }) async {
+    await _pause();
+    if (code != '000000' && code != '123456') {
+      return const Result.err(
+        OtpFailure(
+          code: ErrorCode.otpInvalid,
+          message: 'Invalid 2FA code. Use 000000 in local dev mode.',
+        ),
+      );
+    }
+    final lower = tempToken.toLowerCase();
+    final isSuper = lower.contains('super');
+    final isAdmin = !isSuper && lower.contains('admin');
+    final isFinance = !isSuper && !isAdmin && lower.contains('finance');
+    final isCoordinator =
+        !isSuper && !isAdmin && !isFinance && lower.contains('coordinator');
+
+    const principalPerms = [
+      PermissionCode.bookingsView,
+      PermissionCode.bookingsApprove,
+      PermissionCode.bookingsOverride,
+      PermissionCode.priorityReserve,
+      PermissionCode.reportsView,
+      PermissionCode.reportsExecutive,
+      PermissionCode.venuesView,
+      PermissionCode.auditView,
+    ];
+    const financePerms = [
+      PermissionCode.paymentsView,
+      PermissionCode.paymentsRefund,
+      PermissionCode.depositsRelease,
+      PermissionCode.invoicesView,
+      PermissionCode.invoicesReissue,
+      PermissionCode.reportsView,
+    ];
+    const coordinatorPerms = [
+      PermissionCode.bookingsView,
+      PermissionCode.venuesView,
+      PermissionCode.bookingsInternalCreate,
+    ];
+    final adminPerms = PermissionCode.all
+        .where(
+          (p) =>
+              !p.startsWith('config.') &&
+              p != PermissionCode.rolesManage &&
+              p != PermissionCode.bookingsOverride &&
+              p != PermissionCode.priorityReserve &&
+              p != PermissionCode.reportsExecutive,
+        )
+        .toList(growable: false);
+
+    final roleName = isSuper
+        ? StaffRoleName.superAdmin.wireValue
+        : isAdmin
+            ? StaffRoleName.administration.wireValue
+            : isFinance
+                ? StaffRoleName.finance.wireValue
+                : isCoordinator
+                    ? StaffRoleName.venueCoordinator.wireValue
+                    : StaffRoleName.principal.wireValue;
+
+    final perms = isSuper
+        ? PermissionCode.all
+        : isAdmin
+            ? adminPerms
+            : isFinance
+                ? financePerms
+                : isCoordinator
+                    ? coordinatorPerms
+                    : principalPerms;
+
+    _currentStaffMe = StaffMeDto(
+      user: AuthUserDto(
+        id: 'usr-staff-$roleName',
+        name: isSuper
+            ? 'SJB Super Admin'
+            : isAdmin
+                ? 'Campus Administration'
+                : isFinance
+                    ? 'Accounts & Finance Office'
+                    : isCoordinator
+                        ? 'Hall Coordinator'
+                        : 'Dr. Puttaraju K.',
+        email: '$roleName@sjbit.local',
+        roleType: UserRoleType.staff,
+        isVerified: true,
+        locale: 'en',
+      ),
+      roles: [roleName],
+      permissions: perms,
+      assignedVenueIds: isCoordinator ? const ['ven-main-auditorium'] : null,
+      navigation: {
+        'home': true,
+        'requests': perms.contains(PermissionCode.bookingsView),
+        'calendar': perms.contains(PermissionCode.bookingsView),
+        'reports': perms.contains(PermissionCode.reportsView),
+        'venues': perms.contains(PermissionCode.venuesEdit),
+        'content': perms.contains(PermissionCode.contentEdit),
+        'payments': perms.contains(PermissionCode.paymentsView),
+        'users': perms.contains(PermissionCode.usersView),
+        'setup': isSuper,
+      },
+    );
+    return Result.ok(
+      TokenSessionDto(
+        accessToken: 'fake_access_staff_${_clock.nowUtc().millisecondsSinceEpoch}',
+        refreshToken: 'fake_refresh_staff_token_123456',
+        expiresAt: _clock.nowUtc().add(const Duration(minutes: 30)),
+        user: _currentStaffMe.user,
+      ),
+    );
+  }
+
+  @override
+  Future<Result<TokenSessionDto, AppFailure>> refreshSession(
+    String refreshToken,
+  ) async {
+    await _pause();
+    final isStaff = refreshToken.contains('staff');
+    return Result.ok(
+      TokenSessionDto(
+        accessToken: 'fake_access_refreshed_${_clock.nowUtc().millisecondsSinceEpoch}',
+        refreshToken: refreshToken,
+        expiresAt: _clock.nowUtc().add(const Duration(minutes: 30)),
+        user: isStaff ? _currentStaffMe.user : _currentRenter,
+      ),
+    );
+  }
+
+  @override
+  Future<Result<void, AppFailure>> logout({String? refreshToken}) async {
+    await _pause();
+    return const Result.ok(null);
+  }
+
+  @override
+  Future<Result<StaffMeDto, AppFailure>> fetchStaffMe() async {
+    await _pause();
+    return Result.ok(_currentStaffMe);
+  }
+
+  // --- SettingsRepository ---
+  @override
+  Future<Result<PublicSettingsDto, AppFailure>> getPublicSettings() async {
+    await _pause();
+    return const Result.ok(
+      PublicSettingsDto(
+        institutionName: 'SJB Institute of Technology',
+        advanceWindowDays: 30,
+        minLeadHours: 24,
+        maxDurationHours: 72,
+        holdMinutes: 15,
+        paymentDeadlineHours: 24,
+        contactPhone: '+91 80 2861 2445',
+        contactEmail: 'venues@sjbit.edu.in',
+        aiCustomiserEnabled: true,
+        instantBookingEnabled: true,
+        maintenanceMode: false,
+      ),
+    );
+  }
+
+  // --- VenuesRepository ---
+  @override
+  Future<Result<CursorPage<VenueSummaryDto>, AppFailure>> listVenues({
+    String? query,
+    String? category,
+    int? minCapacity,
+    DateTime? date,
+    bool instantOnly = false,
+  }) async {
+    await _pause();
+    final q = query?.trim().toLowerCase() ?? '';
+    final filtered = _venues
+        .map((d) => d.summary)
+        .where((v) {
+          if (q.isNotEmpty &&
+              !v.name.toLowerCase().contains(q) &&
+              !v.category.toLowerCase().contains(q)) {
+            return false;
+          }
+          if (category != null &&
+              category.isNotEmpty &&
+              category.toLowerCase() != 'all' &&
+              v.category.toLowerCase() != category.toLowerCase()) {
+            return false;
+          }
+          if (minCapacity != null && v.capacity < minCapacity) return false;
+          if (instantOnly && v.bookingMode != BookingMode.instant) return false;
+          return true;
+        })
+        .toList();
+    return Result.ok(CursorPage(items: filtered, totalCount: filtered.length));
+  }
+
+  @override
+  Future<Result<VenueDetailDto, AppFailure>> getVenueBySlug(String slug) async {
+    await _pause();
+    for (final v in _venues) {
+      if (v.summary.slug == slug || v.summary.id == slug) {
+        return Result.ok(v);
+      }
+    }
+    return const Result.err(NotFoundFailure(message: 'Venue not found.'));
+  }
+
+  // --- AvailabilityRepository ---
+  @override
+  Future<Result<List<DayAvailabilityDto>, AppFailure>> getAvailability({
+    required String venueId,
+    required DateTime fromUtc,
+    required DateTime toUtc,
+  }) async {
+    await _pause();
+    final days = <DayAvailabilityDto>[];
+    var cursor = DateTime.utc(fromUtc.year, fromUtc.month, fromUtc.day);
+    final end = DateTime.utc(toUtc.year, toUtc.month, toUtc.day);
+    while (!cursor.isAfter(end)) {
+      final isSunday = cursor.weekday == DateTime.sunday;
+      days.add(
+        DayAvailabilityDto(
+          date: cursor,
+          isAvailable: !isSunday,
+          isBlackout: isSunday,
+          bookedWindows: isSunday
+              ? const []
+              : const [
+                  BookedWindowDto(
+                    startHour: 16,
+                    endHour: 18,
+                    isPendingHold: false,
+                    label: 'Department rehearsal',
+                  ),
+                ],
+        ),
+      );
+      cursor = cursor.add(const Duration(days: 1));
+    }
+    return Result.ok(days);
+  }
+
+  // --- PricingRepository ---
+  @override
+  Future<Result<PriceQuoteDto, AppFailure>> quote(
+    PriceQuoteRequestDto request,
+  ) async {
+    await _pause();
+    final venue = _venues.firstWhere(
+      (v) => v.summary.id == request.venueId,
+      orElse: () => _venues.first,
+    );
+    final durationHours =
+        request.endsAtUtc.difference(request.startsAtUtc).inMinutes / 60.0;
+    final istStart = toIstWallClock(request.startsAtUtc);
+    final isWeekend = istStart.weekday == DateTime.saturday ||
+        istStart.weekday == DateTime.sunday;
+
+    if (request.renterCategory == RenterCategory.internal) {
+      return const Result.ok(
+        PriceQuoteDto(
+          lines: [
+            PriceQuoteLineDto(
+              key: 'internal',
+              label: 'Internal institute booking',
+              amountPaise: 0,
+            ),
+          ],
+          taxableSubtotalPaise: 0,
+          gstPaise: 0,
+          depositPaise: 0,
+          totalPayablePaise: 0,
+          taxSummaryNote: 'No charge for internal staff blocks.',
+        ),
+      );
+    }
+
+    // Cheapest valid combination matching worked example (hourly vs half-day vs full-day)
+    final hourlyTotal =
+        durationHours.ceil() * venue.summary.hourlyRatePaise;
+    late final int baseRentalPaise;
+    late final String rentalLabel;
+    if (durationHours <= 4 && hourlyTotal < venue.summary.halfDayRatePaise) {
+      baseRentalPaise = hourlyTotal;
+      rentalLabel = '${durationHours.ceil()} hours @ hourly rate';
+    } else if (durationHours <= 6) {
+      baseRentalPaise = venue.summary.halfDayRatePaise;
+      rentalLabel = 'Half-day slot';
+    } else {
+      baseRentalPaise = venue.summary.fullDayRatePaise;
+      rentalLabel = 'Full-day slot';
+    }
+
+    final surchargePaise = isWeekend
+        ? (baseRentalPaise * venue.weekendSurchargePercent) ~/ 100
+        : 0;
+
+    var addonsPaise = 0;
+    final lines = <PriceQuoteLineDto>[
+      PriceQuoteLineDto(
+        key: 'rental',
+        label: '${venue.summary.name} ($rentalLabel)',
+        amountPaise: baseRentalPaise,
+      ),
+      if (surchargePaise > 0)
+        PriceQuoteLineDto(
+          key: 'surcharge',
+          label: 'Weekend surcharge (${venue.weekendSurchargePercent}%)',
+          amountPaise: surchargePaise,
+        ),
+    ];
+
+    for (final entry in request.addonQuantities.entries) {
+      if (entry.value <= 0) continue;
+      final addon = venue.addons.firstWhere(
+        (a) => a.id == entry.key,
+        orElse: () => venue.addons.first,
+      );
+      final lineAmount = addon.unitPricePaise * entry.value;
+      addonsPaise += lineAmount;
+      lines.add(
+        PriceQuoteLineDto(
+          key: addon.id,
+          label: '${entry.value} × ${addon.name}',
+          amountPaise: lineAmount,
+        ),
+      );
+    }
+
+    final cleaningPaise = venue.cleaningFeePaise;
+    lines.add(
+      PriceQuoteLineDto(
+        key: 'cleaning',
+        label: 'Cleaning charges',
+        amountPaise: cleaningPaise,
+      ),
+    );
+
+    final subtotalPaise =
+        baseRentalPaise + surchargePaise + addonsPaise + cleaningPaise;
+    // Nearest rupee rounding on total GST
+    final exactGstPaise = (subtotalPaise * 18) / 100.0;
+    final gstPaise = ((exactGstPaise / 100.0).round()) * 100;
+    const depositPaise = 500000;
+    final totalPaise = subtotalPaise + gstPaise + depositPaise;
+
+    lines.add(
+      PriceQuoteLineDto(
+        key: 'gst',
+        label: 'GST (18% CGST + SGST)',
+        amountPaise: gstPaise,
+      ),
+    );
+
+    return Result.ok(
+      PriceQuoteDto(
+        lines: lines,
+        taxableSubtotalPaise: subtotalPaise,
+        gstPaise: gstPaise,
+        depositPaise: depositPaise,
+        totalPayablePaise: totalPaise,
+        taxSummaryNote:
+            'Default GST/SAC configuration — to be confirmed with the college accounts office.',
+      ),
+    );
+  }
+
+  // --- BookingsRepository ---
+  @override
+  Future<Result<CursorPage<BookingSummaryDto>, AppFailure>> listMyBookings({
+    BookingStatus? status,
+  }) async {
+    await _pause();
+    final items = _bookings
+        .map((b) => b.summary)
+        .where((s) => status == null || s.status == status)
+        .toList();
+    return Result.ok(CursorPage(items: items, totalCount: items.length));
+  }
+
+  @override
+  Future<Result<BookingDetailDto, AppFailure>> getBookingDetail(
+    String id,
+  ) async {
+    await _pause();
+    for (final b in _bookings) {
+      if (b.summary.id == id || b.summary.referenceCode == id) {
+        return Result.ok(b);
+      }
+    }
+    return const Result.err(NotFoundFailure(message: 'Booking not found.'));
+  }
+
+  @override
+  Future<Result<BookingDetailDto, AppFailure>> createBooking({
+    required String venueId,
+    required DateTime startsAtUtc,
+    required DateTime endsAtUtc,
+    required String eventName,
+    required int attendees,
+    required String purpose,
+    required Map<String, int> addonQuantities,
+    required String idempotencyKey,
+  }) async {
+    await _pause();
+    final cached = _idempotentBookings[idempotencyKey];
+    if (cached != null) {
+      return Result.ok(cached);
+    }
+    final vIndex = _venues.indexWhere((v) => v.summary.id == venueId);
+    if (vIndex < 0) {
+      return const Result.err(NotFoundFailure(message: 'Venue not found.'));
+    }
+    final venue = _venues[vIndex];
+    final quoteRes = await quote(
+      PriceQuoteRequestDto(
+        venueId: venueId,
+        renterCategory: RenterCategory.externalOrganisation,
+        startsAtUtc: startsAtUtc,
+        endsAtUtc: endsAtUtc,
+        addonQuantities: addonQuantities,
+      ),
+    );
+    final q = quoteRes.getOrNull!;
+    final isInstant = venue.summary.bookingMode == BookingMode.instant;
+    final detail = _buildSampleBooking(
+      id: 'bk-${_bookings.length + 1}',
+      ref: 'VH-2026-0${420 + _bookings.length}',
+      venueIndex: vIndex,
+      eventName: eventName,
+      renterName: _currentRenter.name,
+      org: _currentRenter.organisationName ?? 'External',
+      startsAt: startsAtUtc,
+      endsAt: endsAtUtc,
+      attendees: attendees,
+      totalPaise: q.totalPayablePaise,
+      status: isInstant
+          ? BookingStatus.paymentPending
+          : BookingStatus.requested,
+      needsPrincipal: venue.needsPrincipalAlways || attendees > 500,
+      createdAt: _clock.nowUtc(),
+    );
+    _bookings.insert(0, detail);
+    _idempotentBookings[idempotencyKey] = detail;
+    return Result.ok(detail);
+  }
+
+  @override
+  Future<Result<CancelEstimateDto, AppFailure>> estimateCancellation(
+    String id,
+  ) async {
+    await _pause();
+    return const Result.ok(
+      CancelEstimateDto(
+        refundPercent: 50,
+        refundAmountPaise: 1856250,
+        depositRefundPaise: 500000,
+        explanation:
+            'Cancelled between 48 hours and 7 days before start: 50% rental refund plus 100% security deposit.',
+      ),
+    );
+  }
+
+  @override
+  Future<Result<BookingDetailDto, AppFailure>> cancelBooking({
+    required String id,
+    required String reason,
+  }) async {
+    await _pause();
+    final idx = _bookings.indexWhere((b) => b.summary.id == id);
+    if (idx < 0) {
+      return const Result.err(NotFoundFailure(message: 'Booking not found.'));
+    }
+    final existing = _bookings[idx];
+    final updated = BookingDetailDto(
+      summary: BookingSummaryDto(
+        id: existing.summary.id,
+        referenceCode: existing.summary.referenceCode,
+        venueId: existing.summary.venueId,
+        venueName: existing.summary.venueName,
+        eventName: existing.summary.eventName,
+        renterName: existing.summary.renterName,
+        organisationName: existing.summary.organisationName,
+        startsAtUtc: existing.summary.startsAtUtc,
+        endsAtUtc: existing.summary.endsAtUtc,
+        attendees: existing.summary.attendees,
+        totalPayablePaise: existing.summary.totalPayablePaise,
+        status: BookingStatus.cancelled,
+        needsPrincipal: existing.summary.needsPrincipal,
+        createdAtUtc: existing.summary.createdAtUtc,
+        venueThumbUrl: existing.summary.venueThumbUrl,
+      ),
+      purpose: existing.purpose,
+      quote: existing.quote,
+      checks: existing.checks,
+      events: existing.events,
+    );
+    _bookings[idx] = updated;
+    return Result.ok(updated);
+  }
+
+  // --- CustomiserRepository ---
+  @override
+  Future<Result<Map<String, dynamic>, AppFailure>> parseDescription(
+    String description,
+  ) async {
+    await _pause();
+    return const Result.ok({
+      'event_type': 'conference',
+      'occupancy': 450,
+      'facilities': ['stage', 'projector', 'microphone'],
+      'budget_paise': 4500000,
+    });
+  }
+
+  @override
+  Future<Result<List<CustomiserRecommendationDto>, AppFailure>> recommend(
+    Map<String, dynamic> answers,
+  ) async {
+    await _pause();
+    return Result.ok([
+      CustomiserRecommendationDto(
+        venue: _venues.first.summary,
+        matchPercentage: 94,
+        reasons: const [
+          'Fits 600 guests comfortably inside the 1,000-seat hall.',
+          'Includes full stage, wireless mics, and green rooms.',
+          'Available on your preferred Saturday window.',
+        ],
+        estimatedTotalPaise: 4880800,
+        suggestedAddonIds: const ['addon-chairs', 'addon-wireless-mic'],
+        missingPreferencePrompt:
+            'You did not mention dedicated generator backup. Include it?',
+      ),
+      CustomiserRecommendationDto(
+        venue: _venues[2].summary,
+        matchPercentage: 78,
+        reasons: const [
+          'Matches projection and sound setup inside budget.',
+        ],
+        estimatedTotalPaise: 1120000,
+      ),
+    ]);
+  }
+
+  // --- FormsRepository ---
+  @override
+  Future<Result<FormDefinitionDto, AppFailure>> getPublishedForm(
+    FormKey key,
+  ) async {
+    await _pause();
+    if (key == FormKey.profile) {
+      return const Result.ok(
+        FormDefinitionDto(
+          key: FormKey.profile,
+          version: 1,
+          title: 'Organisation & Billing Profile',
+          sections: [
+            FormSectionDto(
+              id: 'sec-org',
+              title: 'Organisation details',
+              fields: [
+                FormFieldDto(
+                  key: 'organisation_name',
+                  type: 'text',
+                  label: 'Organisation or institution name',
+                  required: true,
+                  mapsTo: 'organisation_name',
+                ),
+                FormFieldDto(
+                  key: 'gstin',
+                  type: 'text',
+                  label: 'GSTIN (optional)',
+                  helpText: 'Provide for a GST tax invoice with input credit.',
+                  mapsTo: 'gstin',
+                ),
+                FormFieldDto(
+                  key: 'org_description',
+                  type: 'long_text',
+                  label: 'About your organisation',
+                  mapsTo: 'org_description',
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
+
+    return const Result.ok(
+      FormDefinitionDto(
+        key: FormKey.customiser,
+        version: 1,
+        title: 'Plan your event',
+        sections: [
+          FormSectionDto(
+            id: 'sec-event',
+            title: 'Event',
+            description: 'What kind of gathering are you planning?',
+            fields: [
+              FormFieldDto(
+                key: 'event_type',
+                type: 'single_choice',
+                label: 'Event format',
+                required: true,
+                options: [
+                  FormOptionDto(
+                    value: 'conference',
+                    label: 'Conference or Symposium',
+                    iconKey: 'conference',
+                  ),
+                  FormOptionDto(
+                    value: 'cultural',
+                    label: 'Cultural Showcase',
+                    iconKey: 'auditorium',
+                  ),
+                  FormOptionDto(
+                    value: 'workshop',
+                    label: 'Technical Workshop',
+                    iconKey: 'seminar_hall',
+                  ),
+                  FormOptionDto(
+                    value: 'sports',
+                    label: 'Sports Tournament',
+                    iconKey: 'sports',
+                  ),
+                ],
+              ),
+            ],
+          ),
+          FormSectionDto(
+            id: 'sec-audience',
+            title: 'Audience',
+            fields: [
+              FormFieldDto(
+                key: 'occupancy',
+                type: 'slider',
+                label: 'Expected attendance',
+                required: true,
+                min: 20,
+                max: 1000,
+                step: 10,
+                unitLabel: 'guests',
+              ),
+            ],
+          ),
+          FormSectionDto(
+            id: 'sec-tech',
+            title: 'Stage & Tech',
+            fields: [
+              FormFieldDto(
+                key: 'facilities',
+                type: 'multi_choice',
+                label: 'Facilities required',
+                options: [
+                  FormOptionDto(value: 'microphone', label: 'Microphones'),
+                  FormOptionDto(value: 'projector', label: '4K Projector'),
+                  FormOptionDto(value: 'live_streaming', label: 'Live Streaming'),
+                  FormOptionDto(value: 'stage', label: 'Stage Rig'),
+                ],
+              ),
+              FormFieldDto(
+                key: 'needs_ac',
+                type: 'toggle',
+                label: 'Air conditioning required',
+                helpText: 'Recommended for afternoon conferences.',
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  // --- StaffRepository ---
+  @override
+  Future<Result<StaffDashboardDto, AppFailure>> getDashboard() async {
+    await _pause();
+    final pending = _bookings
+        .where(
+          (b) =>
+              b.summary.status == BookingStatus.requested ||
+              b.summary.status == BookingStatus.underReview,
+        )
+        .map((b) => b.summary)
+        .toList();
+    final today = _bookings
+        .where((b) => b.summary.status == BookingStatus.confirmed)
+        .map((b) => b.summary)
+        .toList();
+    return Result.ok(
+      StaffDashboardDto(
+        kpis: const [
+          KpiMetricDto(
+            label: 'Awaiting decision',
+            valueLabel: '4',
+            deltaLabel: '2 flagged Needs Principal',
+            deltaPositive: true,
+            sparkline: [3, 5, 4, 6, 3, 5, 4],
+          ),
+          KpiMetricDto(
+            label: 'Confirmed this month',
+            valueLabel: '18',
+            deltaLabel: '+22% vs last month',
+            deltaPositive: true,
+            sparkline: [8, 10, 12, 14, 15, 16, 18],
+          ),
+          KpiMetricDto(
+            label: 'Gross revenue (MTD)',
+            valueLabel: '₹4,82,500',
+            deltaLabel: 'Excl. ₹90,000 refundable deposits',
+            deltaPositive: true,
+            sparkline: [12, 18, 25, 31, 38, 44, 48],
+          ),
+          KpiMetricDto(
+            label: 'Median response',
+            valueLabel: '6.4 hrs',
+            deltaLabel: 'Well inside 48 hr SLA',
+            deltaPositive: true,
+            sparkline: [14, 12, 10, 9, 8, 7, 6.4],
+          ),
+        ],
+        pendingQueue: pending,
+        todaySchedule: today,
+        executiveSummary:
+            'Four requests await review, led by Rotary Club of Kengeri requesting the Main Auditorium for 600 guests.',
+      ),
+    );
+  }
+
+  @override
+  Future<Result<CursorPage<BookingSummaryDto>, AppFailure>> listStaffQueue({
+    BookingStatus? status,
+    bool? needsPrincipal,
+  }) async {
+    await _pause();
+    final items = _bookings
+        .map((b) => b.summary)
+        .where((s) {
+          if (status != null && s.status != status) return false;
+          if (needsPrincipal != null && s.needsPrincipal != needsPrincipal) {
+            return false;
+          }
+          return true;
+        })
+        .toList();
+    return Result.ok(CursorPage(items: items, totalCount: items.length));
+  }
+
+  @override
+  Future<Result<BookingDetailDto, AppFailure>> decideBooking({
+    required String bookingId,
+    required ApprovalDecision decision,
+    String? note,
+    String? conditions,
+    String? reason,
+  }) async {
+    await _pause();
+    final idx = _bookings.indexWhere((b) => b.summary.id == bookingId);
+    if (idx < 0) {
+      return const Result.err(NotFoundFailure(message: 'Booking not found.'));
+    }
+    final existing = _bookings[idx];
+    final nextStatus = switch (decision) {
+      ApprovalDecision.approve ||
+      ApprovalDecision.approveWithConditions =>
+        BookingStatus.approved,
+      ApprovalDecision.requestChanges => BookingStatus.needsChanges,
+      ApprovalDecision.reject => BookingStatus.rejected,
+      ApprovalDecision.forward => BookingStatus.underReview,
+    };
+
+    final updated = BookingDetailDto(
+      summary: BookingSummaryDto(
+        id: existing.summary.id,
+        referenceCode: existing.summary.referenceCode,
+        venueId: existing.summary.venueId,
+        venueName: existing.summary.venueName,
+        eventName: existing.summary.eventName,
+        renterName: existing.summary.renterName,
+        organisationName: existing.summary.organisationName,
+        startsAtUtc: existing.summary.startsAtUtc,
+        endsAtUtc: existing.summary.endsAtUtc,
+        attendees: existing.summary.attendees,
+        totalPayablePaise: existing.summary.totalPayablePaise,
+        status: nextStatus,
+        needsPrincipal:
+            decision == ApprovalDecision.forward || existing.summary.needsPrincipal,
+        createdAtUtc: existing.summary.createdAtUtc,
+        venueThumbUrl: existing.summary.venueThumbUrl,
+      ),
+      purpose: existing.purpose,
+      quote: existing.quote,
+      checks: existing.checks,
+      events: existing.events,
+      conditionsText: conditions,
+      rejectionReason: reason,
+    );
+    _bookings[idx] = updated;
+    return Result.ok(updated);
+  }
+
+  // --- MediaRepository ---
+  @override
+  Future<Result<MediaUploadTicketDto, AppFailure>> createUploadTicket({
+    required String fileName,
+    required String contentType,
+    required int byteSize,
+    required bool isPrivateDocument,
+  }) async {
+    await _pause();
+    return Result.ok(
+      MediaUploadTicketDto(
+        uploadId: 'upl-${_clock.nowUtc().millisecondsSinceEpoch}',
+        presignedPutUrl: 'http://localhost:9000/public-media/uploads/$fileName',
+        publicUrl: 'http://localhost:9000/public-media/uploads/$fileName',
+        headers: {'Content-Type': contentType},
+      ),
+    );
+  }
+}

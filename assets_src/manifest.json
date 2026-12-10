@@ -1,0 +1,607 @@
+{
+  "version": 1,
+  "source": "SJB Venue Hub curated venue & add-on photography set",
+  "counts": {
+    "venues": 18,
+    "addons": 12,
+    "total_files": 60
+  },
+  "venues": [
+    {
+      "asset_id": "boardroom_01",
+      "venue_slug": "board-room",
+      "kind": "photo",
+      "sort_order": 0,
+      "is_cover": true,
+      "caption": "Board Room \u2014 executive conference table in dark walnut and navy upholstery",
+      "alt_text": "Board Room \u2014 executive conference table in dark walnut and navy upholstery",
+      "width": 2400,
+      "height": 1600,
+      "full": {
+        "path": "venues/boardroom_01.webp",
+        "size_bytes": 278602,
+        "sha256": "de8759473e36f69c4815f5a28a98d1f9a4c214521ea63695db89183dbe365128"
+      },
+      "card": {
+        "path": "venues/boardroom_01@card.webp",
+        "size_bytes": 22972,
+        "sha256": "ae87e7d9d5a4b08cc1f4b73ba3a15b402a77bf791870ddd36900f40c25a3bd85"
+      }
+    },
+    {
+      "asset_id": "boardroom_02",
+      "venue_slug": "board-room",
+      "kind": "photo",
+      "sort_order": 1,
+      "is_cover": false,
+      "caption": "Board Room \u2014 integrated video conferencing bar and acoustic ceiling",
+      "alt_text": "Board Room \u2014 integrated video conferencing bar and acoustic ceiling",
+      "width": 2400,
+      "height": 1600,
+      "full": {
+        "path": "venues/boardroom_02.webp",
+        "size_bytes": 201968,
+        "sha256": "69dc18c39776060324e843df06f0cb1963ab3bc1f31b01c2afde0eb187993a47"
+      },
+      "card": {
+        "path": "venues/boardroom_02@card.webp",
+        "size_bytes": 21032,
+        "sha256": "15c3d04b3b7c866af67ac865080c7b19a591f2b56b6649b094ca552817fc1142"
+      }
+    },
+    {
+      "asset_id": "boardroom_03",
+      "venue_slug": "board-room",
+      "kind": "photo",
+      "sort_order": 2,
+      "is_cover": false,
+      "caption": "Board Room \u2014 private side credenza and quiet atrium aspect",
+      "alt_text": "Board Room \u2014 private side credenza and quiet atrium aspect",
+      "width": 2400,
+      "height": 1600,
+      "full": {
+        "path": "venues/boardroom_03.webp",
+        "size_bytes": 143356,
+        "sha256": "3d9b992d78fb60b2e9f85c339f7d30e92bc6ba666a72daebdfec9b629503a8cb"
+      },
+      "card": {
+        "path": "venues/boardroom_03@card.webp",
+        "size_bytes": 12864,
+        "sha256": "201a8f669a26c7507cfac37b6927dd67de901c0ee5573d445a47bc5158ccf4b4"
+      }
+    },
+    {
+      "asset_id": "csc_seminar_01",
+      "venue_slug": "csc-seminar-hall",
+      "kind": "photo",
+      "sort_order": 0,
+      "is_cover": true,
+      "caption": "CSC Seminar Hall \u2014 tiered lecture theatre with dual projection screens",
+      "alt_text": "CSC Seminar Hall \u2014 tiered lecture theatre with dual projection screens",
+      "width": 2400,
+      "height": 1600,
+      "full": {
+        "path": "venues/csc_seminar_01.webp",
+        "size_bytes": 319138,
+        "sha256": "ab1f763444f696019e74edd50a2c3f0c00a93eb43be7eaae6febc0b46f8338a6"
+      },
+      "card": {
+        "path": "venues/csc_seminar_01@card.webp",
+        "size_bytes": 26980,
+        "sha256": "24b16be391286b2218e682f0634d1a22572f89f8d43b419078d837851a2443a0"
+      }
+    },
+    {
+      "asset_id": "csc_seminar_02",
+      "venue_slug": "csc-seminar-hall",
+      "kind": "photo",
+      "sort_order": 1,
+      "is_cover": false,
+      "caption": "CSC Seminar Hall \u2014 presenter podium and high-density campus AV console",
+      "alt_text": "CSC Seminar Hall \u2014 presenter podium and high-density campus AV console",
+      "width": 2400,
+      "height": 1600,
+      "full": {
+        "path": "venues/csc_seminar_02.webp",
+        "size_bytes": 219514,
+        "sha256": "1965d812b4d3576b5bd041bb2f2fac6c651489361b0f37bffb37aa3c664bc1b8"
+      },
+      "card": {
+        "path": "venues/csc_seminar_02@card.webp",
+        "size_bytes": 17264,
+        "sha256": "adb792fe70bec92e3d4c2f07acb983aa660b943dd615a90891183892670ebf4a"
+      }
+    },
+    {
+      "asset_id": "csc_seminar_03",
+      "venue_slug": "csc-seminar-hall",
+      "kind": "photo",
+      "sort_order": 2,
+      "is_cover": false,
+      "caption": "CSC Seminar Hall \u2014 collaborative workshop seating and daylight perimeter",
+      "alt_text": "CSC Seminar Hall \u2014 collaborative workshop seating and daylight perimeter",
+      "width": 2400,
+      "height": 1600,
+      "full": {
+        "path": "venues/csc_seminar_03.webp",
+        "size_bytes": 285962,
+        "sha256": "fc3c73eb9f62eab6307580d1c07fe331cdfa8aeace2229c9dd8536d36af936a1"
+      },
+      "card": {
+        "path": "venues/csc_seminar_03@card.webp",
+        "size_bytes": 30782,
+        "sha256": "d348cbc38fc76baa5652d94cfa935e13f2ead186a68b0eb3e32fd2faa62c17c4"
+      }
+    },
+    {
+      "asset_id": "dept_seminar_01",
+      "venue_slug": "dept-seminar-hall",
+      "kind": "photo",
+      "sort_order": 0,
+      "is_cover": true,
+      "caption": "Department Seminar Hall \u2014 intimate academic room with warm oak wall panels",
+      "alt_text": "Department Seminar Hall \u2014 intimate academic room with warm oak wall panels",
+      "width": 2400,
+      "height": 1600,
+      "full": {
+        "path": "venues/dept_seminar_01.webp",
+        "size_bytes": 175616,
+        "sha256": "8a809990dec47efcb016df3c90bfbdc071941780b3f088d29e0e33f626978c49"
+      },
+      "card": {
+        "path": "venues/dept_seminar_01@card.webp",
+        "size_bytes": 16366,
+        "sha256": "8b28543adc903b3142ac32484ba9d7a07a10c6164a8a9d7060357725aaa8293c"
+      }
+    },
+    {
+      "asset_id": "dept_seminar_02",
+      "venue_slug": "dept-seminar-hall",
+      "kind": "photo",
+      "sort_order": 1,
+      "is_cover": false,
+      "caption": "Department Seminar Hall \u2014 smart display wall and ergonomic seating",
+      "alt_text": "Department Seminar Hall \u2014 smart display wall and ergonomic seating",
+      "width": 2400,
+      "height": 1600,
+      "full": {
+        "path": "venues/dept_seminar_02.webp",
+        "size_bytes": 121612,
+        "sha256": "8ae04d4b4034463031f3446fbfac331a4e63ea103226aa2eb589728bf04c9b1d"
+      },
+      "card": {
+        "path": "venues/dept_seminar_02@card.webp",
+        "size_bytes": 9716,
+        "sha256": "9bb936958ba7f3962e68ac14150f2ad6d7aef349013c0ca409e43ef5054a3bd0"
+      }
+    },
+    {
+      "asset_id": "dept_seminar_03",
+      "venue_slug": "dept-seminar-hall",
+      "kind": "photo",
+      "sort_order": 2,
+      "is_cover": false,
+      "caption": "Department Seminar Hall \u2014 quiet front podium and guest seating row",
+      "alt_text": "Department Seminar Hall \u2014 quiet front podium and guest seating row",
+      "width": 2400,
+      "height": 1600,
+      "full": {
+        "path": "venues/dept_seminar_03.webp",
+        "size_bytes": 245028,
+        "sha256": "cc46f8917dd2a8682b9a3882bb7b458b291ca6ade93a699a6fd038cc2ae03524"
+      },
+      "card": {
+        "path": "venues/dept_seminar_03@card.webp",
+        "size_bytes": 23996,
+        "sha256": "22b131b4fac9c436087f380bb20aa20900a14a76d5746f25804c9054c0b2ac66"
+      }
+    },
+    {
+      "asset_id": "gallery_01",
+      "venue_slug": "sjbit-gallery",
+      "kind": "photo",
+      "sort_order": 0,
+      "is_cover": true,
+      "caption": "SJBIT Gallery \u2014 sunlit exhibition colonnade and curved presentation plinth",
+      "alt_text": "SJBIT Gallery \u2014 sunlit exhibition colonnade and curved presentation plinth",
+      "width": 2400,
+      "height": 1600,
+      "full": {
+        "path": "venues/gallery_01.webp",
+        "size_bytes": 277112,
+        "sha256": "1e2875ba6a6d2003d459a554f278dff2001cacb68fc8b291c4f0c4ea5962c478"
+      },
+      "card": {
+        "path": "venues/gallery_01@card.webp",
+        "size_bytes": 18574,
+        "sha256": "32a415b325d8fb49e335d03759c666a4c8ab022af53f6d13df815cd577eb3850"
+      }
+    },
+    {
+      "asset_id": "gallery_02",
+      "venue_slug": "sjbit-gallery",
+      "kind": "photo",
+      "sort_order": 1,
+      "is_cover": false,
+      "caption": "SJBIT Gallery \u2014 seminar seating layout with wide acoustic glass",
+      "alt_text": "SJBIT Gallery \u2014 seminar seating layout with wide acoustic glass",
+      "width": 2400,
+      "height": 1600,
+      "full": {
+        "path": "venues/gallery_02.webp",
+        "size_bytes": 199946,
+        "sha256": "99223c6a96b2c602b650daf43b951092af5d21299c3e801406f60e6253b96e54"
+      },
+      "card": {
+        "path": "venues/gallery_02@card.webp",
+        "size_bytes": 8378,
+        "sha256": "6e0af6962c0f09e545c5a0d73cbf8a1b23996a0a7b34a07486d191f31661052f"
+      }
+    },
+    {
+      "asset_id": "gallery_03",
+      "venue_slug": "sjbit-gallery",
+      "kind": "photo",
+      "sort_order": 2,
+      "is_cover": false,
+      "caption": "SJBIT Gallery \u2014 reception lounge and curated display alcoves",
+      "alt_text": "SJBIT Gallery \u2014 reception lounge and curated display alcoves",
+      "width": 2400,
+      "height": 1600,
+      "full": {
+        "path": "venues/gallery_03.webp",
+        "size_bytes": 330696,
+        "sha256": "b246f76ba7f053ecefaf15fece5a2eca088e246243dacccbe09a3f6e70704d28"
+      },
+      "card": {
+        "path": "venues/gallery_03@card.webp",
+        "size_bytes": 23036,
+        "sha256": "3194646bbd5b9c999b41d9ec23f5ed60e3f56670597f58be98ab5ac53bfad4bc"
+      }
+    },
+    {
+      "asset_id": "main_auditorium_01",
+      "venue_slug": "main-auditorium",
+      "kind": "photo",
+      "sort_order": 0,
+      "is_cover": true,
+      "caption": "Main Auditorium \u2014 grand tiered seating and brass-trimmed proscenium stage",
+      "alt_text": "Main Auditorium \u2014 grand tiered seating and brass-trimmed proscenium stage",
+      "width": 2400,
+      "height": 1600,
+      "full": {
+        "path": "venues/main_auditorium_01.webp",
+        "size_bytes": 339976,
+        "sha256": "fe08c226d0ab776ce41e27edbb951452a6fd28e1ce38b1c18407d7629ebe7df9"
+      },
+      "card": {
+        "path": "venues/main_auditorium_01@card.webp",
+        "size_bytes": 29680,
+        "sha256": "8a7e8591e1c18e7a8a507e5a826d8d212a9b163e5f8dc31e9cc1d452a7d030d2"
+      }
+    },
+    {
+      "asset_id": "main_auditorium_02",
+      "venue_slug": "main-auditorium",
+      "kind": "photo",
+      "sort_order": 1,
+      "is_cover": false,
+      "caption": "Main Auditorium \u2014 acoustic timber panelling and balcony gallery view",
+      "alt_text": "Main Auditorium \u2014 acoustic timber panelling and balcony gallery view",
+      "width": 2400,
+      "height": 1600,
+      "full": {
+        "path": "venues/main_auditorium_02.webp",
+        "size_bytes": 194218,
+        "sha256": "a97ddb331f9f24ee1f01726022e49a02c194e3e54e2a251d7a0590e2abd2c7dd"
+      },
+      "card": {
+        "path": "venues/main_auditorium_02@card.webp",
+        "size_bytes": 13506,
+        "sha256": "26776fb42e0f2001b1642d3d778dac7692f475e6cb47c6506469f93a70fcf699"
+      }
+    },
+    {
+      "asset_id": "main_auditorium_03",
+      "venue_slug": "main-auditorium",
+      "kind": "photo",
+      "sort_order": 2,
+      "is_cover": false,
+      "caption": "Main Auditorium \u2014 foyer atrium and delegate arrival concourse",
+      "alt_text": "Main Auditorium \u2014 foyer atrium and delegate arrival concourse",
+      "width": 2400,
+      "height": 1600,
+      "full": {
+        "path": "venues/main_auditorium_03.webp",
+        "size_bytes": 214088,
+        "sha256": "989fa98916dec021a6df9734e2807b412362dab77ab1f1d4d256064f836ac4f9"
+      },
+      "card": {
+        "path": "venues/main_auditorium_03@card.webp",
+        "size_bytes": 14024,
+        "sha256": "3926ff5ec1a21ddd5c98c354873fc6e5ffed19c130acc429af34d92c047c3627"
+      }
+    },
+    {
+      "asset_id": "stadium_01",
+      "venue_slug": "indoor-stadium",
+      "kind": "photo",
+      "sort_order": 0,
+      "is_cover": true,
+      "caption": "Indoor Stadium \u2014 multi-sport hardwood arena with gallery seating",
+      "alt_text": "Indoor Stadium \u2014 multi-sport hardwood arena with gallery seating",
+      "width": 2400,
+      "height": 1600,
+      "full": {
+        "path": "venues/stadium_01.webp",
+        "size_bytes": 413216,
+        "sha256": "e41bf93790315bc55232d88de9f64cd061fd42e2c087e081bb294d576ca3bc46"
+      },
+      "card": {
+        "path": "venues/stadium_01@card.webp",
+        "size_bytes": 29044,
+        "sha256": "4f3015dabb094ae632795adac886412c33a35d515be51a54940448d31b2b5b5b"
+      }
+    },
+    {
+      "asset_id": "stadium_02",
+      "venue_slug": "indoor-stadium",
+      "kind": "photo",
+      "sort_order": 1,
+      "is_cover": false,
+      "caption": "Indoor Stadium \u2014 high-bay daylighting and scoreboard truss",
+      "alt_text": "Indoor Stadium \u2014 high-bay daylighting and scoreboard truss",
+      "width": 2400,
+      "height": 1600,
+      "full": {
+        "path": "venues/stadium_02.webp",
+        "size_bytes": 297594,
+        "sha256": "583b8bfe68201f1cdb2eb7a6e6192d2b94bf42da85b84993be4a05c95079ebec"
+      },
+      "card": {
+        "path": "venues/stadium_02@card.webp",
+        "size_bytes": 22416,
+        "sha256": "c0b382dc6a8fe5eb9cb6c82454ec9f7c18d49407259fcd2c5a6f738a3933c772"
+      }
+    },
+    {
+      "asset_id": "stadium_03",
+      "venue_slug": "indoor-stadium",
+      "kind": "photo",
+      "sort_order": 2,
+      "is_cover": false,
+      "caption": "Indoor Stadium \u2014 spectator concourse and tournament setup",
+      "alt_text": "Indoor Stadium \u2014 spectator concourse and tournament setup",
+      "width": 2400,
+      "height": 1600,
+      "full": {
+        "path": "venues/stadium_03.webp",
+        "size_bytes": 475208,
+        "sha256": "c2a1a920752cd0185b10cbc3ce0eca45d385ebc38321e6fc9c82241560ff8046"
+      },
+      "card": {
+        "path": "venues/stadium_03@card.webp",
+        "size_bytes": 43136,
+        "sha256": "fa34e4d7761bb58aab41c6b022051aefe2f1298bfde5024eff9273a22fc26a6c"
+      }
+    }
+  ],
+  "addons": [
+    {
+      "asset_id": "ac_boost",
+      "addon_slug": "ac-boost",
+      "caption": "Extended pre-cooling and high-capacity air-conditioning boost",
+      "alt_text": "Extended pre-cooling and high-capacity air-conditioning boost",
+      "width": 1200,
+      "height": 1200,
+      "full": {
+        "path": "addons/ac_boost.webp",
+        "size_bytes": 20814,
+        "sha256": "f82f3bb46374a026822e09513ee29dbf61d95f4d1409b6392880d3b60ae26ec8"
+      },
+      "card": {
+        "path": "addons/ac_boost@card.webp",
+        "size_bytes": 7696,
+        "sha256": "0b3af9e76f06b54dca048ea6c228d628f271d5b46b442f1b418c1fa837633466"
+      }
+    },
+    {
+      "asset_id": "chairs",
+      "addon_slug": "chairs",
+      "caption": "Stackable upholstered banquet and auditorium chairs",
+      "alt_text": "Stackable upholstered banquet and auditorium chairs",
+      "width": 1200,
+      "height": 1200,
+      "full": {
+        "path": "addons/chairs.webp",
+        "size_bytes": 51162,
+        "sha256": "4b3d90d822a3758dd59ddb6fc3a34bbe21521062ecb2a392abf00269312828b5"
+      },
+      "card": {
+        "path": "addons/chairs@card.webp",
+        "size_bytes": 13376,
+        "sha256": "03282d9175fcda357a8e940ff6554d635352f3705fab92de05de019ab0d334f2"
+      }
+    },
+    {
+      "asset_id": "lighting",
+      "addon_slug": "lighting",
+      "caption": "Programmable warm and cool stage lighting rig",
+      "alt_text": "Programmable warm and cool stage lighting rig",
+      "width": 1200,
+      "height": 1200,
+      "full": {
+        "path": "addons/lighting.webp",
+        "size_bytes": 29066,
+        "sha256": "1aa10df5cfe2e0664ba136f8676dca72fc16b1c477924101c929acdf149ac224"
+      },
+      "card": {
+        "path": "addons/lighting@card.webp",
+        "size_bytes": 11066,
+        "sha256": "5736632bae7228ff0c33b2d0399a9f8d081b51170b2a2c7948c59d11c2c3057f"
+      }
+    },
+    {
+      "asset_id": "live_stream",
+      "addon_slug": "live-stream",
+      "caption": "Multi-camera live streaming desk and operator kit",
+      "alt_text": "Multi-camera live streaming desk and operator kit",
+      "width": 1200,
+      "height": 1200,
+      "full": {
+        "path": "addons/live_stream.webp",
+        "size_bytes": 37724,
+        "sha256": "c6a686b453b032bbffe0e58fd1659eb00f3a832d7bbe30b84001d0c31cdf94cb"
+      },
+      "card": {
+        "path": "addons/live_stream@card.webp",
+        "size_bytes": 13590,
+        "sha256": "e8fa65fbb14352be820710e8852e6947ed7aa79454878b5460fea6e1d052a01f"
+      }
+    },
+    {
+      "asset_id": "podium",
+      "addon_slug": "podium",
+      "caption": "Hardwood lectern podium with dual gooseneck microphones",
+      "alt_text": "Hardwood lectern podium with dual gooseneck microphones",
+      "width": 1200,
+      "height": 1200,
+      "full": {
+        "path": "addons/podium.webp",
+        "size_bytes": 28982,
+        "sha256": "8039a632623ca7adde2092fc022497777e6db50cf6897fc07a67af897ddc61cb"
+      },
+      "card": {
+        "path": "addons/podium@card.webp",
+        "size_bytes": 8470,
+        "sha256": "68530325d5600069fe18da3d350d3c94237312fd2ca082e312684c85995927a1"
+      }
+    },
+    {
+      "asset_id": "power_backup",
+      "addon_slug": "power-backup",
+      "caption": "Dedicated diesel generator power backup assurance",
+      "alt_text": "Dedicated diesel generator power backup assurance",
+      "width": 1200,
+      "height": 1200,
+      "full": {
+        "path": "addons/power_backup.webp",
+        "size_bytes": 30570,
+        "sha256": "2b334ccdff9ddf4b6dc07f65d9fc71f7ddc888497d88921b8a219e2cde455bf5"
+      },
+      "card": {
+        "path": "addons/power_backup@card.webp",
+        "size_bytes": 11172,
+        "sha256": "c5247db449e13fd44f75f1505e36691fb23d9546aa136abcc0c61cd438c9d9fc"
+      }
+    },
+    {
+      "asset_id": "projector",
+      "addon_slug": "projector",
+      "caption": "High-lumen laser LCD projector and motorized screen",
+      "alt_text": "High-lumen laser LCD projector and motorized screen",
+      "width": 1200,
+      "height": 1200,
+      "full": {
+        "path": "addons/projector.webp",
+        "size_bytes": 22714,
+        "sha256": "6a5bb36172e56064d7807693c8cc910654bfc4af902ca77e9b8d1820c2ebd6eb"
+      },
+      "card": {
+        "path": "addons/projector@card.webp",
+        "size_bytes": 8004,
+        "sha256": "f5c62d4a36b82621971478e2ba8dc3ccfef3afa100a47186cdb5873f2580a2ff"
+      }
+    },
+    {
+      "asset_id": "registration_desk",
+      "addon_slug": "registration-desk",
+      "caption": "Linen-draped guest check-in and registration desk",
+      "alt_text": "Linen-draped guest check-in and registration desk",
+      "width": 1200,
+      "height": 1200,
+      "full": {
+        "path": "addons/registration_desk.webp",
+        "size_bytes": 14928,
+        "sha256": "674c0ea88c55465197a7c55067a7be361a85d5e63469678dc39e7a1ac74d84cb"
+      },
+      "card": {
+        "path": "addons/registration_desk@card.webp",
+        "size_bytes": 5262,
+        "sha256": "9ffdc8e4082a8b4c4a1b21489646a651777776cf8afea8166d7ebe4c6e635ca1"
+      }
+    },
+    {
+      "asset_id": "speakers",
+      "addon_slug": "speakers",
+      "caption": "Line-array portable PA speaker pair on stands",
+      "alt_text": "Line-array portable PA speaker pair on stands",
+      "width": 1200,
+      "height": 1200,
+      "full": {
+        "path": "addons/speakers.webp",
+        "size_bytes": 80494,
+        "sha256": "f6f81c60bdadc80add083c790dd36026ba12d52b69225e25f12aa3b5112f1cf8"
+      },
+      "card": {
+        "path": "addons/speakers@card.webp",
+        "size_bytes": 19720,
+        "sha256": "0c939648a2855b99097c1370c62dc0c88dcd25c487967a7ed0922e7bbe3531ac"
+      }
+    },
+    {
+      "asset_id": "stage_extension",
+      "addon_slug": "stage-extension",
+      "caption": "Modular carpeted stage extension deck",
+      "alt_text": "Modular carpeted stage extension deck",
+      "width": 1200,
+      "height": 1200,
+      "full": {
+        "path": "addons/stage_extension.webp",
+        "size_bytes": 29076,
+        "sha256": "672620b84c9e74c37e4699f5f9973eccc685abc0b0c7d8b96a9a0389f4176254"
+      },
+      "card": {
+        "path": "addons/stage_extension@card.webp",
+        "size_bytes": 8028,
+        "sha256": "8f50c1682d808928e99393418706d20c47e62c2a54d6db203362e4e511240389"
+      }
+    },
+    {
+      "asset_id": "tables",
+      "addon_slug": "tables",
+      "caption": "Folding conference and catering utility tables",
+      "alt_text": "Folding conference and catering utility tables",
+      "width": 1200,
+      "height": 1200,
+      "full": {
+        "path": "addons/tables.webp",
+        "size_bytes": 18936,
+        "sha256": "4c2c3149344de1566632b111f46725e32a9ba06c2354150f3b7abbf0efe403ab"
+      },
+      "card": {
+        "path": "addons/tables@card.webp",
+        "size_bytes": 6128,
+        "sha256": "8e4ba338501d143b915067da823039b47e46890ab40c0d8d923538def9756bd8"
+      }
+    },
+    {
+      "asset_id": "wireless_mic",
+      "addon_slug": "wireless-mic",
+      "caption": "Dual-channel UHF handheld and lapel wireless microphones",
+      "alt_text": "Dual-channel UHF handheld and lapel wireless microphones",
+      "width": 1200,
+      "height": 1200,
+      "full": {
+        "path": "addons/wireless_mic.webp",
+        "size_bytes": 25774,
+        "sha256": "ac578feef1f8123046ff5fffe23f7703249aaf143b2dda8ea63a93dc480496a6"
+      },
+      "card": {
+        "path": "addons/wireless_mic@card.webp",
+        "size_bytes": 9018,
+        "sha256": "53c5f8eabdea47b4cdd7df898f12c7485cce0196a5f4930a953d18a074f604b4"
+      }
+    }
+  ]
+}

@@ -1,0 +1,1 @@
+"""Availability tests package."""

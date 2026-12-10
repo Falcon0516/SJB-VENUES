@@ -1,0 +1,24 @@
+{% set fields = section.fields or ["name", "organisation", "address", "gstin", "phone", "email"] %}
+<div class="info-box">
+  <div class="label-xs">{{ section.label or "Billed to" }}</div>
+  <div class="info-grid">
+    {% if "name" in fields and data.bill_to.name %}
+      <div class="info-item"><strong>{{ data.bill_to.name }}</strong></div>
+    {% endif %}
+    {% if "organisation" in fields and data.bill_to.organisation %}
+      <div class="info-item">Organisation: {{ data.bill_to.organisation }}</div>
+    {% endif %}
+    {% if "gstin" in fields %}
+      <div class="info-item">GSTIN: {{ data.bill_to.gstin or "Unregistered" }}</div>
+    {% endif %}
+    {% if "address" in fields and data.bill_to.address %}
+      <div class="info-item">Address: {{ data.bill_to.address }}</div>
+    {% endif %}
+    {% if "phone" in fields and data.bill_to.phone %}
+      <div class="info-item">Phone: {{ data.bill_to.phone }}</div>
+    {% endif %}
+    {% if "email" in fields and data.bill_to.email %}
+      <div class="info-item">Email: {{ data.bill_to.email }}</div>
+    {% endif %}
+  </div>
+</div>

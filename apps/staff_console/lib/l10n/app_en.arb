@@ -1,0 +1,21 @@
+{
+  "@@locale": "en",
+  "appTitle": "SJB Venue Hub — Staff Console",
+  "consoleSubtitle": "Quiet approval desk and campus schedule",
+  "navHome": "Home",
+  "navRequests": "Requests",
+  "navCalendar": "Calendar",
+  "navReports": "Reports",
+  "navVenues": "Venues",
+  "navContent": "Content",
+  "navPayments": "Payments",
+  "navUsers": "Users",
+  "navSetup": "Setup",
+  "decisionApprove": "Approve",
+  "decisionRequestChanges": "Request changes",
+  "decisionReject": "Reject",
+  "emptyQueueTitle": "You are all caught up",
+  "emptyQueueBody": "Every pending hall request has been reviewed and answered.",
+  "forbiddenTitle": "Permission required",
+  "forbiddenBody": "Your role does not include access to this section."
+}

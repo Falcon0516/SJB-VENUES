@@ -1,0 +1,55 @@
+<div class="totals-wrap">
+  <div class="words-col">
+    {% if section.show_amount_in_words is not sameas false %}
+      <div class="label-xs">Amount in Words</div>
+      <div style="margin-top: 2pt; font-weight: 600;">{{ data.totals.amount_in_words }}</div>
+    {% endif %}
+    {% if data.credit_note_ref and data.credit_note_ref.reason %}
+      <div class="muted" style="margin-top: 4pt;">Refund reason: {{ data.credit_note_ref.reason }}</div>
+    {% endif %}
+    {% if data.reissued_from and data.reissued_from.reason %}
+      <div class="muted" style="margin-top: 4pt;">Reissue reason: {{ data.reissued_from.reason }}</div>
+    {% endif %}
+  </div>
+  <div class="totals-col">
+    <div class="tot-row">
+      <span>Taxable Subtotal</span>
+      <span class="num">{{ data.totals.taxable_subtotal_paise | inr }}</span>
+    </div>
+    {% if data.is_intra_state %}
+      <div class="tot-row">
+        <span>CGST</span>
+        <span class="num">{{ data.totals.cgst_total_paise | inr }}</span>
+      </div>
+      <div class="tot-row">
+        <span>SGST</span>
+        <span class="num">{{ data.totals.sgst_total_paise | inr }}</span>
+      </div>
+    {% else %}
+      <div class="tot-row">
+        <span>IGST</span>
+        <span class="num">{{ data.totals.igst_total_paise | inr }}</span>
+      </div>
+    {% endif %}
+    {% if section.show_round_off is not sameas false and data.totals.round_off_paise != 0 %}
+      <div class="tot-row">
+        <span>Round Off</span>
+        <span class="num">{{ data.totals.round_off_paise | inr }}</span>
+      </div>
+    {% endif %}
+    <div class="tot-row">
+      <span>Invoice Total</span>
+      <span class="num">{{ data.totals.invoice_total_paise | inr }}</span>
+    </div>
+    {% if data.totals.deposit_paise and data.totals.deposit_paise > 0 %}
+      <div class="tot-row">
+        <span>Security Deposit (Refundable)</span>
+        <span class="num">{{ data.totals.deposit_paise | inr }}</span>
+      </div>
+    {% endif %}
+    <div class="tot-row grand">
+      <span>{% if data.kind == "credit_note" %}Total Credited{% else %}Total Payable{% endif %}</span>
+      <span class="num">{{ data.totals.grand_total_paise | inr }}</span>
+    </div>
+  </div>
+</div>

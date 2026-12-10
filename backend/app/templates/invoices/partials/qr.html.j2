@@ -1,0 +1,9 @@
+{% if data.qr_data_uri %}
+<div class="qr-box">
+  <img class="qr-img" src="{{ data.qr_data_uri }}" alt="Invoice verification QR" />
+  <div>
+    <div class="label-xs">Verify Authenticity</div>
+    <div>Scan to verify invoice number and total online.</div>
+  </div>
+</div>
+{% endif %}

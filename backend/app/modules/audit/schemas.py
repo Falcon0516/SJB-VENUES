@@ -4,7 +4,14 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class AuditFieldDiff(BaseModel):
+    field: str
+    change_type: str = "modified"
+    before: Any = None
+    after: Any = None
 
 
 class AuditLogRead(BaseModel):
@@ -18,6 +25,8 @@ class AuditLogRead(BaseModel):
     entity_id: str | None
     before: dict[str, Any] | None
     after: dict[str, Any] | None
+    diff: list[AuditFieldDiff] = Field(default_factory=list)
+    summary: str = ""
     ip: str | None
     request_id: str | None
     created_at: datetime

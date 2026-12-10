@@ -1,0 +1,35 @@
+name: venue_booking_app
+description: SJB Venue Hub — Renter Venue Booking App.
+version: 0.1.0+1
+publish_to: none
+
+environment:
+  sdk: ^3.5.0
+  flutter: '>=3.24.0'
+
+resolution: workspace
+
+dependencies:
+  api_client: ^0.1.0
+  auth: ^0.1.0
+  core: ^0.1.0
+  design_system: ^0.1.0
+  dynamic_forms: ^0.1.0
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  flutter_riverpod: ^2.6.1
+  go_router: ^14.8.1
+  intl: ^0.20.2
+  media_kit: ^0.1.0
+  shared_preferences: ^2.5.3
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  very_good_analysis: ^6.0.0
+
+flutter:
+  generate: true
+  uses-material-design: false

@@ -1,0 +1,439 @@
+import 'package:design_system/components/buttons.dart';
+import 'package:design_system/icons/app_icons.dart';
+import 'package:design_system/theme/app_theme.dart';
+import 'package:design_system/tokens/typography.dart';
+import 'package:flutter/material.dart';
+
+enum AppToastTone { info, success, warning, danger }
+
+/// Restrained toast helper with optional Undo action (4 s default, 6 s with undo).
+abstract final class AppToast {
+  static void show(
+    BuildContext context, {
+    required String message,
+    AppToastTone tone = AppToastTone.info,
+    String? actionLabel,
+    VoidCallback? onAction,
+    Duration? duration,
+  }) {
+    final c = context.colors;
+    final s = context.space;
+    final r = context.radii;
+    final icon = switch (tone) {
+      AppToastTone.info => AppIcons.info,
+      AppToastTone.success => AppIcons.checkCircle,
+      AppToastTone.warning => AppIcons.alert,
+      AppToastTone.danger => AppIcons.alert,
+    };
+    final accent = switch (tone) {
+      AppToastTone.info => c.brass500,
+      AppToastTone.success => c.success,
+      AppToastTone.warning => c.warning,
+      AppToastTone.danger => c.danger,
+    };
+
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          duration: duration ??
+              Duration(seconds: onAction != null ? 6 : 4),
+          backgroundColor: c.navy900,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: r.mdBorder,
+            side: BorderSide(color: c.lineOnDark),
+          ),
+          content: Row(
+            children: [
+              AppIcon(icon, size: 18, color: accent),
+              SizedBox(width: s.sm),
+              Expanded(
+                child: Text(
+                  message,
+                  style: context.text.body.withColor(c.onNavy),
+                ),
+              ),
+            ],
+          ),
+          action: actionLabel != null && onAction != null
+              ? SnackBarAction(
+                  label: actionLabel,
+                  textColor: c.brass500,
+                  onPressed: onAction,
+                )
+              : null,
+        ),
+      );
+  }
+}
+
+/// Calm editorial modal dialog.
+class AppDialog extends StatelessWidget {
+  const AppDialog({
+    required this.title,
+    required this.body,
+    required this.actions,
+    this.icon,
+    super.key,
+  });
+
+  final String title;
+  final Widget body;
+  final List<Widget> actions;
+  final AppIcons? icon;
+
+  static Future<T?> show<T>(
+    BuildContext context, {
+    required String title,
+    required Widget body,
+    required List<Widget> actions,
+    AppIcons? icon,
+  }) {
+    return showDialog<T>(
+      context: context,
+      builder: (_) => AppDialog(
+        title: title,
+        body: body,
+        actions: actions,
+        icon: icon,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.text;
+    final s = context.space;
+    final r = context.radii;
+
+    return Dialog(
+      backgroundColor: c.surfaceRaised,
+      shape: RoundedRectangleBorder(
+        borderRadius: r.lgBorder,
+        side: BorderSide(color: c.line),
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 460),
+        child: Padding(
+          padding: EdgeInsets.all(s.lg),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (icon != null) ...[
+                AppIcon(icon!, size: 28, color: c.brass500),
+                SizedBox(height: s.sm),
+              ],
+              Text(title, style: t.h2),
+              SizedBox(height: s.sm),
+              body,
+              SizedBox(height: s.lg),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  for (var i = 0; i < actions.length; i++) ...[
+                    if (i > 0) SizedBox(width: s.sm),
+                    actions[i],
+                  ],
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Modal bottom sheet with grab handle & Fraunces heading.
+class AppBottomSheet extends StatelessWidget {
+  const AppBottomSheet({
+    required this.title,
+    required this.child,
+    this.subtitle,
+    this.footer,
+    super.key,
+  });
+
+  final String title;
+  final String? subtitle;
+  final Widget child;
+  final Widget? footer;
+
+  static Future<T?> show<T>(
+    BuildContext context, {
+    required String title,
+    required Widget child,
+    String? subtitle,
+    Widget? footer,
+  }) {
+    return showModalBottomSheet<T>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => AppBottomSheet(
+        title: title,
+        subtitle: subtitle,
+        footer: footer,
+        child: child,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.text;
+    final s = context.space;
+    final r = context.radii;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(r.lg)),
+      ),
+      padding: EdgeInsets.fromLTRB(
+        s.lg,
+        s.sm,
+        s.lg,
+        s.lg + MediaQuery.viewInsetsOf(context).bottom,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Center(
+            child: Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                color: c.line,
+                borderRadius: r.fullBorder,
+              ),
+            ),
+          ),
+          SizedBox(height: s.md),
+          Row(
+            children: [
+              Expanded(child: Text(title, style: t.h2)),
+              AppIconButton(
+                icon: AppIcons.close,
+                tooltip: 'Close',
+                onPressed: () => Navigator.of(context).pop(),
+              ),
+            ],
+          ),
+          if (subtitle != null) ...[
+            SizedBox(height: s.xxs),
+            Text(subtitle!, style: t.body.withColor(c.inkMuted)),
+          ],
+          SizedBox(height: s.md),
+          Flexible(child: SingleChildScrollView(child: child)),
+          if (footer != null) ...[
+            SizedBox(height: s.md),
+            footer!,
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Consequence-aware confirmation sheet (file 02 §4.1 rule 3: always say what will happen).
+class ConfirmationSheet extends StatelessWidget {
+  const ConfirmationSheet({
+    required this.title,
+    required this.consequenceText,
+    required this.confirmLabel,
+    required this.onConfirm,
+    this.cancelLabel = 'Go back',
+    this.destructive = false,
+    this.details,
+    super.key,
+  });
+
+  final String title;
+  final String consequenceText;
+  final String confirmLabel;
+  final VoidCallback onConfirm;
+  final String cancelLabel;
+  final bool destructive;
+  final Widget? details;
+
+  static Future<bool> show(
+    BuildContext context, {
+    required String title,
+    required String consequenceText,
+    required String confirmLabel,
+    String cancelLabel = 'Go back',
+    bool destructive = false,
+    Widget? details,
+  }) async {
+    final result = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (ctx) => ConfirmationSheet(
+        title: title,
+        consequenceText: consequenceText,
+        confirmLabel: confirmLabel,
+        cancelLabel: cancelLabel,
+        destructive: destructive,
+        details: details,
+        onConfirm: () => Navigator.of(ctx).pop(true),
+      ),
+    );
+    return result ?? false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final s = context.space;
+    final t = context.text;
+
+    return AppBottomSheet(
+      title: title,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: double.infinity,
+            padding: EdgeInsets.all(s.md),
+            decoration: BoxDecoration(
+              color: destructive ? c.dangerSoft : c.brass100,
+              borderRadius: context.radii.mdBorder,
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                AppIcon(
+                  destructive ? AppIcons.alert : AppIcons.info,
+                  size: 18,
+                  color: destructive ? c.danger : c.brass500,
+                ),
+                SizedBox(width: s.sm),
+                Expanded(
+                  child: Text(consequenceText, style: t.body),
+                ),
+              ],
+            ),
+          ),
+          if (details != null) ...[
+            SizedBox(height: s.md),
+            details!,
+          ],
+          SizedBox(height: s.lg),
+          Row(
+            children: [
+              Expanded(
+                child: AppSecondaryButton(
+                  label: cancelLabel,
+                  onPressed: () => Navigator.of(context).pop(false),
+                  expanded: true,
+                ),
+              ),
+              SizedBox(width: s.md),
+              Expanded(
+                child: destructive
+                    ? AppDestructiveButton(
+                        label: confirmLabel,
+                        onPressed: onConfirm,
+                        expanded: true,
+                        filled: true,
+                      )
+                    : AppPrimaryButton(
+                        label: confirmLabel,
+                        onPressed: onConfirm,
+                        expanded: true,
+                      ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Right-hand desktop drawer for filters and detail inspection.
+class AppSideDrawer extends StatelessWidget {
+  const AppSideDrawer({
+    required this.title,
+    required this.child,
+    this.width = 380,
+    this.footer,
+    super.key,
+  });
+
+  final String title;
+  final Widget child;
+  final double width;
+  final Widget? footer;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final s = context.space;
+    return Drawer(
+      width: width,
+      backgroundColor: c.surface,
+      surfaceTintColor: Colors.transparent,
+      shape: const RoundedRectangleBorder(),
+      child: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: EdgeInsets.fromLTRB(s.lg, s.md, s.sm, s.md),
+              child: Row(
+                children: [
+                  Expanded(child: Text(title, style: context.text.h2)),
+                  AppIconButton(
+                    icon: AppIcons.close,
+                    tooltip: 'Close panel',
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+            ),
+            Divider(color: c.line, height: 1),
+            Expanded(
+              child: SingleChildScrollView(
+                padding: EdgeInsets.all(s.lg),
+                child: child,
+              ),
+            ),
+            if (footer != null) ...[
+              Divider(color: c.line, height: 1),
+              Padding(padding: EdgeInsets.all(s.lg), child: footer),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Design-system styled tooltip wrapper.
+class AppTooltip extends StatelessWidget {
+  const AppTooltip({
+    required this.message,
+    required this.child,
+    super.key,
+  });
+
+  final String message;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: message,
+      child: child,
+    );
+  }
+}

@@ -1,0 +1,52 @@
+name: sjb_venue_hub
+
+packages:
+  - packages/core
+  - packages/design_system
+  - packages/design_system/gallery
+  - packages/api_client
+  - packages/auth
+  - packages/dynamic_forms
+  - packages/media_kit
+  - apps/venue_booking_app
+  - apps/staff_console
+
+sdkPath: auto
+
+command:
+  bootstrap:
+    runPubGetInParallel: false
+
+scripts:
+  bootstrap:
+    description: Bootstrap workspace packages.
+    run: flutter pub get && (cd apps/venue_booking_app && flutter gen-l10n) && (cd apps/staff_console && flutter gen-l10n)
+  analyze:
+    description: Analyze all packages with fatal infos and run token lint check.
+    run: dart run melos exec -c 1 -- "flutter analyze --fatal-infos" && dart run packages/design_system/tool/check_tokens.dart
+  test:
+    description: Run flutter test across all workspace packages.
+    run: dart run melos exec -c 1 --dir-exists=test -- "flutter test"
+  format:
+    description: Format all Dart source files.
+    run: dart format packages apps
+  gen:
+    description: Run build_runner in packages that depend on it.
+    exec: dart run build_runner build --delete-conflicting-outputs
+    packageFilters:
+      dependsOn: build_runner
+  api_client:
+    description: Regenerate typed OpenAPI client into packages/api_client.
+    run: sh -c 'if [ -f tools/generate_api_client.sh ]; then sh tools/generate_api_client.sh; else echo "Using typed FakeApi until docs/api/openapi.json is generated."; fi'
+  gallery:
+    description: Run the Design System Component Gallery on Chrome.
+    run: cd packages/design_system/gallery && flutter run -d chrome
+  run:renter:
+    description: Run the Renter Venue Booking App on Chrome.
+    run: cd apps/venue_booking_app && flutter run -d chrome
+  run:staff:
+    description: Run the Staff Console on Chrome.
+    run: cd apps/staff_console && flutter run -d chrome
+  lint:tokens:
+    description: Forbid raw Color(0x...), raw TextStyle(fontSize:...), and magic Duration(milliseconds:...) outside design_system.
+    run: dart run packages/design_system/tool/check_tokens.dart

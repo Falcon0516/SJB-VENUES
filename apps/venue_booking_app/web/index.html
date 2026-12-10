@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <base href="$FLUTTER_BASE_HREF">
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Book auditoriums, seminar halls, galleries, and campus spaces at SJB Institute of Technology.">
+  <meta name="theme-color" content="#0F2238">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="SJB Venues">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon.png">
+  <link rel="manifest" href="manifest.json">
+  <title>SJB Venue Hub</title>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background-color: #0F2238;
+      color: #FAF8F4;
+      font-family: Georgia, serif;
+      overflow: hidden;
+    }
+    #sjb-preloader {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background-color: #0F2238;
+      z-index: 9999;
+      transition: opacity 260ms ease;
+    }
+    #sjb-preloader .mark {
+      width: 64px;
+      height: 64px;
+      margin-bottom: 18px;
+    }
+    #sjb-preloader .wordmark {
+      font-size: 26px;
+      letter-spacing: -0.01em;
+      color: #FAF8F4;
+      margin-bottom: 14px;
+    }
+    #sjb-preloader .rule-track {
+      width: 128px;
+      height: 2px;
+      background: rgba(250, 248, 244, 0.14);
+      overflow: hidden;
+      border-radius: 2px;
+    }
+    #sjb-preloader .rule-fill {
+      width: 48%;
+      height: 100%;
+      background: #B08D57;
+      animation: sjbRuleSweep 1.2s cubic-bezier(0.2, 0, 0, 1) infinite;
+    }
+    @keyframes sjbRuleSweep {
+      0% { transform: translateX(-100%); }
+      100% { transform: translateX(260%); }
+    }
+  </style>
+</head>
+<body>
+  <div id="sjb-preloader" aria-label="Loading SJB Venue Hub">
+    <div class="mark"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none">
+  <path d="M12 35V22C12 15.373 17.373 10 24 10C30.627 10 36 15.373 36 22V35" stroke="#FAF8F4" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M17.5 35V22.5C17.5 18.91 20.41 16 24 16C27.59 16 30.5 18.91 30.5 22.5V35" stroke="#FAF8F4" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" opacity="0.55"/>
+  <line x1="9" y1="38.5" x2="39" y2="38.5" stroke="#B08D57" stroke-width="1.8" stroke-linecap="round"/>
+</svg></div>
+    <div class="wordmark">SJB Venue Hub</div>
+    <div class="rule-track"><div class="rule-fill"></div></div>
+  </div>
+  <script>
+    window.addEventListener('flutter-first-frame', function () {
+      var el = document.getElementById('sjb-preloader');
+      if (el) {
+        el.style.opacity = '0';
+        setTimeout(function () { el.remove(); }, 280);
+      }
+    });
+  </script>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>

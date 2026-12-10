@@ -1,0 +1,22 @@
+meta {
+  name: Customiser Parse (Describe)
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/customiser/parse
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{renterToken}}
+}
+
+body:json {
+  {
+    "text": "Tech conference for 400 guests next Saturday 10am to 4pm with stage and wireless mics under Rs 40,000",
+    "mode": "describe"
+  }
+}

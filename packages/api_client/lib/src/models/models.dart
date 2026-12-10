@@ -1,0 +1,657 @@
+import 'package:core/core.dart';
+import 'package:flutter/foundation.dart';
+
+@immutable
+class CursorPage<T> {
+  const CursorPage({
+    required this.items,
+    this.nextCursor,
+    this.totalCount,
+  });
+
+  final List<T> items;
+  final String? nextCursor;
+  final int? totalCount;
+
+  bool get hasMore => nextCursor != null && nextCursor!.isNotEmpty;
+}
+
+@immutable
+class AuthUserDto {
+  const AuthUserDto({
+    required this.id,
+    required this.name,
+    required this.roleType,
+    required this.isVerified,
+    required this.locale,
+    this.email,
+    this.phone,
+    this.renterType,
+    this.organisationName,
+    this.profession,
+    this.gstin,
+    this.billingStateCode,
+  });
+
+  factory AuthUserDto.fromJson(Map<String, dynamic> json) => AuthUserDto(
+        id: json['id'].toString(),
+        name: (json['name'] as String?) ?? '',
+        email: json['email'] as String?,
+        phone: json['phone'] as String?,
+        roleType: UserRoleType.fromWire((json['role_type'] as String?) ?? 'renter'),
+        renterType: json['renter_type'] == null
+            ? null
+            : RenterType.fromWire(json['renter_type'] as String),
+        isVerified: (json['is_verified'] as bool?) ?? false,
+        locale: (json['locale'] as String?) ?? 'en',
+        organisationName: json['organisation_name'] as String?,
+        profession: json['profession'] as String?,
+        gstin: json['gstin'] as String?,
+        billingStateCode: json['billing_state_code'] as String?,
+      );
+
+  final String id;
+  final String name;
+  final String? email;
+  final String? phone;
+  final UserRoleType roleType;
+  final RenterType? renterType;
+  final bool isVerified;
+  final String locale;
+  final String? organisationName;
+  final String? profession;
+  final String? gstin;
+  final String? billingStateCode;
+}
+
+@immutable
+class TokenSessionDto {
+  const TokenSessionDto({
+    required this.accessToken,
+    required this.refreshToken,
+    required this.expiresAt,
+    required this.user,
+    this.needsPasswordSetup = false,
+  });
+
+  factory TokenSessionDto.fromJson(Map<String, dynamic> json) => TokenSessionDto(
+        accessToken: json['access_token'] as String,
+        refreshToken: json['refresh_token'] as String,
+        expiresAt: DateTime.parse(json['expires_at'] as String),
+        user: AuthUserDto.fromJson(json['user'] as Map<String, dynamic>),
+        needsPasswordSetup: (json['needs_password_setup'] as bool?) ?? false,
+      );
+
+  final String accessToken;
+  final String refreshToken;
+  final DateTime expiresAt;
+  final AuthUserDto user;
+  final bool needsPasswordSetup;
+}
+
+@immutable
+class StaffLoginChallengeDto {
+  const StaffLoginChallengeDto({
+    required this.twoFactorRequired,
+    required this.tempToken,
+    required this.totpEnrolled,
+    required this.methods,
+  });
+
+  factory StaffLoginChallengeDto.fromJson(Map<String, dynamic> json) =>
+      StaffLoginChallengeDto(
+        twoFactorRequired: (json['two_factor_required'] as bool?) ?? true,
+        tempToken: json['temp_token'] as String,
+        totpEnrolled: (json['totp_enrolled'] as bool?) ?? false,
+        methods: List<String>.from((json['methods'] as List?) ?? const []),
+      );
+
+  final bool twoFactorRequired;
+  final String tempToken;
+  final bool totpEnrolled;
+  final List<String> methods;
+}
+
+@immutable
+class StaffMeDto {
+  const StaffMeDto({
+    required this.user,
+    required this.roles,
+    required this.permissions,
+    required this.navigation,
+    this.assignedVenueIds,
+  });
+
+  factory StaffMeDto.fromJson(Map<String, dynamic> json) => StaffMeDto(
+        user: AuthUserDto.fromJson(json['user'] as Map<String, dynamic>),
+        roles: List<String>.from((json['roles'] as List?) ?? const []),
+        permissions:
+            List<String>.from((json['permissions'] as List?) ?? const []),
+        assignedVenueIds: (json['assigned_venue_ids'] as List?)
+            ?.map((e) => e.toString())
+            .toList(),
+        navigation: Map<String, bool>.from(
+          ((json['navigation'] as Map?) ?? const {})
+              .map((k, v) => MapEntry(k.toString(), v == true)),
+        ),
+      );
+
+  final AuthUserDto user;
+  final List<String> roles;
+  final List<String> permissions;
+  final List<String>? assignedVenueIds;
+  final Map<String, bool> navigation;
+
+  bool hasPermission(String permission) => permissions.contains(permission);
+  bool hasAnyPermission(Iterable<String> codes) =>
+      codes.any(permissions.contains);
+}
+
+@immutable
+class VenueMediaDto {
+  const VenueMediaDto({
+    required this.id,
+    required this.kind,
+    required this.thumbUrl,
+    required this.cardUrl,
+    required this.heroUrl,
+    required this.fullUrl,
+    required this.blurhash,
+    this.caption,
+    this.sortOrder = 0,
+    this.isCover = false,
+  });
+
+  final String id;
+  final MediaKind kind;
+  final String thumbUrl;
+  final String cardUrl;
+  final String heroUrl;
+  final String fullUrl;
+  final String blurhash;
+  final String? caption;
+  final int sortOrder;
+  final bool isCover;
+}
+
+@immutable
+class FacilityDto {
+  const FacilityDto({
+    required this.id,
+    required this.name,
+    required this.iconKey,
+  });
+
+  final String id;
+  final String name;
+  final String iconKey;
+}
+
+@immutable
+class AddonDto {
+  const AddonDto({
+    required this.id,
+    required this.name,
+    required this.description,
+    required this.unit,
+    required this.unitPricePaise,
+    required this.maxQuantity,
+    required this.iconKey,
+    this.imageUrl,
+  });
+
+  final String id;
+  final String name;
+  final String description;
+  final AddonUnit unit;
+  final int unitPricePaise;
+  final int maxQuantity;
+  final String iconKey;
+  final String? imageUrl;
+}
+
+@immutable
+class VenueSummaryDto {
+  const VenueSummaryDto({
+    required this.id,
+    required this.slug,
+    required this.name,
+    required this.category,
+    required this.campusLocation,
+    required this.capacity,
+    required this.hourlyRatePaise,
+    required this.halfDayRatePaise,
+    required this.fullDayRatePaise,
+    required this.bookingMode,
+    required this.status,
+    required this.rating,
+    required this.reviewCount,
+    required this.availableOnSelectedDate,
+    required this.coverMedia,
+    this.tags = const [],
+  });
+
+  final String id;
+  final String slug;
+  final String name;
+  final String category;
+  final String campusLocation;
+  final int capacity;
+  final int hourlyRatePaise;
+  final int halfDayRatePaise;
+  final int fullDayRatePaise;
+  final BookingMode bookingMode;
+  final VenueStatus status;
+  final double rating;
+  final int reviewCount;
+  final bool availableOnSelectedDate;
+  final VenueMediaDto coverMedia;
+  final List<String> tags;
+}
+
+@immutable
+class VenueDetailDto {
+  const VenueDetailDto({
+    required this.summary,
+    required this.description,
+    required this.rules,
+    required this.operatingHoursLabel,
+    required this.cleaningFeePaise,
+    required this.weekendSurchargePercent,
+    required this.media,
+    required this.facilities,
+    required this.addons,
+    this.needsPrincipalAlways = false,
+  });
+
+  final VenueSummaryDto summary;
+  final String description;
+  final List<String> rules;
+  final String operatingHoursLabel;
+  final int cleaningFeePaise;
+  final int weekendSurchargePercent;
+  final List<VenueMediaDto> media;
+  final List<FacilityDto> facilities;
+  final List<AddonDto> addons;
+  final bool needsPrincipalAlways;
+}
+
+@immutable
+class BookedWindowDto {
+  const BookedWindowDto({
+    required this.startHour,
+    required this.endHour,
+    required this.isPendingHold,
+    this.label,
+  });
+
+  final double startHour;
+  final double endHour;
+  final bool isPendingHold;
+  final String? label;
+}
+
+@immutable
+class DayAvailabilityDto {
+  const DayAvailabilityDto({
+    required this.date,
+    required this.isAvailable,
+    required this.isBlackout,
+    required this.bookedWindows,
+  });
+
+  final DateTime date;
+  final bool isAvailable;
+  final bool isBlackout;
+  final List<BookedWindowDto> bookedWindows;
+}
+
+@immutable
+class PriceQuoteRequestDto {
+  const PriceQuoteRequestDto({
+    required this.venueId,
+    required this.renterCategory,
+    required this.startsAtUtc,
+    required this.endsAtUtc,
+    this.addonQuantities = const <String, int>{},
+  });
+
+  final String venueId;
+  final RenterCategory renterCategory;
+  final DateTime startsAtUtc;
+  final DateTime endsAtUtc;
+  final Map<String, int> addonQuantities;
+}
+
+@immutable
+class PriceQuoteLineDto {
+  const PriceQuoteLineDto({
+    required this.key,
+    required this.label,
+    required this.amountPaise,
+    this.subtitle,
+  });
+
+  final String key;
+  final String label;
+  final int amountPaise;
+  final String? subtitle;
+}
+
+@immutable
+class PriceQuoteDto {
+  const PriceQuoteDto({
+    required this.lines,
+    required this.taxableSubtotalPaise,
+    required this.gstPaise,
+    required this.depositPaise,
+    required this.totalPayablePaise,
+    required this.taxSummaryNote,
+  });
+
+  final List<PriceQuoteLineDto> lines;
+  final int taxableSubtotalPaise;
+  final int gstPaise;
+  final int depositPaise;
+  final int totalPayablePaise;
+  final String taxSummaryNote;
+}
+
+@immutable
+class ApprovalCheckDto {
+  const ApprovalCheckDto({
+    required this.label,
+    required this.explanation,
+    required this.passed,
+    this.isWarning = false,
+  });
+
+  final String label;
+  final String explanation;
+  final bool passed;
+  final bool isWarning;
+}
+
+@immutable
+class BookingEventDto {
+  const BookingEventDto({
+    required this.id,
+    required this.type,
+    required this.title,
+    required this.occurredAtUtc,
+    this.actorName,
+    this.note,
+  });
+
+  final String id;
+  final BookingEventType type;
+  final String title;
+  final DateTime occurredAtUtc;
+  final String? actorName;
+  final String? note;
+}
+
+@immutable
+class BookingSummaryDto {
+  const BookingSummaryDto({
+    required this.id,
+    required this.referenceCode,
+    required this.venueId,
+    required this.venueName,
+    required this.eventName,
+    required this.renterName,
+    required this.organisationName,
+    required this.startsAtUtc,
+    required this.endsAtUtc,
+    required this.attendees,
+    required this.totalPayablePaise,
+    required this.status,
+    required this.needsPrincipal,
+    required this.createdAtUtc,
+    this.escalationReason,
+    this.venueThumbUrl,
+  });
+
+  final String id;
+  final String referenceCode;
+  final String venueId;
+  final String venueName;
+  final String eventName;
+  final String renterName;
+  final String organisationName;
+  final DateTime startsAtUtc;
+  final DateTime endsAtUtc;
+  final int attendees;
+  final int totalPayablePaise;
+  final BookingStatus status;
+  final bool needsPrincipal;
+  final DateTime createdAtUtc;
+  final String? escalationReason;
+  final String? venueThumbUrl;
+}
+
+@immutable
+class BookingDetailDto {
+  const BookingDetailDto({
+    required this.summary,
+    required this.purpose,
+    required this.quote,
+    required this.checks,
+    required this.events,
+    this.conditionsText,
+    this.rejectionReason,
+    this.qrPayload,
+    this.paymentDeadlineUtc,
+  });
+
+  final BookingSummaryDto summary;
+  final String purpose;
+  final PriceQuoteDto quote;
+  final List<ApprovalCheckDto> checks;
+  final List<BookingEventDto> events;
+  final String? conditionsText;
+  final String? rejectionReason;
+  final String? qrPayload;
+  final DateTime? paymentDeadlineUtc;
+}
+
+@immutable
+class CancelEstimateDto {
+  const CancelEstimateDto({
+    required this.refundPercent,
+    required this.refundAmountPaise,
+    required this.depositRefundPaise,
+    required this.explanation,
+  });
+
+  final int refundPercent;
+  final int refundAmountPaise;
+  final int depositRefundPaise;
+  final String explanation;
+}
+
+@immutable
+class VisibilityRuleDto {
+  const VisibilityRuleDto({
+    required this.fieldKey,
+    required this.op,
+    required this.value,
+  });
+
+  final String fieldKey;
+  final String op;
+  final Object value;
+}
+
+@immutable
+class FormOptionDto {
+  const FormOptionDto({
+    required this.value,
+    required this.label,
+    this.iconKey,
+    this.description,
+  });
+
+  final String value;
+  final String label;
+  final String? iconKey;
+  final String? description;
+}
+
+@immutable
+class FormFieldDto {
+  const FormFieldDto({
+    required this.key,
+    required this.type,
+    required this.label,
+    this.required = false,
+    this.helpText,
+    this.placeholder,
+    this.mapsTo,
+    this.options = const [],
+    this.min,
+    this.max,
+    this.step,
+    this.unitLabel,
+    this.visibleIf,
+  });
+
+  final String key;
+  final String type;
+  final String label;
+  final bool required;
+  final String? helpText;
+  final String? placeholder;
+  final String? mapsTo;
+  final List<FormOptionDto> options;
+  final double? min;
+  final double? max;
+  final double? step;
+  final String? unitLabel;
+  final VisibilityRuleDto? visibleIf;
+}
+
+@immutable
+class FormSectionDto {
+  const FormSectionDto({
+    required this.id,
+    required this.title,
+    required this.fields,
+    this.description,
+  });
+
+  final String id;
+  final String title;
+  final String? description;
+  final List<FormFieldDto> fields;
+}
+
+@immutable
+class FormDefinitionDto {
+  const FormDefinitionDto({
+    required this.key,
+    required this.version,
+    required this.title,
+    required this.sections,
+  });
+
+  final FormKey key;
+  final int version;
+  final String title;
+  final List<FormSectionDto> sections;
+}
+
+@immutable
+class CustomiserRecommendationDto {
+  const CustomiserRecommendationDto({
+    required this.venue,
+    required this.matchPercentage,
+    required this.reasons,
+    required this.estimatedTotalPaise,
+    this.suggestedAddonIds = const [],
+    this.missingPreferencePrompt,
+  });
+
+  final VenueSummaryDto venue;
+  final int matchPercentage;
+  final List<String> reasons;
+  final int estimatedTotalPaise;
+  final List<String> suggestedAddonIds;
+  final String? missingPreferencePrompt;
+}
+
+@immutable
+class PublicSettingsDto {
+  const PublicSettingsDto({
+    required this.institutionName,
+    required this.advanceWindowDays,
+    required this.minLeadHours,
+    required this.maxDurationHours,
+    required this.holdMinutes,
+    required this.paymentDeadlineHours,
+    required this.contactPhone,
+    required this.contactEmail,
+    required this.aiCustomiserEnabled,
+    required this.instantBookingEnabled,
+    required this.maintenanceMode,
+  });
+
+  final String institutionName;
+  final int advanceWindowDays;
+  final int minLeadHours;
+  final int maxDurationHours;
+  final int holdMinutes;
+  final int paymentDeadlineHours;
+  final String contactPhone;
+  final String contactEmail;
+  final bool aiCustomiserEnabled;
+  final bool instantBookingEnabled;
+  final bool maintenanceMode;
+}
+
+@immutable
+class MediaUploadTicketDto {
+  const MediaUploadTicketDto({
+    required this.uploadId,
+    required this.presignedPutUrl,
+    required this.publicUrl,
+    required this.headers,
+  });
+
+  final String uploadId;
+  final String presignedPutUrl;
+  final String publicUrl;
+  final Map<String, String> headers;
+}
+
+@immutable
+class KpiMetricDto {
+  const KpiMetricDto({
+    required this.label,
+    required this.valueLabel,
+    required this.deltaLabel,
+    required this.deltaPositive,
+    required this.sparkline,
+  });
+
+  final String label;
+  final String valueLabel;
+  final String deltaLabel;
+  final bool deltaPositive;
+  final List<double> sparkline;
+}
+
+@immutable
+class StaffDashboardDto {
+  const StaffDashboardDto({
+    required this.kpis,
+    required this.pendingQueue,
+    required this.todaySchedule,
+    required this.executiveSummary,
+  });
+
+  final List<KpiMetricDto> kpis;
+  final List<BookingSummaryDto> pendingQueue;
+  final List<BookingSummaryDto> todaySchedule;
+  final String executiveSummary;
+}

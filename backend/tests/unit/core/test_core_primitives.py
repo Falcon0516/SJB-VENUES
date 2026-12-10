@@ -204,8 +204,12 @@ async def test_dev_adapters_behave_deterministically() -> None:
 
 async def test_openapi_export_and_worker_smoke(tmp_path) -> None:
     import json
+    from collections import Counter
+
+    from fastapi.routing import APIRoute
 
     from app.core.openapi import export_openapi_schema
+    from app.main import create_app
     from app.workers.worker import WorkerSettings, heartbeat
 
     out = export_openapi_schema(tmp_path / "openapi.json")
@@ -218,9 +222,45 @@ async def test_openapi_export_and_worker_smoke(tmp_path) -> None:
     assert "/api/v1/staff/me" in paths
     assert "/api/v1/admin/settings/{key}" in paths
     assert "/api/v1/admin/audit" in paths
+    assert "/api/v1/admin/audit/export" in paths
+    assert "/api/v1/admin/jobs" in paths
+    assert "/api/v1/venues/{venue_id}/availability" in paths
+    assert "/api/v1/bookings/holds" in paths
+    assert "/api/v1/payments/orders" in paths
+
+    app = create_app()
+    counts: Counter[tuple[str, str]] = Counter()
+    for route in app.routes:
+        if isinstance(route, APIRoute):
+            for method in route.methods or set():
+                if method not in {"HEAD", "OPTIONS"}:
+                    counts[(method, route.path)] += 1
+    assert not {k: v for k, v in counts.items() if v > 1}
 
     assert await heartbeat({}) == "ok"
+    fn_names = [fn.name for fn in WorkerSettings.functions]
+    assert len(fn_names) == len(set(fn_names))
+    for expected_fn in (
+        "heartbeat",
+        "expire_holds",
+        "deliver_delayed_booking_notification",
+        "process_media_job",
+        "reconcile_pending_payments_job",
+        "generate_invoice_pdf_job",
+        "dispatch_notification_job",
+        "process_venue_media_variants_job",
+        "generate_report_export_job",
+        "run_retention_cleanup_job",
+        "sweep_webhook_retries_job",
+    ):
+        assert expected_fn in fn_names
     assert any(fn.coroutine is heartbeat for fn in WorkerSettings.functions)
+    cron_names = [job.name for job in WorkerSettings.cron_jobs]
+    assert len(cron_names) == len(set(cron_names))
+    assert any("expire_holds" in name for name in cron_names)
+    assert any("run_retention_cleanup_job" in name for name in cron_names)
+    assert any("sweep_pending_notifications_job" in name for name in cron_names)
+    assert any("sweep_webhook_retries_job" in name for name in cron_names)
 
 
 async def test_event_bus_and_s3_presigner(test_settings: Settings) -> None:

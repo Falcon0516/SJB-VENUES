@@ -1,0 +1,289 @@
+{
+  "info": {
+    "_postman_id": "a5c9e1d2-8f40-4a1c-9b2a-770011223344",
+    "name": "SJB Venue Hub — Demo & API Flows",
+    "description": "End-to-end Postman collection for SJB Venue Hub (Auth, Venues, Customiser AI, Bookings, Mock Razorpay Payments, Staff Approvals, Reports, Realtime SSE, and Admin Jobs).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8000/api/v1" },
+    { "key": "renterToken", "value": "" },
+    { "key": "staffToken", "value": "" },
+    { "key": "superToken", "value": "" },
+    { "key": "streamToken", "value": "" },
+    { "key": "venueId", "value": "" },
+    { "key": "bookingId", "value": "" },
+    { "key": "orderId", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "1. Auth (Renter & Staff)",
+      "item": [
+        {
+          "name": "Renter Login (Org Demo)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"renter.org@example.com\",\n  \"password\": \"SjbRenter@2026!\"\n}"
+            },
+            "url": "{{baseUrl}}/auth/login"
+          }
+        },
+        {
+          "name": "Staff Login (Principal)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"principal@sjbit.local\",\n  \"password\": \"SjbPrincipal@2026!\"\n}"
+            },
+            "url": "{{baseUrl}}/staff/auth/login"
+          }
+        },
+        {
+          "name": "Staff 2FA Verify (Local Dev Code 000000)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"temp_token\": \"<paste temp_token>\",\n  \"code\": \"000000\"\n}"
+            },
+            "url": "{{baseUrl}}/staff/auth/2fa/verify"
+          }
+        },
+        {
+          "name": "Staff Me & Entitlements",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{staffToken}}" }],
+            "url": "{{baseUrl}}/staff/me"
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Venues, Pricing & Customiser AI",
+      "item": [
+        {
+          "name": "Get Public Settings & Flags",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/settings/public"
+          }
+        },
+        {
+          "name": "List Active Venues",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/venues"
+          }
+        },
+        {
+          "name": "Get Customiser Form Definition",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/forms/customiser"
+          }
+        },
+        {
+          "name": "Customiser Parse (Describe Mode)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{renterToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"text\": \"Tech conference for 400 guests next Saturday 10am to 4pm with stage, wireless mics and projector under Rs 40,000\",\n  \"mode\": \"describe\"\n}"
+            },
+            "url": "{{baseUrl}}/customiser/parse"
+          }
+        },
+        {
+          "name": "Customiser Recommend Ranked Venues",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{renterToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"answers\": {\n    \"occupancy\": 400,\n    \"event_type\": \"conference\",\n    \"stage\": true,\n    \"facilities\": [\"microphone\", \"projector\"],\n    \"budget_paise\": 4000000,\n    \"duration_hours\": 6\n  },\n  \"mode\": \"describe\",\n  \"include_alternatives\": true\n}"
+            },
+            "url": "{{baseUrl}}/customiser/recommend"
+          }
+        },
+        {
+          "name": "Delete My Customiser History",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Authorization", "value": "Bearer {{renterToken}}" }],
+            "url": "{{baseUrl}}/me/customiser-history"
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Bookings, Approvals & Payments",
+      "item": [
+        {
+          "name": "Quote Venue Pricing",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{renterToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"venue_id\": \"{{venueId}}\",\n  \"starts_at\": \"2026-12-19T03:30:00Z\",\n  \"ends_at\": \"2026-12-19T09:30:00Z\",\n  \"addons\": []\n}"
+            },
+            "url": "{{baseUrl}}/pricing/quote"
+          }
+        },
+        {
+          "name": "Create Booking (Idempotent)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{renterToken}}" },
+              { "key": "Idempotency-Key", "value": "demo-booking-001" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"venue_id\": \"{{venueId}}\",\n  \"starts_at\": \"2026-12-19T03:30:00Z\",\n  \"ends_at\": \"2026-12-19T09:30:00Z\",\n  \"attendees\": 400,\n  \"event_details\": {\n    \"title\": \"Bengaluru Tech Summit\",\n    \"type\": \"conference\",\n    \"purpose\": \"Annual technology keynote and panels\"\n  },\n  \"addons\": [],\n  \"submit\": true\n}"
+            },
+            "url": "{{baseUrl}}/bookings"
+          }
+        },
+        {
+          "name": "Staff Approve Request",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{staffToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"decision\": \"approve\",\n  \"reason\": \"Approved for campus weekend schedule.\"\n}"
+            },
+            "url": "{{baseUrl}}/staff/bookings/{{bookingId}}/decision"
+          }
+        },
+        {
+          "name": "Create Payment Order (Mock Razorpay)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{renterToken}}" },
+              { "key": "Idempotency-Key", "value": "demo-pay-001" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"booking_id\": \"{{bookingId}}\"\n}"
+            },
+            "url": "{{baseUrl}}/payments/orders"
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Staff Dashboard, Reports & Exports",
+      "item": [
+        {
+          "name": "Staff Dashboard KPIs & Schedule",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{staffToken}}" }],
+            "url": "{{baseUrl}}/staff/dashboard"
+          }
+        },
+        {
+          "name": "Utilisation Report & Heatmap",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{staffToken}}" }],
+            "url": "{{baseUrl}}/staff/reports/utilisation?group_by=month"
+          }
+        },
+        {
+          "name": "Revenue Report",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{staffToken}}" }],
+            "url": "{{baseUrl}}/staff/reports/revenue?group_by=month"
+          }
+        },
+        {
+          "name": "Executive Summary (Principal)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{staffToken}}" }],
+            "url": "{{baseUrl}}/staff/reports/executive_summary"
+          }
+        },
+        {
+          "name": "Export Revenue Report (PDF)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{staffToken}}" }],
+            "url": "{{baseUrl}}/staff/reports/revenue/export?format=pdf"
+          }
+        },
+        {
+          "name": "Export Revenue Report (XLSX)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{staffToken}}" }],
+            "url": "{{baseUrl}}/staff/reports/revenue/export?format=xlsx"
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Realtime SSE & Super Admin Ops",
+      "item": [
+        {
+          "name": "Mint Short-Lived SSE Stream Token",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{staffToken}}" }],
+            "url": "{{baseUrl}}/staff/stream/token"
+          }
+        },
+        {
+          "name": "Subscribe Staff SSE Stream",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/staff/stream?token={{streamToken}}"
+          }
+        },
+        {
+          "name": "Super Admin Worker Metrics & DLQ",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{superToken}}" }],
+            "url": "{{baseUrl}}/admin/jobs"
+          }
+        },
+        {
+          "name": "Admin Audit Log",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{staffToken}}" }],
+            "url": "{{baseUrl}}/admin/audit"
+          }
+        }
+      ]
+    }
+  ]
+}

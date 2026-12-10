@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>{{ data.invoice_number }}</title>
+  <style>
+    @page {
+      size: {{ tpl.page.size.value }} {{ tpl.page.orientation }};
+      margin: {{ tpl.page.margins_mm[0] }}mm {{ tpl.page.margins_mm[1] }}mm {{ tpl.page.margins_mm[2] }}mm {{ tpl.page.margins_mm[3] }}mm;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: "{{ tpl.theme.font_family }}", "DejaVu Sans", sans-serif;
+      color: {{ tpl.theme.text }};
+      font-size: 8.4pt;
+      line-height: 1.3;
+      font-variant-numeric: tabular-nums;
+      position: relative;
+    }
+
+    h1, h2, h3, .heading-font {
+      font-family: "{{ tpl.theme.heading_font }}", "DejaVu Serif", serif;
+    }
+
+    .num {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .muted {
+      color: #556270;
+    }
+
+    .label-xs {
+      font-size: 7pt;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: #5E6A78;
+      font-weight: 600;
+    }
+
+    .section {
+      margin-bottom: 5pt;
+      page-break-inside: avoid;
+    }
+
+    .inst-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      border-bottom: 1px solid #D9D2C3;
+      padding-bottom: 5pt;
+    }
+
+    .inst-header.logo-right {
+      flex-direction: row-reverse;
+    }
+
+    .inst-brand {
+      display: flex;
+      align-items: center;
+      gap: 8pt;
+    }
+
+    .inst-logo {
+      max-height: 32pt;
+      max-width: 100pt;
+      object-fit: contain;
+    }
+
+    .inst-name {
+      font-size: 12.5pt;
+      font-weight: 700;
+      color: #0F2238;
+      line-height: 1.15;
+    }
+
+    .inst-sub {
+      font-size: 7.5pt;
+      color: #4A5664;
+      margin-top: 1.5pt;
+      max-width: 310pt;
+    }
+
+    .inst-gst {
+      text-align: right;
+      font-size: 7.6pt;
+      color: #364352;
+    }
+
+    .doc-title-bar {
+      padding: 2.5pt 0 3.5pt 0;
+      border-bottom: 1.25px solid {{ tpl.theme.accent }};
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+    }
+
+    .doc-title {
+      font-size: 13.5pt;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: #0F2238;
+    }
+
+    .doc-subtitle {
+      font-size: 7.5pt;
+      color: #556270;
+    }
+
+    .meta-grid {
+      display: table;
+      width: 100%;
+      background-color: #FAF8F4;
+      border: 1px solid #E6E0D4;
+      padding: 4pt 7pt;
+    }
+
+    .meta-cell {
+      display: inline-block;
+      width: 32.5%;
+      vertical-align: top;
+      padding: 1pt 4pt 1pt 0;
+    }
+
+    .meta-val {
+      font-size: 8.2pt;
+      font-weight: 600;
+      color: #14202E;
+    }
+
+    .info-box {
+      border-top: 1px solid #D9D2C3;
+      padding-top: 3.5pt;
+    }
+
+    .info-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 2pt 12pt;
+      margin-top: 2pt;
+    }
+
+    .info-item {
+      font-size: 7.9pt;
+      min-width: 44%;
+    }
+
+    .info-item strong {
+      font-weight: 600;
+      color: #0F2238;
+    }
+
+    table.inv-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 1.5pt;
+    }
+
+    table.inv-table th {
+      font-size: 7pt;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: #0F2238;
+      text-align: left;
+      padding: 3.2pt 4pt;
+      border-top: 1px solid #0F2238;
+      border-bottom: 1px solid #0F2238;
+      background-color: #FAF8F4;
+      font-weight: 600;
+    }
+
+    table.inv-table th.num {
+      text-align: right;
+    }
+
+    table.inv-table td {
+      padding: 2.8pt 4pt;
+      font-size: 7.9pt;
+      vertical-align: top;
+    }
+
+    table.inv-table.style-hairline td {
+      border-bottom: 1px solid #E6E0D4;
+    }
+
+    table.inv-table.style-striped tbody tr:nth-child(even) {
+      background-color: #FAF8F4;
+    }
+
+    table.inv-table.style-striped td {
+      border-bottom: 1px solid #ECE7DC;
+    }
+
+    table.inv-table.style-bordered th,
+    table.inv-table.style-bordered td {
+      border: 1px solid #D9D2C3;
+    }
+
+    table.inv-table.style-clean td {
+      border-bottom: none;
+    }
+
+    .tax-wrap {
+      margin-top: 2pt;
+    }
+
+    .deposit-strip {
+      background-color: #FAF8F4;
+      border-left: 2.5px solid {{ tpl.theme.accent }};
+      padding: 3.5pt 7pt;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 7.9pt;
+    }
+
+    .totals-wrap {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12pt;
+      border-top: 1px solid #D9D2C3;
+      padding-top: 4pt;
+    }
+
+    .words-col {
+      flex: 1;
+      font-size: 7.9pt;
+    }
+
+    .totals-col {
+      width: 215pt;
+    }
+
+    .tot-row {
+      display: flex;
+      justify-content: space-between;
+      padding: 1.2pt 0;
+      font-size: 8pt;
+    }
+
+    .tot-row.grand {
+      margin-top: 2pt;
+      padding-top: 3pt;
+      border-top: 1.25px solid #0F2238;
+      border-bottom: 1.25px solid {{ tpl.theme.accent }};
+      padding-bottom: 3pt;
+      font-size: 9.5pt;
+      font-weight: 700;
+      color: #0F2238;
+    }
+
+    .terms-box, .notes-box {
+      font-size: 7.3pt;
+      color: #44505E;
+      border-top: 1px solid #E6E0D4;
+      padding-top: 3pt;
+    }
+
+    .sign-qr-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 14pt;
+      padding-top: 4pt;
+    }
+
+    .sig-box {
+      font-size: 7.5pt;
+    }
+
+    .sig-line {
+      width: 135pt;
+      border-bottom: 1px solid #9AA5B1;
+      height: 16pt;
+      margin-bottom: 2pt;
+    }
+
+    .sig-img {
+      max-height: 22pt;
+      max-width: 130pt;
+      display: block;
+      margin-bottom: 2pt;
+    }
+
+    .qr-box {
+      display: flex;
+      align-items: center;
+      gap: 6pt;
+      font-size: 7.2pt;
+      color: #556270;
+    }
+
+    .qr-img {
+      width: 38pt;
+      height: 38pt;
+      border: 1px solid #D9D2C3;
+      padding: 1.5pt;
+      background: #FFFFFF;
+    }
+
+    .footer-bar {
+      border-top: 1px solid #D9D2C3;
+      padding-top: 3.5pt;
+      font-size: 7pt;
+      color: #5E6A78;
+      display: flex;
+      justify-content: space-between;
+    }
+
+    .watermark {
+      position: fixed;
+      top: 44%;
+      left: 50%;
+      transform: translate(-50%, -50%) rotate(-32deg);
+      font-family: "{{ tpl.theme.heading_font }}", "DejaVu Serif", serif;
+      font-size: 64pt;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      color: #0F2238;
+      opacity: {{ tpl.watermark.opacity }};
+      pointer-events: none;
+      z-index: 0;
+    }
+  </style>
+</head>
+<body>
+  {% if tpl.watermark.enabled %}
+    <div class="watermark">{{ tpl.watermark.text }}</div>
+  {% endif %}
+
+  {% for section in ordered_sections %}
+    {% if section.enabled %}
+      <div class="section section-{{ section.type.value }}">
+        {% include "invoices/partials/" ~ section.type.value ~ ".html.j2" %}
+      </div>
+    {% endif %}
+  {% endfor %}
+</body>
+</html>

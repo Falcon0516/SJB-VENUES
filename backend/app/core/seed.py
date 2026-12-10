@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import copy
 import hashlib
 from typing import Any
 
@@ -341,6 +342,38 @@ async def seed_accounts(db: AsyncSession, role_map: dict[str, StaffRole]) -> Non
     await db.flush()
 
 
+def _default_invoice_template_definition() -> dict[str, Any]:
+    """Return canonical invoice template definition when invoices schema is available."""
+    try:
+        from app.modules.invoices.template_schema import DEFAULT_INVOICE_TEMPLATE_DICT
+
+        return copy.deepcopy(DEFAULT_INVOICE_TEMPLATE_DICT)
+    except ImportError:
+        return {
+            "paper_size": "A4",
+            "margins_mm": {"top": 14, "right": 14, "bottom": 14, "left": 14},
+            "font_family": "Inter",
+            "accent_color": "#14233C",
+            "watermark_paid": True,
+            "blocks": [
+                {"key": "institution_header", "label": "SJB Institute of Technology", "enabled": True, "order": 1},
+                {"key": "invoice_meta", "label": "Tax Invoice", "enabled": True, "order": 2},
+                {"key": "bill_to", "label": "Bill To", "enabled": True, "order": 3},
+                {"key": "venue_event", "label": "Venue & Event Details", "enabled": True, "order": 4},
+                {"key": "line_items", "label": "Charges", "enabled": True, "order": 5},
+                {"key": "tax_breakdown", "label": "GST Breakdown", "enabled": True, "order": 6},
+                {"key": "deposit_section", "label": "Refundable Security Deposit", "enabled": True, "order": 7},
+                {"key": "totals", "label": "Total Payable", "enabled": True, "order": 8},
+                {"key": "amount_in_words", "label": "Amount in Words", "enabled": True, "order": 9},
+                {"key": "payment_details", "label": "Payment Reference", "enabled": True, "order": 10},
+                {"key": "terms", "label": "Terms & Conditions", "enabled": True, "order": 11},
+                {"key": "signature", "label": "Authorised Signatory", "enabled": True, "order": 12},
+                {"key": "qr", "label": "Verification QR", "enabled": True, "order": 13},
+                {"key": "footer", "label": "Footer", "enabled": True, "order": 14},
+            ],
+        }
+
+
 async def seed_invoice_defaults(db: AsyncSession) -> None:
     fy = financial_year_label()
     counter = (
@@ -363,29 +396,7 @@ async def seed_invoice_defaults(db: AsyncSession) -> None:
                 version=1,
                 status=VersionedDocStatus.PUBLISHED.value,
                 published_at=utc_now(),
-                definition={
-                    "paper_size": "A4",
-                    "margins_mm": {"top": 14, "right": 14, "bottom": 14, "left": 14},
-                    "font_family": "Inter",
-                    "accent_color": "#14233C",
-                    "watermark_paid": True,
-                    "blocks": [
-                        {"key": "institution_header", "label": "SJB Institute of Technology", "enabled": True, "order": 1},
-                        {"key": "invoice_meta", "label": "Tax Invoice", "enabled": True, "order": 2},
-                        {"key": "bill_to", "label": "Bill To", "enabled": True, "order": 3},
-                        {"key": "venue_event", "label": "Venue & Event Details", "enabled": True, "order": 4},
-                        {"key": "line_items", "label": "Charges", "enabled": True, "order": 5},
-                        {"key": "tax_breakdown", "label": "GST Breakdown", "enabled": True, "order": 6},
-                        {"key": "deposit_section", "label": "Refundable Security Deposit", "enabled": True, "order": 7},
-                        {"key": "totals", "label": "Total Payable", "enabled": True, "order": 8},
-                        {"key": "amount_in_words", "label": "Amount in Words", "enabled": True, "order": 9},
-                        {"key": "payment_details", "label": "Payment Reference", "enabled": True, "order": 10},
-                        {"key": "terms", "label": "Terms & Conditions", "enabled": True, "order": 11},
-                        {"key": "signature", "label": "Authorised Signatory", "enabled": True, "order": 12},
-                        {"key": "qr", "label": "Verification QR", "enabled": True, "order": 13},
-                        {"key": "footer", "label": "Footer", "enabled": True, "order": 14},
-                    ],
-                },
+                definition=_default_invoice_template_definition(),
             )
         )
     await db.flush()

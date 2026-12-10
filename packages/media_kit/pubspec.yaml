@@ -1,0 +1,26 @@
+name: media_kit
+description: BlurHash progressive network image, responsive WebP variant selector, full-screen zoom gallery, presigned PUT uploader, and reorderable media grid.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.5.0
+  flutter: '>=3.24.0'
+
+resolution: workspace
+
+dependencies:
+  api_client: ^0.1.0
+  core: ^0.1.0
+  design_system: ^0.1.0
+  dio: ^5.7.0
+  file_picker: ^8.3.7
+  flutter:
+    sdk: flutter
+  image_picker: ^1.2.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  mocktail: ^1.0.4
+  very_good_analysis: ^6.0.0

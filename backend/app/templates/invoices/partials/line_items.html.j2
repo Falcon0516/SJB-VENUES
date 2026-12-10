@@ -1,0 +1,27 @@
+{% set cols = section.columns or ["description", "sac", "qty", "rate", "taxable", "tax_rate", "amount"] %}
+<table class="inv-table style-{{ tpl.theme.table_style }}">
+  <thead>
+    <tr>
+      {% if "description" in cols %}<th>Description</th>{% endif %}
+      {% if "sac" in cols %}<th>SAC</th>{% endif %}
+      {% if "qty" in cols %}<th class="num">Qty</th>{% endif %}
+      {% if "rate" in cols %}<th class="num">Rate</th>{% endif %}
+      {% if "taxable" in cols %}<th class="num">Taxable</th>{% endif %}
+      {% if "tax_rate" in cols %}<th class="num">GST %</th>{% endif %}
+      {% if "amount" in cols %}<th class="num">Amount</th>{% endif %}
+    </tr>
+  </thead>
+  <tbody>
+    {% for item in data.line_items %}
+      <tr>
+        {% if "description" in cols %}<td>{{ item.description }}</td>{% endif %}
+        {% if "sac" in cols %}<td>{{ item.sac }}</td>{% endif %}
+        {% if "qty" in cols %}<td class="num">{{ item.qty }}</td>{% endif %}
+        {% if "rate" in cols %}<td class="num">{{ item.unit_price_paise | inr }}</td>{% endif %}
+        {% if "taxable" in cols %}<td class="num">{{ item.taxable_paise | inr }}</td>{% endif %}
+        {% if "tax_rate" in cols %}<td class="num">{{ item.rate_percent }}%</td>{% endif %}
+        {% if "amount" in cols %}<td class="num">{{ item.total_paise | inr }}</td>{% endif %}
+      </tr>
+    {% endfor %}
+  </tbody>
+</table>

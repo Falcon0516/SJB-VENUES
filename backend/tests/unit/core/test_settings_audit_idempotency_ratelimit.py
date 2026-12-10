@@ -80,13 +80,58 @@ async def test_settings_public_validation_versioning_and_restore(api_client: Asy
     assert restore.json()["version"] == 3
     assert restore.json()["value"] == 15
 
-    # Audit log recorded the settings updates
+    # Audit log recorded the settings updates with human-readable summary & diff
     audit_resp = await api_client.get(
         "/api/v1/admin/audit?entity=setting&entity_id=booking.hold_minutes",
         headers={"Authorization": f"Bearer {token}"},
     )
     assert audit_resp.status_code == 200
-    assert len(audit_resp.json()["items"]) >= 2
+    items = audit_resp.json()["items"]
+    assert len(items) >= 2
+    first_item = items[0]
+    assert first_item["summary"]
+    assert "booking.hold_minutes" in first_item["summary"]
+    assert any(d["field"] == "value" for d in first_item["diff"])
+
+    # Alias query parameters (actor, from, to) & CSV export (audit.view gated)
+    actor_id = first_item["actor_id"]
+    alias_resp = await api_client.get(
+        "/api/v1/admin/audit",
+        params={
+            "actor": actor_id,
+            "from": "2020-01-01T00:00:00Z",
+            "to": "2035-01-01T00:00:00Z",
+            "entity": "setting",
+            "entity_id": "booking.hold_minutes",
+        },
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert alias_resp.status_code == 200
+    assert len(alias_resp.json()["items"]) >= 2
+
+    export_resp = await api_client.get(
+        "/api/v1/admin/audit/export",
+        params={
+            "actor": actor_id,
+            "entity": "setting",
+            "entity_id": "booking.hold_minutes",
+        },
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert export_resp.status_code == 200
+    assert export_resp.headers["content-type"].startswith("text/csv")
+    assert "audit-logs.csv" in export_resp.headers["content-disposition"]
+    assert "id,created_at,actor_id,actor_role,action,entity,entity_id,summary,diff,before,after,ip,request_id" in export_resp.text
+    assert "booking.hold_minutes" in export_resp.text
+
+    # Future 'from' timestamp filters out earlier records cleanly
+    empty_export = await api_client.get(
+        "/api/v1/admin/audit/export",
+        params={"from": "2099-01-01T00:00:00Z", "entity": "setting"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert empty_export.status_code == 200
+    assert len(empty_export.text.strip().splitlines()) == 1
 
 
 async def test_idempotency_store_and_conflict(redis_client: Redis) -> None:

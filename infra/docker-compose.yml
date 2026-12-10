@@ -107,6 +107,8 @@ services:
     volumes:
       - ../backend:/app
       - ../docs:/docs
+      - ../assets_src:/assets_src:ro
+      - ../tools:/tools:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -137,6 +139,8 @@ services:
       SMTP_PORT: ${SMTP_PORT:-1025}
     volumes:
       - ../backend:/app
+      - ../assets_src:/assets_src:ro
+      - ../tools:/tools:ro
     depends_on:
       postgres:
         condition: service_healthy

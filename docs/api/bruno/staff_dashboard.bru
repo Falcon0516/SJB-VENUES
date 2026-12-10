@@ -1,0 +1,14 @@
+meta {
+  name: Staff Dashboard
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/staff/dashboard
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{staffToken}}
+}

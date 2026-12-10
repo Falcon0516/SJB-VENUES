@@ -1,0 +1,18 @@
+{% set fields = section.fields or ["venue", "date_time", "event_name", "attendees"] %}
+<div class="info-box">
+  <div class="label-xs">{{ section.label or "Event details" }}</div>
+  <div class="info-grid">
+    {% if "venue" in fields and data.event.venue %}
+      <div class="info-item">Venue: <strong>{{ data.event.venue }}</strong></div>
+    {% endif %}
+    {% if "date_time" in fields and data.event.date_time %}
+      <div class="info-item">Schedule: {{ data.event.date_time }}</div>
+    {% endif %}
+    {% if "event_name" in fields and data.event.event_name %}
+      <div class="info-item">Event: {{ data.event.event_name }}</div>
+    {% endif %}
+    {% if "attendees" in fields and data.event.attendees %}
+      <div class="info-item">Expected Attendees: {{ data.event.attendees }}</div>
+    {% endif %}
+  </div>
+</div>

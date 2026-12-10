@@ -1,0 +1,20 @@
+{% set fields = section.fields or ["account_name", "account_number", "ifsc", "bank_name"] %}
+{% if data.bank_details %}
+<div class="info-box">
+  <div class="label-xs">{{ section.label or "Bank Details" }}</div>
+  <div class="info-grid">
+    {% if "account_name" in fields and data.bank_details.account_name %}
+      <div class="info-item">Account Name: {{ data.bank_details.account_name }}</div>
+    {% endif %}
+    {% if "bank_name" in fields and data.bank_details.bank_name %}
+      <div class="info-item">Bank: {{ data.bank_details.bank_name }}</div>
+    {% endif %}
+    {% if "account_number" in fields and data.bank_details.account_number %}
+      <div class="info-item">Account No.: {{ data.bank_details.account_number }}</div>
+    {% endif %}
+    {% if "ifsc" in fields and data.bank_details.ifsc %}
+      <div class="info-item">IFSC: {{ data.bank_details.ifsc }}</div>
+    {% endif %}
+  </div>
+</div>
+{% endif %}

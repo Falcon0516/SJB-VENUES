@@ -1,0 +1,14 @@
+meta {
+  name: Staff Stream Token
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/staff/stream/token
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{staffToken}}
+}

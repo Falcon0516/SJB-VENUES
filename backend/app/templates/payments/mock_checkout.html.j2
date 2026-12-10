@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SJB Venue Hub — Dev Checkout</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background-color: #FAF8F4;
+      color: #14202E;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px 16px;
+    }
+    .shell {
+      width: 100%;
+      max-width: 460px;
+      background: #FFFFFF;
+      border: 1px solid #D9D2C3;
+    }
+    .header {
+      background-color: #0F2238;
+      color: #FAF8F4;
+      padding: 22px 24px 18px 24px;
+      border-bottom: 1px solid #B08D57;
+    }
+    .kicker {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: #B08D57;
+      font-weight: 600;
+      margin-bottom: 6px;
+    }
+    .title {
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 22px;
+      font-weight: 600;
+      color: #FAF8F4;
+    }
+    .sub {
+      font-size: 13px;
+      color: #D9D2C3;
+      margin-top: 4px;
+    }
+    .body {
+      padding: 22px 24px 24px 24px;
+    }
+    .summary {
+      background-color: #FAF8F4;
+      border: 1px solid #E6E0D4;
+      padding: 14px 16px;
+      margin-bottom: 20px;
+    }
+    .row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      font-size: 13px;
+      padding: 3px 0;
+    }
+    .row .label { color: #556270; }
+    .row .val { font-weight: 600; color: #0F2238; font-variant-numeric: tabular-nums; }
+    .amount-row {
+      border-top: 1px solid #D9D2C3;
+      margin-top: 8px;
+      padding-top: 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+    }
+    .amount-val {
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 24px;
+      font-weight: 700;
+      color: #0F2238;
+      font-variant-numeric: tabular-nums;
+    }
+    .actions {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    button.btn {
+      width: 100%;
+      padding: 13px 16px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      border: 1px solid #0F2238;
+      text-align: left;
+      transition: opacity 0.15s ease;
+    }
+    button.btn:disabled {
+      opacity: 0.6;
+      cursor: wait;
+    }
+    .btn-primary {
+      background-color: #0F2238;
+      color: #FAF8F4;
+      border-bottom: 2px solid #B08D57;
+    }
+    .btn-secondary {
+      background-color: #FAF8F4;
+      color: #0F2238;
+      border-color: #D9D2C3;
+    }
+    .btn-danger {
+      background-color: #FFFFFF;
+      color: #8A2B2B;
+      border-color: #D9B8B8;
+    }
+    .status-box {
+      display: none;
+      margin-top: 16px;
+      padding: 12px 14px;
+      border-left: 3px solid #B08D57;
+      background-color: #FAF8F4;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    .status-box.error {
+      border-left-color: #8A2B2B;
+    }
+    .footer-note {
+      margin-top: 18px;
+      font-size: 11px;
+      color: #5E6A78;
+      line-height: 1.45;
+    }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <header class="header">
+      <div class="kicker">Local Dev Payment Gateway</div>
+      <div class="title">SJB Venue Hub Checkout</div>
+      <div class="sub">SJB Institute of Technology, Kengeri, Bengaluru</div>
+    </header>
+    <section class="body">
+      <div class="summary">
+        <div class="row">
+          <span class="label">Booking Reference</span>
+          <span class="val">{{ booking_reference }}</span>
+        </div>
+        <div class="row">
+          <span class="label">Venue</span>
+          <span class="val">{{ venue_name }}</span>
+        </div>
+        <div class="row">
+          <span class="label">Order ID</span>
+          <span class="val">{{ order_id }}</span>
+        </div>
+        <div class="amount-row">
+          <span class="label" style="font-weight:600; color:#14202E;">Amount Payable</span>
+          <span class="amount-val">{{ amount_formatted }}</span>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button type="button" class="btn btn-primary" onclick="triggerOutcome('upi_success')">
+          Pay with UPI (success)
+        </button>
+        <button type="button" class="btn btn-primary" onclick="triggerOutcome('card_success')">
+          Pay with card (success)
+        </button>
+        <button type="button" class="btn btn-secondary" onclick="triggerPending()">
+          Simulate pending then success
+        </button>
+        <button type="button" class="btn btn-danger" onclick="triggerOutcome('failure')">
+          Simulate failure
+        </button>
+      </div>
+
+      <div id="statusBox" class="status-box"></div>
+
+      <p class="footer-note">
+        This local mock gateway signs and delivers an authentic HMAC-SHA256 webhook to the API webhook handler, exercising the full confirmation, invoice PDF, and notification pipeline.
+      </p>
+    </section>
+  </main>
+
+  <script>
+    const COMPLETE_URL = {{ complete_url | tojson }};
+    function setDisabled(flag) {
+      document.querySelectorAll('button.btn').forEach((b) => { b.disabled = flag; });
+    }
+    function showStatus(html, isError) {
+      const box = document.getElementById('statusBox');
+      box.className = isError ? 'status-box error' : 'status-box';
+      box.innerHTML = html;
+      box.style.display = 'block';
+    }
+    async function triggerOutcome(action) {
+      setDisabled(true);
+      showStatus('Delivering signed payment webhook...', false);
+      try {
+        const resp = await fetch(COMPLETE_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action })
+        });
+        const data = await resp.json();
+        if (!resp.ok) {
+          showStatus('Error: ' + (data.message || 'Webhook delivery failed.'), true);
+          setDisabled(false);
+          return;
+        }
+        if (action === 'failure') {
+          showStatus('Payment failed simulated (webhook: ' + data.webhook_event + '). Booking status remains ' + data.booking_status + '. You may try again.', true);
+          setDisabled(false);
+        } else {
+          showStatus('Payment captured via ' + data.webhook_event + '. Booking status: <strong>' + data.booking_status + '</strong>. You may now return to the app.', false);
+        }
+      } catch (err) {
+        showStatus('Network error while completing mock payment.', true);
+        setDisabled(false);
+      }
+    }
+    function triggerPending() {
+      setDisabled(true);
+      showStatus('Authorising payment with bank... waiting for capture confirmation.', false);
+      setTimeout(() => triggerOutcome('pending_then_success'), 1000);
+    }
+  </script>
+</body>
+</html>

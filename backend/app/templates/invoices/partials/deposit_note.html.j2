@@ -1,0 +1,8 @@
+{% if data.totals.deposit_paise and data.totals.deposit_paise > 0 %}
+<div class="deposit-strip">
+  <div>
+    <strong>{{ section.label or "Refundable security deposit (not part of taxable value)" }}</strong>
+  </div>
+  <div class="num"><strong>{{ data.totals.deposit_paise | inr }}</strong></div>
+</div>
+{% endif %}

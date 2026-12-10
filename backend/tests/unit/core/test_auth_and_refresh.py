@@ -125,12 +125,32 @@ async def test_refresh_token_rotation_and_reuse_detection_revokes_family(
     api_client: AsyncClient,
     seeded_db: AsyncSession,
 ) -> None:
+    user = (
+        await seeded_db.execute(select(User).where(User.email == "renter.org@example.com"))
+    ).scalar_one()
+    existing_token_ids = set(
+        (
+            await seeded_db.execute(
+                select(RefreshToken.id).where(RefreshToken.user_id == user.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+
     login = await api_client.post(
         "/api/v1/auth/login",
         json={"identifier": "renter.org@example.com", "password": "SjbRenter@2026!"},
     )
     assert login.status_code == 200
     refresh_1 = login.json()["refresh_token"]
+
+    issued_after_login = (
+        await seeded_db.execute(select(RefreshToken).where(RefreshToken.user_id == user.id))
+    ).scalars().all()
+    new_login_tokens = [t for t in issued_after_login if t.id not in existing_token_ids]
+    assert len(new_login_tokens) == 1
+    tested_family_id = new_login_tokens[0].family_id
 
     # First rotation succeeds and yields refresh_2
     rot_1 = await api_client.post(
@@ -156,13 +176,13 @@ async def test_refresh_token_rotation_and_reuse_detection_revokes_family(
     )
     assert after_revoke.status_code == 401
 
-    user = (
-        await seeded_db.execute(select(User).where(User.email == "renter.org@example.com"))
-    ).scalar_one()
-    tokens = (
-        await seeded_db.execute(select(RefreshToken).where(RefreshToken.user_id == user.id))
+    family_tokens = (
+        await seeded_db.execute(
+            select(RefreshToken).where(RefreshToken.family_id == tested_family_id)
+        )
     ).scalars().all()
-    assert all(t.revoked_at is not None for t in tokens)
+    assert len(family_tokens) == 2
+    assert all(t.revoked_at is not None for t in family_tokens)
 
 
 async def test_blocked_user_receives_account_blocked(

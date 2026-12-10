@@ -1,0 +1,33 @@
+{% set fields = section.fields or ["invoice_number", "invoice_date", "booking_reference", "payment_reference", "place_of_supply"] %}
+<div class="meta-grid">
+  {% if "invoice_number" in fields %}
+    <div class="meta-cell">
+      <div class="label-xs">{{ tpl.labels.get("invoice_number", "Invoice No.") }}</div>
+      <div class="meta-val">{{ data.invoice_number }}</div>
+    </div>
+  {% endif %}
+  {% if "invoice_date" in fields %}
+    <div class="meta-cell">
+      <div class="label-xs">{{ tpl.labels.get("invoice_date", "Date") }}</div>
+      <div class="meta-val">{{ data.invoice_date }}</div>
+    </div>
+  {% endif %}
+  {% if "booking_reference" in fields %}
+    <div class="meta-cell">
+      <div class="label-xs">{{ tpl.labels.get("booking_reference", "Booking Ref.") }}</div>
+      <div class="meta-val">{{ data.booking_reference }}</div>
+    </div>
+  {% endif %}
+  {% if "payment_reference" in fields and data.payment_reference %}
+    <div class="meta-cell">
+      <div class="label-xs">{{ tpl.labels.get("payment_reference", "Payment Ref.") }}</div>
+      <div class="meta-val">{{ data.payment_reference }}{% if data.payment_method %} ({{ data.payment_method }}){% endif %}</div>
+    </div>
+  {% endif %}
+  {% if "place_of_supply" in fields %}
+    <div class="meta-cell">
+      <div class="label-xs">{{ tpl.labels.get("place_of_supply", "Place of Supply") }}</div>
+      <div class="meta-val">{{ data.place_of_supply }}</div>
+    </div>
+  {% endif %}
+</div>

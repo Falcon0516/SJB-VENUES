@@ -1,0 +1,62 @@
+"""Fixtures for notification template, channel routing, quiet hours, and delivery tests."""
+
+from collections.abc import AsyncIterator
+
+import pytest
+from httpx import ASGITransport, AsyncClient
+from redis.asyncio import Redis
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.adapters.registry import get_adapters
+from app.core.config import Settings, get_settings
+from app.core.database import get_db
+from app.core.models.auth import User
+from app.core.redis import get_redis
+from app.core.security import create_access_token
+from app.main import create_app
+from app.modules.notifications.router import (
+    admin_router as notif_admin_router,
+)
+from app.modules.notifications.router import (
+    me_router as notif_me_router,
+)
+from app.modules.notifications.router import (
+    public_assets_router as notif_assets_router,
+)
+from app.modules.notifications.router import (
+    staff_router as notif_staff_router,
+)
+from tests.conftest import FakeAdapterBundle
+
+
+def auth_headers_for_user(user: User) -> dict[str, str]:
+    token, _exp = create_access_token(user.id, user.role_type)
+    return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture
+async def notif_client(
+    seeded_db: AsyncSession,
+    redis_client: Redis,
+    test_settings: Settings,
+    fake_adapters: FakeAdapterBundle,
+) -> AsyncIterator[AsyncClient]:
+    app = create_app(test_settings)
+    prefix = test_settings.api_prefix
+    for r in (notif_me_router, notif_staff_router, notif_admin_router, notif_assets_router):
+        app.include_router(r, prefix=prefix)
+
+    async def _override_db() -> AsyncIterator[AsyncSession]:
+        yield seeded_db
+
+    async def _override_redis() -> Redis:
+        return redis_client
+
+    app.dependency_overrides[get_db] = _override_db
+    app.dependency_overrides[get_redis] = _override_redis
+    app.dependency_overrides[get_settings] = lambda: test_settings
+    app.dependency_overrides[get_adapters] = lambda: fake_adapters.registry
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://testserver") as client:
+        yield client

@@ -1,0 +1,6 @@
+{% if section.text %}
+<div class="notes-box">
+  <div class="label-xs">{{ section.label or "Notes" }}</div>
+  <div style="margin-top: 2pt;">{{ section.text }}</div>
+</div>
+{% endif %}

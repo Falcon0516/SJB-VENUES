@@ -1,0 +1,8 @@
+/// Progressive BlurHash images, responsive WebP variant selection, full-screen zoom gallery,
+/// presigned PUT upload service, and reorderable media manager grid.
+library;
+
+export 'src/blurhash.dart';
+export 'src/full_screen_gallery.dart';
+export 'src/media_uploader.dart';
+export 'src/sjb_network_image.dart';

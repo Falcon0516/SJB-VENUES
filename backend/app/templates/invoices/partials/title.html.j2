@@ -1,0 +1,16 @@
+<div class="doc-title-bar">
+  <div>
+    <span class="doc-title heading-font">
+      {% if data.kind == "credit_note" %}CREDIT NOTE{% else %}{{ section.label or "TAX INVOICE" }}{% endif %}
+    </span>
+  </div>
+  <div class="doc-subtitle">
+    {% if data.credit_note_ref %}
+      Against Invoice: <strong>{{ data.credit_note_ref.original_invoice_number }}</strong>
+    {% elif data.reissued_from %}
+      Reissued (Original: {{ data.reissued_from.original_invoice_number }})
+    {% else %}
+      Original for Recipient
+    {% endif %}
+  </div>
+</div>

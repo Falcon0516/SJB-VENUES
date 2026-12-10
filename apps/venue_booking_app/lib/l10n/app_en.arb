@@ -1,0 +1,20 @@
+{
+  "@@locale": "en",
+  "appTitle": "SJB Venue Hub",
+  "brandTagline": "Spaces for every occasion",
+  "skipLabel": "Skip",
+  "getStarted": "Get started",
+  "navExplore": "Explore",
+  "navCustomise": "Customise",
+  "navBookings": "Bookings",
+  "navProfile": "Profile",
+  "searchHint": "Search halls, capacity, or campus wings",
+  "featuredVenues": "Featured venues",
+  "allVenues": "All venues",
+  "checkAvailability": "Check availability",
+  "bookNow": "Book now",
+  "requestVenue": "Request venue",
+  "offlineNotice": "You are offline. Saved passes and schedules remain available.",
+  "emptyVenuesTitle": "No venues match your filters",
+  "emptyVenuesBody": "Try clearing one or more filters to view all campus spaces."
+}
