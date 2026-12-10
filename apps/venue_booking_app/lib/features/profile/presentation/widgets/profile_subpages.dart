@@ -1,0 +1,577 @@
+import 'dart:convert';
+
+import 'package:core/core.dart';
+import 'package:design_system/design_system.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:venue_booking_app/features/booking_flow/models/booking_draft.dart';
+import 'package:venue_booking_app/features/profile/controllers/profile_controller.dart';
+import 'package:venue_booking_app/features/profile/models/profile_models.dart';
+
+/// Edit profile bottom sheet with inline validation for personal, organisation, and GST billing fields.
+class ProfileEditSheet extends ConsumerStatefulWidget {
+  const ProfileEditSheet({super.key});
+
+  static Future<void> show(BuildContext context) {
+    return AppBottomSheet.show<void>(
+      context,
+      title: 'Edit profile & billing',
+      subtitle: 'Changes save to your account and populate future bookings.',
+      child: const ProfileEditSheet(),
+    );
+  }
+
+  @override
+  ConsumerState<ProfileEditSheet> createState() => _ProfileEditSheetState();
+}
+
+class _ProfileEditSheetState extends ConsumerState<ProfileEditSheet> {
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _emailCtrl;
+  late final TextEditingController _phoneCtrl;
+  late final TextEditingController _orgCtrl;
+  late final TextEditingController _professionCtrl;
+  late final TextEditingController _descCtrl;
+  late final TextEditingController _gstinCtrl;
+  late String _stateCode;
+  late ProfileBannerStyle _bannerStyle;
+
+  String? _nameErr;
+  String? _emailErr;
+  String? _phoneErr;
+  String? _gstinErr;
+
+  @override
+  void initState() {
+    super.initState();
+    final p = ref.read(profileControllerProvider).profile;
+    _nameCtrl = TextEditingController(text: p.name);
+    _emailCtrl = TextEditingController(text: p.email);
+    _phoneCtrl = TextEditingController(
+      text: p.phone.replaceFirst('+91', '').trim(),
+    );
+    _orgCtrl = TextEditingController(text: p.organisationName);
+    _professionCtrl = TextEditingController(text: p.profession);
+    _descCtrl = TextEditingController(text: p.organisationDescription);
+    _gstinCtrl = TextEditingController(text: p.gstin);
+    _stateCode = p.billingStateCode;
+    _bannerStyle = p.bannerStyle;
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _emailCtrl.dispose();
+    _phoneCtrl.dispose();
+    _orgCtrl.dispose();
+    _professionCtrl.dispose();
+    _descCtrl.dispose();
+    _gstinCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final nameErr = Validators.requiredField(_nameCtrl.text, label: 'Full name');
+    final emailErr = Validators.email(_emailCtrl.text);
+    final phoneErr = Validators.indianPhone(_phoneCtrl.text);
+    final gstinErr = Validators.gstin(_gstinCtrl.text);
+
+    setState(() {
+      _nameErr = nameErr;
+      _emailErr = emailErr;
+      _phoneErr = phoneErr;
+      _gstinErr = gstinErr;
+    });
+    if (nameErr != null ||
+        emailErr != null ||
+        phoneErr != null ||
+        gstinErr != null) {
+      return;
+    }
+
+    final current = ref.read(profileControllerProvider).profile;
+    final next = current.copyWith(
+      name: _nameCtrl.text.trim(),
+      email: _emailCtrl.text.trim(),
+      phone: Validators.normalizeIndianPhone(_phoneCtrl.text) ?? current.phone,
+      organisationName: _orgCtrl.text.trim(),
+      profession: _professionCtrl.text.trim(),
+      organisationDescription: _descCtrl.text.trim(),
+      gstin: _gstinCtrl.text.trim().toUpperCase(),
+      billingStateCode: _stateCode,
+      bannerStyle: _bannerStyle,
+    );
+    await ref.read(profileControllerProvider.notifier).saveProfile(next);
+    if (mounted) {
+      Navigator.of(context).pop();
+      AppToast.show(
+        context,
+        message: 'Profile & billing details updated.',
+        tone: AppToastTone.success,
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.space;
+    final t = context.text;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        AppTextField(
+          controller: _nameCtrl,
+          label: 'Full name',
+          requiredField: true,
+          errorText: _nameErr,
+        ),
+        SizedBox(height: s.md),
+        AppTextField(
+          controller: _emailCtrl,
+          label: 'Email address',
+          requiredField: true,
+          errorText: _emailErr,
+          keyboardType: TextInputType.emailAddress,
+        ),
+        SizedBox(height: s.md),
+        AppPhoneField(
+          controller: _phoneCtrl,
+          requiredField: true,
+          errorText: _phoneErr,
+        ),
+        SizedBox(height: s.md),
+        AppTextField(
+          controller: _orgCtrl,
+          label: 'Organisation / institution',
+        ),
+        SizedBox(height: s.md),
+        AppTextField(
+          controller: _professionCtrl,
+          label: 'Role / profession',
+        ),
+        SizedBox(height: s.md),
+        AppTextArea(
+          controller: _descCtrl,
+          label: 'About your organisation',
+          minLines: 2,
+          maxLines: 3,
+        ),
+        SizedBox(height: s.md),
+        AppTextField(
+          controller: _gstinCtrl,
+          label: 'GSTIN (optional)',
+          hintText: '29AAACB1234F1Z5',
+          errorText: _gstinErr,
+          maxLength: 15,
+        ),
+        SizedBox(height: s.md),
+        AppDropdown<String>(
+          label: 'Billing state',
+          items: IndianBillingState.commonStates.map((e) => e.code).toList(),
+          value: _stateCode,
+          itemLabel: (code) {
+            final st = IndianBillingState.byCode(code);
+            return '${st.code} · ${st.name}';
+          },
+          onChanged: (v) {
+            if (v != null) setState(() => _stateCode = v);
+          },
+        ),
+        SizedBox(height: s.md),
+        Text('Banner material', style: t.caption.semibold),
+        SizedBox(height: s.xs),
+        Wrap(
+          spacing: s.xs,
+          runSpacing: s.xs,
+          children: [
+            for (final style in ProfileBannerStyle.values)
+              AppChoiceChip(
+                label: style.label,
+                selected: _bannerStyle == style,
+                onSelected: () => setState(() => _bannerStyle = style),
+              ),
+          ],
+        ),
+        SizedBox(height: s.lg),
+        AppPrimaryButton(
+          label: 'Save changes',
+          expanded: true,
+          onPressed: _save,
+        ),
+      ],
+    );
+  }
+}
+
+/// Renter documents vault page for managing letters, photo IDs, and permits.
+class DocumentsVaultPage extends ConsumerWidget {
+  const DocumentsVaultPage({
+    required this.onBack,
+    super.key,
+  });
+
+  final VoidCallback onBack;
+
+  Future<void> _uploadNew(BuildContext context, WidgetRef ref) async {
+    await AppBottomSheet.show<void>(
+      context,
+      title: 'Add document to vault',
+      subtitle: 'Private documents are stored securely for reuse across bookings.',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          MediaUploadPicker(
+            allowDocuments: true,
+            label: 'Upload PDF or ID image',
+            subtitle: 'Up to 15 MB',
+            onFilesPicked: (files) async {
+              Navigator.of(context).pop();
+              for (final f in files.take(1)) {
+                await ref
+                    .read(profileControllerProvider.notifier)
+                    .addVaultDocument(
+                      kind: DocumentKind.orgLetter,
+                      fileName: f.name,
+                      contentType: f.mime,
+                      bytes: f.bytes,
+                    );
+              }
+            },
+          ),
+          SizedBox(height: context.space.sm),
+          AppSecondaryButton(
+            label: 'Attach sample authorisation letter',
+            leadingIcon: AppIcons.file,
+            onPressed: () async {
+              Navigator.of(context).pop();
+              await ref
+                  .read(profileControllerProvider.notifier)
+                  .addVaultDocument(
+                    kind: DocumentKind.eventPermit,
+                    fileName: 'event_clearance_permit.pdf',
+                    contentType: 'application/pdf',
+                    bytes: Uint8List.fromList(utf8.encode('%PDF-1.4 Permit')),
+                  );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(profileControllerProvider);
+    final controller = ref.read(profileControllerProvider.notifier);
+    final c = context.colors;
+    final t = context.text;
+    final s = context.space;
+    final r = context.radii;
+
+    return Scaffold(
+      backgroundColor: c.ivory50,
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: s.renterContentMaxWidth),
+            child: ListView(
+              padding: EdgeInsets.fromLTRB(s.lg, s.md, s.lg, s.huge),
+              children: [
+                Row(
+                  children: [
+                    AppIconButton(
+                      icon: AppIcons.back,
+                      tooltip: 'Back',
+                      onPressed: onBack,
+                    ),
+                    SizedBox(width: s.xs),
+                    Expanded(
+                      child: Text('Documents vault', style: t.h1),
+                    ),
+                    AppPrimaryButton(
+                      label: 'Add document',
+                      leadingIcon: AppIcons.upload,
+                      onPressed: () => _uploadNew(context, ref),
+                    ),
+                  ],
+                ),
+                SizedBox(height: s.lg),
+                if (state.documents.isEmpty)
+                  EmptyStateView(
+                    title: 'No documents saved yet',
+                    message:
+                        'Upload your organisation authorisation letter or ID once to reuse across requests.',
+                    icon: AppIcons.folder,
+                    actionLabel: 'Upload document',
+                    onAction: () => _uploadNew(context, ref),
+                  )
+                else
+                  for (final doc in state.documents) ...[
+                    Container(
+                      padding: EdgeInsets.all(s.md),
+                      decoration: BoxDecoration(
+                        color: c.surface,
+                        borderRadius: r.mdBorder,
+                        border: Border.all(color: c.line),
+                      ),
+                      child: Row(
+                        children: [
+                          AppIcon(AppIcons.file, size: 22, color: c.navy900),
+                          SizedBox(width: s.md),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(doc.fileName, style: t.bodyLarge.semibold),
+                                Text(
+                                  '${doc.kind.wireValue.replaceAll('_', ' ').toUpperCase()} · ${(doc.byteSize / 1024).toStringAsFixed(1)} KB',
+                                  style: t.caption.tabular,
+                                ),
+                              ],
+                            ),
+                          ),
+                          AppIconButton(
+                            icon: AppIcons.trash,
+                            tooltip: 'Delete document',
+                            color: c.danger,
+                            onPressed: () =>
+                                controller.removeVaultDocument(doc.id),
+                          ),
+                        ],
+                      ),
+                    ),
+                    SizedBox(height: s.sm),
+                  ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Renter payments and GST invoices history page.
+class PaymentsHistoryPage extends ConsumerWidget {
+  const PaymentsHistoryPage({
+    required this.onBack,
+    required this.onOpenBooking,
+    super.key,
+  });
+
+  final VoidCallback onBack;
+  final ValueChanged<String> onOpenBooking;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(profileControllerProvider);
+    final c = context.colors;
+    final t = context.text;
+    final s = context.space;
+    final r = context.radii;
+
+    return Scaffold(
+      backgroundColor: c.ivory50,
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: s.renterContentMaxWidth),
+            child: ListView(
+              padding: EdgeInsets.fromLTRB(s.lg, s.md, s.lg, s.huge),
+              children: [
+                Row(
+                  children: [
+                    AppIconButton(
+                      icon: AppIcons.back,
+                      tooltip: 'Back',
+                      onPressed: onBack,
+                    ),
+                    SizedBox(width: s.xs),
+                    Expanded(
+                      child: Text('Payments & invoices', style: t.h1),
+                    ),
+                  ],
+                ),
+                SizedBox(height: s.lg),
+                if (state.payments.isEmpty)
+                  const EmptyStateView(
+                    title: 'No payments recorded yet',
+                    message:
+                        'Receipts, GST tax invoices, and security deposit release logs will appear here.',
+                    icon: AppIcons.receipt,
+                  )
+                else
+                  for (final p in state.payments) ...[
+                    Container(
+                      padding: EdgeInsets.all(s.md),
+                      decoration: BoxDecoration(
+                        color: c.surface,
+                        borderRadius: r.mdBorder,
+                        border: Border.all(color: c.line),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  '${p.bookingReference} · ${p.venueName}',
+                                  style: t.bodyLarge.semibold.tabular,
+                                ),
+                              ),
+                              StatusPill(
+                                label: p.status == PaymentStatus.refunded
+                                    ? 'Refunded'
+                                    : 'Paid',
+                                tone: p.status == PaymentStatus.refunded
+                                    ? StatusTone.info
+                                    : StatusTone.success,
+                              ),
+                            ],
+                          ),
+                          SizedBox(height: s.xs),
+                          Row(
+                            children: [
+                              Text(
+                                formatInrFromPaise(p.amountPaise),
+                                style: t.h3.tabular,
+                              ),
+                              SizedBox(width: s.sm),
+                              Text(
+                                '${p.method.wireValue.toUpperCase()} · ${formatDateIst(p.createdAtUtc, includeYear: true)}',
+                                style: t.caption.tabular,
+                              ),
+                            ],
+                          ),
+                          if (p.depositStatus != null) ...[
+                            SizedBox(height: s.xxs),
+                            Text(
+                              'Security deposit (${formatInrFromPaise(p.depositAmountPaise)}): ${p.depositStatus!.wireValue}',
+                              style: t.caption,
+                            ),
+                          ],
+                          SizedBox(height: s.sm),
+                          Wrap(
+                            spacing: s.xs,
+                            children: [
+                              if (p.invoiceNumber != null)
+                                AppSecondaryButton(
+                                  label: 'Invoice ${p.invoiceNumber}',
+                                  leadingIcon: AppIcons.download,
+                                  onPressed: () {
+                                    Clipboard.setData(
+                                      ClipboardData(text: p.invoiceNumber!),
+                                    );
+                                    AppToast.show(
+                                      context,
+                                      message:
+                                          'Invoice ${p.invoiceNumber} copied.',
+                                      tone: AppToastTone.success,
+                                    );
+                                  },
+                                ),
+                              AppTextButton(
+                                label: 'View booking',
+                                onPressed: () => onOpenBooking(p.bookingId),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    SizedBox(height: s.sm),
+                  ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Help, FAQs, campus contact, and CMS policy viewer.
+class HelpAndPoliciesPage extends ConsumerWidget {
+  const HelpAndPoliciesPage({
+    required this.onBack,
+    super.key,
+  });
+
+  final VoidCallback onBack;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final policies = ref.watch(profileControllerProvider).policies;
+    final c = context.colors;
+    final t = context.text;
+    final s = context.space;
+
+    return Scaffold(
+      backgroundColor: c.ivory50,
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: s.renterContentMaxWidth),
+            child: ListView(
+              padding: EdgeInsets.fromLTRB(s.lg, s.md, s.lg, s.huge),
+              children: [
+                Row(
+                  children: [
+                    AppIconButton(
+                      icon: AppIcons.back,
+                      tooltip: 'Back',
+                      onPressed: onBack,
+                    ),
+                    SizedBox(width: s.xs),
+                    Expanded(
+                      child: Text('Help & campus policies', style: t.h1),
+                    ),
+                  ],
+                ),
+                SizedBox(height: s.lg),
+                LinenCard(
+                  child: Row(
+                    children: [
+                      AppIcon(AppIcons.phone, size: 20, color: c.brass500),
+                      SizedBox(width: s.md),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('Venue Administration Office', style: t.h3),
+                            Text(
+                              '+91 80 2861 2445 · venues@sjbit.edu.in',
+                              style: t.body.tabular,
+                            ),
+                            Text(
+                              'SJB Institute of Technology, Kengeri, Bengaluru 560060',
+                              style: t.caption,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                SizedBox(height: s.xl),
+                for (final doc in policies) ...[
+                  OpenSection(
+                    title: doc.title,
+                    showTopRule: doc != policies.first,
+                    child: Text(doc.body, style: t.bodyLarge),
+                  ),
+                  SizedBox(height: s.lg),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

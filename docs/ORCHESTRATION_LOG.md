@@ -36,4 +36,27 @@
   - `docs/PROGRESS.md` Requests to other agents: All cross-agent integration requests resolved (`[RESOLVED]`), leaving only an optional `openpyxl` enhancement note (already handled via built-in OOXML writer) and A06's Phase 3 UI guidance for `A07–A10`.
 - **Disk Space Advisory**: `/System/Volumes/Data` currently has `396Mi` free (`100%` capacity). Phase 3 (`A07–A10`) paused pending disk space check/cleanup confirmation so Docker/Flutter builds do not hit disk exhaustion.
 
+## Phase 3 & Gate 3 (A07, A08, A09, A10 + Integration & APK Builds)
+- **Agent Statuses**:
+  - `A07` (Renter app part 1 + unified router, `pubspec.yaml`, Android manifest/APK): `done` (`docs/returns/A07_RETURN_NOTES.md`)
+  - `A08` (Renter app part 2): `done` (`docs/returns/A08_RETURN_NOTES.md`)
+  - `A09` (Staff console core + unified router, `HttpStaffConsoleRepository`, `pubspec.yaml`, Android manifest/APK): `done` (`docs/returns/A09_RETURN_NOTES.md`)
+  - `A10` (Admin, superadmin, executive reports, QA, CI, docs): `done` (`docs/returns/A10_RETURN_NOTES.md`)
+  - `A06` (Phase 3 shared-package live HTTP repositories, `DepositMode`, overflow hardening): `done` (`docs/returns/A06_RETURN_NOTES.md`)
+  - `A01` (Phase 3 `Makefile` `up`/`build` update): `done` (`Makefile`)
+- **Directory Ownership Audit**:
+  - Clean across all agents. Shared package updates (`DepositMode`, `Http*Repository`, overflow fixes) handled by `A06`; unified app router/manifest/pubspec wiring handled by `A07` (`venue_booking_app`) and `A09` (`staff_console`); `DepositMode` deduplication & QA harness fixes handled by `A10`; `Makefile` `up` optimization handled by `A01`.
+- **Gate 3 Results (Verified After All Final Edits)**:
+  - `flutter analyze --fatal-infos` for `apps/venue_booking_app` and `apps/staff_console` + `melos run analyze` (`9` packages) + `check_tokens.dart`: **PASS** (`0` issues, `Token check passed: 0 violations outside design_system.`).
+  - `flutter test` (`apps/venue_booking_app`: `38 passed`; `apps/staff_console`: `35 passed`): **PASS**.
+  - `make up` then `make seed`: **PASS** (all 6 services healthy at `http://localhost:8000`; demo seed `venue_count=6` idempotent).
+  - `make lint` (`ruff` + `mypy --strict` 174 source files) & `make test`: **PASS** (`171 passed`, `86%` total coverage).
+  - Live API/MinIO smoke check (`settings/public`, `venues`, MinIO card image `200`, `renter.org@example.com` dev Firebase auth + 9 seeded bookings, `principal@sjbit.local` login + 2FA `000000` + `/staff/me` + `/staff/dashboard`): **PASS**.
+  - `A10` deliverables (`docs/FINAL_REPORT.md`, `docs/demo/DEMO_GUIDE.md`, `docs/ADMIN_GUIDE.md`, `docs/RUNBOOK.md`, `docs/qa/*`, `infra/ci/*`, `README.md`): **PASS**.
+  - Release APKs built (`USE_FAKE_API=false`, `API_BASE_URL=http://localhost:8000/api/v1`, `ENV=local`, `AUTH_MODE=dev`, `INTERNET` + `usesCleartextTraffic="true"`):
+    - `apps/venue_booking_app/build/app/outputs/flutter-apk/app-release.apk` (`86M`)
+    - `apps/staff_console/build/app/outputs/flutter-apk/app-release.apk` (`82M`)
+- **Open Requests**: No blocking items in `docs/PROGRESS.md` (remaining `[OPEN / Optional]` notes are post-v1 enhancements). All three phase gates passed.
+
+
 

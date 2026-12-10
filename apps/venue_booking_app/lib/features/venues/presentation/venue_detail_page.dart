@@ -1,0 +1,1552 @@
+import 'package:api_client/api_client.dart';
+import 'package:core/core.dart';
+import 'package:design_system/design_system.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:venue_booking_app/features/explore/presentation/explore_providers.dart';
+import 'package:venue_booking_app/features/venues/domain/icon_mapper.dart';
+import 'package:venue_booking_app/features/venues/domain/venue_detail_models.dart';
+import 'package:venue_booking_app/features/venues/presentation/venue_detail_providers.dart';
+import 'package:venue_booking_app/l10n/app_localizations.dart';
+
+class VenueDetailPage extends ConsumerStatefulWidget {
+  const VenueDetailPage({
+    required this.slug,
+    this.initialDateParam,
+    this.initialAddonsParam,
+    super.key,
+  });
+
+  final String slug;
+  final String? initialDateParam;
+  final String? initialAddonsParam;
+
+  @override
+  ConsumerState<VenueDetailPage> createState() => _VenueDetailPageState();
+}
+
+class _VenueDetailPageState extends ConsumerState<VenueDetailPage> {
+  final ScrollController _scrollController = ScrollController();
+  final PageController _compactHeroController = PageController();
+
+  int _selectedTab = 0;
+  int _compactHeroIndex = 0;
+  double _archOpenness = 0;
+  bool _showCollapsedAppBarTitle = false;
+  bool _appliedInitialParams = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollController.addListener(_onCompactScroll);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_appliedInitialParams) {
+      _appliedInitialParams = true;
+      if (widget.initialDateParam != null || widget.initialAddonsParam != null) {
+        Future<void>.microtask(() {
+          if (!mounted) return;
+          ref
+              .read(venueSelectionProvider(widget.slug).notifier)
+              .applyInitialParams(
+                dateParam: widget.initialDateParam,
+                addonsParam: widget.initialAddonsParam,
+              );
+        });
+      }
+    }
+  }
+
+  void _onCompactScroll() {
+    final offset = _scrollController.offset;
+    final nextOpen = (offset / 180.0).clamp(0.0, 1.0);
+    final nextShowTitle = offset > 210;
+    if ((nextOpen - _archOpenness).abs() > 0.015 ||
+        nextShowTitle != _showCollapsedAppBarTitle) {
+      setState(() {
+        _archOpenness = nextOpen;
+        _showCollapsedAppBarTitle = nextShowTitle;
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _scrollController
+      ..removeListener(_onCompactScroll)
+      ..dispose();
+    _compactHeroController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _shareVenue(VenueDetailDto detail) async {
+    final url = 'https://venues.sjbit.edu.in/venues/${detail.summary.slug}';
+    await Clipboard.setData(ClipboardData(text: url));
+    if (!mounted) return;
+    AppToast.show(
+      context,
+      message: 'Venue link copied to clipboard.',
+    );
+  }
+
+  void _openBookingFlow(VenueDetailDto detail, VenueSelectionState selection) {
+    final d = selection.selectedDate;
+    final dateStr =
+        '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+    final addonsParam = selection.addonQuantities.entries
+        .where((e) => e.value > 0)
+        .map((e) => '${e.key}:${e.value}')
+        .join(',');
+    final uri = Uri(
+      path: '/venues/${detail.summary.slug}/book',
+      queryParameters: <String, String>{
+        'date': dateStr,
+        'start': selection.startHour.toString(),
+        'end': selection.endHour.toString(),
+        if (addonsParam.isNotEmpty) 'addons': addonsParam,
+      },
+    );
+    context.push(uri.toString());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final s = context.space;
+    final detailAsync = ref.watch(venueDetailProvider(widget.slug));
+
+    return detailAsync.when(
+      loading: () => Scaffold(
+        backgroundColor: c.ivory50,
+        body: SafeArea(
+          child: SingleChildScrollView(
+            padding: EdgeInsets.all(s.lg),
+            child: const Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                AppSkeletonBox(height: 240),
+                SizedBox(height: 24),
+                AppSkeletonLine(widthFraction: 0.55, height: 28),
+                SizedBox(height: 12),
+                AppSkeletonLine(widthFraction: 0.4, height: 16),
+                SizedBox(height: 24),
+                VenueCardSkeleton(),
+              ],
+            ),
+          ),
+        ),
+      ),
+      error: (err, _) => Scaffold(
+        backgroundColor: c.ivory50,
+        body: SafeArea(
+          child: Center(
+            child: ErrorStateView(
+              failure: err is AppFailure ? err : null,
+              onRetry: () => ref.invalidate(venueDetailProvider(widget.slug)),
+              retryLabel: 'Retry',
+            ),
+          ),
+        ),
+      ),
+      data: (bundle) {
+        final detail = bundle.detail;
+        final isExpanded = context.isExpanded;
+        if (isExpanded) {
+          return _buildExpanded(context, bundle);
+        }
+        return _buildCompact(context, bundle, detail);
+      },
+    );
+  }
+
+  Widget _buildExpanded(BuildContext context, VenueDetailBundle bundle) {
+    final c = context.colors;
+    final s = context.space;
+    final detail = bundle.detail;
+    final selection = ref.watch(venueSelectionProvider(widget.slug));
+    final availAsync = ref.watch(venueAvailabilityProvider(detail.summary.id));
+    final quoteAsync = ref.watch(
+      venueLiveQuoteProvider((slug: widget.slug, venueId: detail.summary.id)),
+    );
+    final favourites = ref.watch(exploreFavouritesProvider);
+    final isSaved = favourites.contains(detail.summary.id);
+    final l10n = AppLocalizations.of(context);
+
+    final mediaList = detail.media.isNotEmpty
+        ? detail.media
+        : [detail.summary.coverMedia];
+
+    return ColoredBox(
+      color: c.ivory50,
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(s.lg, s.lg, s.lg, s.huge),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: s.renterContentMaxWidth),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (bundle.fromOfflineCache) ...[
+                  OfflineBanner(
+                    message: l10n.offlineNotice,
+                    onRetry: () =>
+                        ref.invalidate(venueDetailProvider(widget.slug)),
+                  ),
+                  SizedBox(height: s.md),
+                ],
+                Row(
+                  children: [
+                    AppSecondaryButton(
+                      label: 'All venues',
+                      leadingIcon: AppIcons.back,
+                      onPressed: () => context.canPop()
+                          ? context.pop()
+                          : context.go('/explore'),
+                    ),
+                    const Spacer(),
+                    AppIconButton(
+                      icon: AppIcons.bookmark,
+                      tooltip: isSaved ? 'Remove saved venue' : 'Save venue',
+                      color: isSaved ? c.brass500 : c.ink,
+                      borderColor: isSaved ? c.brass500 : c.line,
+                      onPressed: () => ref
+                          .read(exploreFavouritesProvider.notifier)
+                          .toggle(detail.summary.id),
+                    ),
+                    SizedBox(width: s.xs),
+                    AppIconButton(
+                      icon: AppIcons.share,
+                      tooltip: 'Share venue',
+                      borderColor: c.line,
+                      onPressed: () => _shareVenue(detail),
+                    ),
+                  ],
+                ),
+                SizedBox(height: s.lg),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // 62% Left Column: Gallery, Metadata, Amenity circles, Tabs & Section
+                    Expanded(
+                      flex: 62,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          HeroGallery(
+                            aspectRatio: 16 / 9,
+                            onTapItem: (index) => FullScreenGalleryViewer.open(
+                              context,
+                              items: mediaList,
+                              initialIndex: index,
+                              onShare: (_) => _shareVenue(detail),
+                            ),
+                            items: [
+                              for (final m in mediaList)
+                                HeroGalleryItem(
+                                  id: m.id,
+                                  caption: m.caption,
+                                  child: SjbNetworkImage.fromMedia(
+                                    m,
+                                    logicalWidth: 820,
+                                    devicePixelRatio:
+                                        MediaQuery.devicePixelRatioOf(context),
+                                  ),
+                                  thumbnail: SjbNetworkImage.fromMedia(
+                                    m,
+                                    logicalWidth: 160,
+                                    devicePixelRatio:
+                                        MediaQuery.devicePixelRatioOf(context),
+                                  ),
+                                ),
+                            ],
+                          ),
+                          SizedBox(height: s.lg),
+                          _VenueHeadingBlock(
+                            detail: detail,
+                            onSeeAllFacilities: () =>
+                                setState(() => _selectedTab = 1),
+                          ),
+                          SizedBox(height: s.lg),
+                          AppTabs(
+                            tabs: const [
+                              'Overview',
+                              'Facilities',
+                              'Add-ons',
+                              'Rules',
+                              'Reviews',
+                            ],
+                            selectedIndex: _selectedTab,
+                            onSelected: (i) => setState(() => _selectedTab = i),
+                          ),
+                          SizedBox(height: s.lg),
+                          _VenueTabBody(
+                            tabIndex: _selectedTab,
+                            bundle: bundle,
+                            selection: selection,
+                            availability: availAsync.valueOrNull ?? const [],
+                            onDateChanged: (d) => ref
+                                .read(venueSelectionProvider(widget.slug).notifier)
+                                .setDate(d),
+                            onRangeChanged: (start, end) => ref
+                                .read(venueSelectionProvider(widget.slug).notifier)
+                                .setTimeRange(start, end),
+                            onAddonChanged: (id, qty) => ref
+                                .read(venueSelectionProvider(widget.slug).notifier)
+                                .setAddonQuantity(id, qty),
+                            showCompactCalendarInOverview: false,
+                          ),
+                        ],
+                      ),
+                    ),
+                    SizedBox(width: s.xl),
+
+                    // 38% Right Column: Sticky Booking Card
+                    Expanded(
+                      flex: 38,
+                      child: _ExpandedBookingCard(
+                        detail: detail,
+                        selection: selection,
+                        availability: availAsync.valueOrNull ?? const [],
+                        quoteAsync: quoteAsync,
+                        onDateSelected: (d) => ref
+                            .read(venueSelectionProvider(widget.slug).notifier)
+                            .setDate(d),
+                        onRangeChanged: (start, end) => ref
+                            .read(venueSelectionProvider(widget.slug).notifier)
+                            .setTimeRange(start, end),
+                        onJumpToAddons: () => setState(() => _selectedTab = 2),
+                        onBookPressed: () => _openBookingFlow(detail, selection),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCompact(
+    BuildContext context,
+    VenueDetailBundle bundle,
+    VenueDetailDto detail,
+  ) {
+    final c = context.colors;
+    final s = context.space;
+    final t = context.text;
+    final r = context.radii;
+    final l10n = AppLocalizations.of(context);
+    final reduce = context.motionPrefs.reduceMotion;
+
+    final selection = ref.watch(venueSelectionProvider(widget.slug));
+    final availAsync = ref.watch(venueAvailabilityProvider(detail.summary.id));
+    final quoteAsync = ref.watch(
+      venueLiveQuoteProvider((slug: widget.slug, venueId: detail.summary.id)),
+    );
+    final favourites = ref.watch(exploreFavouritesProvider);
+    final isSaved = favourites.contains(detail.summary.id);
+    final mediaList = detail.media.isNotEmpty
+        ? detail.media
+        : [detail.summary.coverMedia];
+
+    final effectiveOpenness = reduce ? 1.0 : _archOpenness;
+    final quote = quoteAsync.valueOrNull;
+    final estTotal = quote?.totalPayablePaise ?? detail.summary.halfDayRatePaise;
+    final isInstant = detail.summary.bookingMode == BookingMode.instant;
+    final ctaLabel = isInstant ? l10n.bookNow : l10n.checkAvailability;
+    final slotLabel =
+        '${formatDateIst(selection.selectedDate)} · ${formatTimeIst(selection.startsAtUtc, includeIstSuffix: false)}–${formatTimeIst(selection.endsAtUtc)}';
+
+    return Scaffold(
+      backgroundColor: c.ivory50,
+      body: Stack(
+        children: [
+          CustomScrollView(
+            controller: _scrollController,
+            slivers: [
+              if (bundle.fromOfflineCache)
+                SliverToBoxAdapter(
+                  child: SafeArea(
+                    bottom: false,
+                    child: OfflineBanner(
+                      message: l10n.offlineNotice,
+                      onRetry: () =>
+                          ref.invalidate(venueDetailProvider(widget.slug)),
+                    ),
+                  ),
+                ),
+
+              // Arch-reveal Hero Gallery
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    s.md,
+                    MediaQuery.paddingOf(context).top + s.sm,
+                    s.md,
+                    0,
+                  ),
+                  child: ArchFrame(
+                    openness: effectiveOpenness,
+                    aspectRatio: 4 / 3,
+                    showBrassBorder: effectiveOpenness < 0.85,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        PageView.builder(
+                          controller: _compactHeroController,
+                          itemCount: mediaList.length,
+                          onPageChanged: (i) =>
+                              setState(() => _compactHeroIndex = i),
+                          itemBuilder: (context, index) {
+                            final item = mediaList[index];
+                            return GestureDetector(
+                              onTap: () => FullScreenGalleryViewer.open(
+                                context,
+                                items: mediaList,
+                                initialIndex: index,
+                                onShare: (_) => _shareVenue(detail),
+                              ),
+                              child: SjbNetworkImage.fromMedia(
+                                item,
+                                logicalWidth: 640,
+                                devicePixelRatio:
+                                    MediaQuery.devicePixelRatioOf(context),
+                              ),
+                            );
+                          },
+                        ),
+                        Positioned(
+                          right: s.md,
+                          bottom: s.xl,
+                          child: Container(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: s.sm,
+                              vertical: s.xxs,
+                            ),
+                            decoration: BoxDecoration(
+                              color: c.navy900.withValues(alpha: 0.82),
+                              borderRadius: r.fullBorder,
+                            ),
+                            child: Text(
+                              '${_compactHeroIndex + 1} / ${mediaList.length}',
+                              style: t.caption.tabular.withColor(c.onNavy),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+
+              // Overlapping rounded sheet
+              SliverToBoxAdapter(
+                child: Transform.translate(
+                  offset: Offset(0, -s.md),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: c.ivory50,
+                      borderRadius: BorderRadius.vertical(
+                        top: Radius.circular(r.lg),
+                      ),
+                    ),
+                    padding: EdgeInsets.fromLTRB(s.lg, s.lg, s.lg, s.md),
+                    child: _VenueHeadingBlock(
+                      detail: detail,
+                      onSeeAllFacilities: () =>
+                          setState(() => _selectedTab = 1),
+                    ),
+                  ),
+                ),
+              ),
+
+              // Sticky Sub-navigation Tabs
+              SliverPersistentHeader(
+                pinned: true,
+                delegate: _StickyTabsDelegate(
+                  backgroundColor: c.ivory50,
+                  topInset: _showCollapsedAppBarTitle
+                      ? (MediaQuery.paddingOf(context).top + 64.0)
+                      : 0.0,
+                  extent: 52.0 +
+                      (MediaQuery.textScalerOf(context)
+                                  .scale(1)
+                                  .clamp(1.0, 2.0) -
+                              1.0) *
+                          24.0,
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(horizontal: s.lg),
+                    child: AppTabs(
+                      tabs: const [
+                        'Overview',
+                        'Facilities',
+                        'Add-ons',
+                        'Rules',
+                        'Reviews',
+                      ],
+                      selectedIndex: _selectedTab,
+                      onSelected: (i) => setState(() => _selectedTab = i),
+                    ),
+                  ),
+                ),
+              ),
+
+              // Active Tab Content
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(s.lg, s.lg, s.lg, s.huge + s.xl),
+                sliver: SliverToBoxAdapter(
+                  child: _VenueTabBody(
+                    tabIndex: _selectedTab,
+                    bundle: bundle,
+                    selection: selection,
+                    availability: availAsync.valueOrNull ?? const [],
+                    onDateChanged: (d) => ref
+                        .read(venueSelectionProvider(widget.slug).notifier)
+                        .setDate(d),
+                    onRangeChanged: (start, end) => ref
+                        .read(venueSelectionProvider(widget.slug).notifier)
+                        .setTimeRange(start, end),
+                    onAddonChanged: (id, qty) => ref
+                        .read(venueSelectionProvider(widget.slug).notifier)
+                        .setAddonQuantity(id, qty),
+                    showCompactCalendarInOverview: true,
+                  ),
+                ),
+              ),
+            ],
+          ),
+
+          // Collapsing top app bar with floating action buttons
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: AnimatedContainer(
+              duration: reduce ? Duration.zero : context.motion.fast,
+              color: _showCollapsedAppBarTitle
+                  ? c.surface.withValues(alpha: 0.96)
+                  : Colors.transparent,
+              child: SafeArea(
+                bottom: false,
+                child: Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: s.sm,
+                    vertical: s.xs,
+                  ),
+                  child: Row(
+                    children: [
+                      AppIconButton(
+                        icon: AppIcons.back,
+                        tooltip: 'Back to venues',
+                        color: _showCollapsedAppBarTitle ? c.ink : c.onNavy,
+                        backgroundColor: _showCollapsedAppBarTitle
+                            ? null
+                            : c.navy900.withValues(alpha: 0.72),
+                        onPressed: () => context.canPop()
+                            ? context.pop()
+                            : context.go('/explore'),
+                      ),
+                      SizedBox(width: s.xs),
+                      Expanded(
+                        child: AnimatedOpacity(
+                          duration:
+                              reduce ? Duration.zero : context.motion.fast,
+                          opacity: _showCollapsedAppBarTitle ? 1 : 0,
+                          child: Text(
+                            detail.summary.name,
+                            style: t.h3,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                      AppIconButton(
+                        icon: AppIcons.bookmark,
+                        tooltip: isSaved ? 'Remove saved venue' : 'Save venue',
+                        color: isSaved
+                            ? c.navy950
+                            : (_showCollapsedAppBarTitle ? c.ink : c.onNavy),
+                        backgroundColor: isSaved
+                            ? c.brass500
+                            : (_showCollapsedAppBarTitle
+                                ? null
+                                : c.navy900.withValues(alpha: 0.72)),
+                        onPressed: () => ref
+                            .read(exploreFavouritesProvider.notifier)
+                            .toggle(detail.summary.id),
+                      ),
+                      SizedBox(width: s.xs),
+                      AppIconButton(
+                        icon: AppIcons.share,
+                        tooltip: 'Share venue',
+                        color: _showCollapsedAppBarTitle ? c.ink : c.onNavy,
+                        backgroundColor: _showCollapsedAppBarTitle
+                            ? null
+                            : c.navy900.withValues(alpha: 0.72),
+                        onPressed: () => _shareVenue(detail),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+
+          // Sticky navy price bar
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: StickyPriceBar(
+              dateLabel: slotLabel,
+              totalPaise: estTotal,
+              caption: 'incl. GST & deposit',
+              ctaLabel: ctaLabel,
+              isLoading: quoteAsync.isLoading && quote == null,
+              onCtaPressed: () => _openBookingFlow(detail, selection),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StickyTabsDelegate extends SliverPersistentHeaderDelegate {
+  const _StickyTabsDelegate({
+    required this.child,
+    required this.backgroundColor,
+    this.extent = 52,
+    this.topInset = 0,
+  });
+
+  final Widget child;
+  final Color backgroundColor;
+  final double extent;
+  final double topInset;
+
+  @override
+  double get minExtent => extent + topInset;
+
+  @override
+  double get maxExtent => extent + topInset;
+
+  @override
+  Widget build(
+    BuildContext context,
+    double shrinkOffset,
+    bool overlapsContent,
+  ) {
+    return ColoredBox(
+      color: backgroundColor,
+      child: Padding(
+        padding: EdgeInsets.only(top: topInset),
+        child: child,
+      ),
+    );
+  }
+
+  @override
+  bool shouldRebuild(_StickyTabsDelegate oldDelegate) =>
+      oldDelegate.child != child ||
+      oldDelegate.backgroundColor != backgroundColor ||
+      oldDelegate.extent != extent ||
+      oldDelegate.topInset != topInset;
+}
+
+class _VenueHeadingBlock extends StatelessWidget {
+  const _VenueHeadingBlock({
+    required this.detail,
+    required this.onSeeAllFacilities,
+  });
+
+  final VenueDetailDto detail;
+  final VoidCallback onSeeAllFacilities;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final s = context.space;
+    final t = context.text;
+    final isInstant = detail.summary.bookingMode == BookingMode.instant;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: s.xs,
+          runSpacing: s.xs,
+          children: [
+            StatusPill(
+              label: isInstant ? 'Instant booking' : 'Request to book',
+              tone: isInstant ? StatusTone.brass : StatusTone.info,
+              icon: isInstant ? AppIcons.checkCircle : AppIcons.hourglass,
+            ),
+            if (detail.needsPrincipalAlways)
+              const StatusPill(
+                label: 'Principal approval',
+                tone: StatusTone.neutral,
+                icon: AppIcons.shieldCheck,
+              ),
+          ],
+        ),
+        if (!isInstant) ...[
+          SizedBox(height: s.xxs),
+          Text(
+            'Reviewed by the administration office before confirmation.',
+            style: t.caption.withColor(c.inkMuted),
+          ),
+        ],
+        SizedBox(height: s.sm),
+        Text(detail.summary.name, style: t.h1),
+        SizedBox(height: s.xs),
+        Wrap(
+          spacing: s.md,
+          runSpacing: s.xs,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                AppIcon(AppIcons.locationPin, size: 15, color: c.inkMuted),
+                SizedBox(width: s.xxs),
+                Flexible(
+                  child: Text(
+                    detail.summary.campusLocation,
+                    style: t.body.withColor(c.inkMuted),
+                  ),
+                ),
+              ],
+            ),
+            AppMetaTag(
+              icon: AppIcons.users,
+              label: '${detail.summary.capacity} seats',
+              tabular: true,
+            ),
+            AppRating(
+              score: detail.summary.rating,
+              reviewCount: detail.summary.reviewCount,
+            ),
+          ],
+        ),
+        if (detail.facilities.isNotEmpty) ...[
+          SizedBox(height: s.lg),
+          Row(
+            children: [
+              Expanded(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (final fac in detail.facilities.take(5))
+                        Padding(
+                          padding: EdgeInsets.only(right: s.md),
+                          child: _AmenityCircle(facility: fac),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              AppTextButton(
+                label: 'See all',
+                onPressed: onSeeAllFacilities,
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _AmenityCircle extends StatelessWidget {
+  const _AmenityCircle({required this.facility});
+
+  final FacilityDto facility;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final s = context.space;
+    final t = context.text;
+
+    return SizedBox(
+      width: 72,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(
+              color: c.ivory100,
+              shape: BoxShape.circle,
+              border: Border.all(color: c.line),
+            ),
+            child: Center(
+              child: AppIcon(
+                resolveVenueIconKey(facility.iconKey),
+                size: 20,
+                color: c.isDark ? c.brass500 : c.navy900,
+              ),
+            ),
+          ),
+          SizedBox(height: s.xxs),
+          Text(
+            facility.name,
+            style: t.caption,
+            textAlign: TextAlign.center,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ExpandedBookingCard extends StatelessWidget {
+  const _ExpandedBookingCard({
+    required this.detail,
+    required this.selection,
+    required this.availability,
+    required this.quoteAsync,
+    required this.onDateSelected,
+    required this.onRangeChanged,
+    required this.onJumpToAddons,
+    required this.onBookPressed,
+  });
+
+  final VenueDetailDto detail;
+  final VenueSelectionState selection;
+  final List<DayAvailabilityDto> availability;
+  final AsyncValue<PriceQuoteDto> quoteAsync;
+  final ValueChanged<DateTime> onDateSelected;
+  final void Function(double start, double end) onRangeChanged;
+  final VoidCallback onJumpToAddons;
+  final VoidCallback onBookPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final s = context.space;
+    final t = context.text;
+    final l10n = AppLocalizations.of(context);
+    final isInstant = detail.summary.bookingMode == BookingMode.instant;
+
+    final availMap = <DateTime, DayAvailabilityKind>{};
+    final bookedForSelectedDay = <BookedSlotRange>[];
+    for (final day in availability) {
+      final key = DateTime(day.date.year, day.date.month, day.date.day);
+      if (day.isBlackout || !day.isAvailable) {
+        availMap[key] = DayAvailabilityKind.unavailable;
+      } else if (day.bookedWindows.isNotEmpty) {
+        availMap[key] = DayAvailabilityKind.limited;
+      } else {
+        availMap[key] = DayAvailabilityKind.available;
+      }
+      if (key.year == selection.selectedDate.year &&
+          key.month == selection.selectedDate.month &&
+          key.day == selection.selectedDate.day) {
+        for (final w in day.bookedWindows) {
+          bookedForSelectedDay.add(
+            BookedSlotRange(
+              startHour: w.startHour,
+              endHour: w.endHour,
+              isPendingHold: w.isPendingHold,
+              label: w.label,
+            ),
+          );
+        }
+      }
+    }
+
+    return LinenCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text('Estimate & availability', style: t.h2),
+              ),
+              Text(
+                'from ${formatInrFromPaise(detail.summary.hourlyRatePaise)}/hr',
+                style: t.caption.semibold.tabular.withColor(c.brass500),
+              ),
+            ],
+          ),
+          SizedBox(height: s.md),
+          MonthCalendar(
+            selectedDate: selection.selectedDate,
+            onDateSelected: onDateSelected,
+            availabilityByDay: availMap,
+            firstDate: DateTime.now(),
+            lastDate: DateTime.now().add(const Duration(days: 30)),
+          ),
+          SizedBox(height: s.md),
+          DayTimelineSlotPicker(
+            startHour: selection.startHour,
+            endHour: selection.endHour,
+            bookedRanges: bookedForSelectedDay,
+            onRangeChanged: onRangeChanged,
+          ),
+          SizedBox(height: s.md),
+          if (selection.totalAddonItems > 0) ...[
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '${selection.totalAddonItems} add-on items selected',
+                    style: t.caption.semibold,
+                  ),
+                ),
+                AppTextButton(
+                  label: 'Edit add-ons',
+                  onPressed: onJumpToAddons,
+                ),
+              ],
+            ),
+            SizedBox(height: s.xs),
+          ],
+          quoteAsync.when(
+            loading: () => const AppSkeletonLine(height: 80),
+            error: (_, __) => Text(
+              'Select an available slot to view live estimate.',
+              style: t.caption.withColor(c.inkMuted),
+            ),
+            data: (quote) => PriceBreakdown(
+              items: [
+                for (final line in quote.lines)
+                  PriceLineItemData(
+                    label: line.label,
+                    subtitle: line.subtitle,
+                    amountPaise: line.amountPaise,
+                  ),
+              ],
+              depositPaise: quote.depositPaise,
+              totalPaise: quote.totalPayablePaise,
+              taxNote: quote.taxSummaryNote,
+            ),
+          ),
+          SizedBox(height: s.lg),
+          AppPrimaryButton(
+            label: isInstant ? l10n.bookNow : l10n.requestVenue,
+            trailingIcon: AppIcons.forward,
+            expanded: true,
+            onPressed: onBookPressed,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _VenueTabBody extends ConsumerWidget {
+  const _VenueTabBody({
+    required this.tabIndex,
+    required this.bundle,
+    required this.selection,
+    required this.availability,
+    required this.onDateChanged,
+    required this.onRangeChanged,
+    required this.onAddonChanged,
+    required this.showCompactCalendarInOverview,
+  });
+
+  final int tabIndex;
+  final VenueDetailBundle bundle;
+  final VenueSelectionState selection;
+  final List<DayAvailabilityDto> availability;
+  final ValueChanged<DateTime> onDateChanged;
+  final void Function(double start, double end) onRangeChanged;
+  final void Function(String addonId, int qty) onAddonChanged;
+  final bool showCompactCalendarInOverview;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return switch (tabIndex) {
+      0 => _OverviewTab(
+          bundle: bundle,
+          selection: selection,
+          availability: availability,
+          onDateChanged: onDateChanged,
+          onRangeChanged: onRangeChanged,
+          showCompactCalendar: showCompactCalendarInOverview,
+        ),
+      1 => _FacilitiesTab(facilities: bundle.detail.facilities),
+      2 => _AddonsTab(
+          detail: bundle.detail,
+          selection: selection,
+          onAddonChanged: onAddonChanged,
+        ),
+      3 => _RulesTab(detail: bundle.detail),
+      _ => _ReviewsTab(
+          slug: bundle.detail.summary.slug,
+          ratingAvg: bundle.detail.summary.rating,
+          reviewCount: bundle.detail.summary.reviewCount,
+        ),
+    };
+  }
+}
+
+class _OverviewTab extends StatelessWidget {
+  const _OverviewTab({
+    required this.bundle,
+    required this.selection,
+    required this.availability,
+    required this.onDateChanged,
+    required this.onRangeChanged,
+    required this.showCompactCalendar,
+  });
+
+  final VenueDetailBundle bundle;
+  final VenueSelectionState selection;
+  final List<DayAvailabilityDto> availability;
+  final ValueChanged<DateTime> onDateChanged;
+  final void Function(double start, double end) onRangeChanged;
+  final bool showCompactCalendar;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final s = context.space;
+    final t = context.text;
+    final detail = bundle.detail;
+    final extras = bundle.extras;
+
+    final availMap = <DateTime, DayAvailabilityKind>{};
+    final bookedForSelectedDay = <BookedSlotRange>[];
+    for (final day in availability) {
+      final key = DateTime(day.date.year, day.date.month, day.date.day);
+      if (day.isBlackout || !day.isAvailable) {
+        availMap[key] = DayAvailabilityKind.unavailable;
+      } else if (day.bookedWindows.isNotEmpty) {
+        availMap[key] = DayAvailabilityKind.limited;
+      } else {
+        availMap[key] = DayAvailabilityKind.available;
+      }
+      if (key.year == selection.selectedDate.year &&
+          key.month == selection.selectedDate.month &&
+          key.day == selection.selectedDate.day) {
+        for (final w in day.bookedWindows) {
+          bookedForSelectedDay.add(
+            BookedSlotRange(
+              startHour: w.startHour,
+              endHour: w.endHour,
+              isPendingHold: w.isPendingHold,
+              label: w.label,
+            ),
+          );
+        }
+      }
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        OpenSection(
+          title: 'About this space',
+          showTopRule: false,
+          child: Text(
+            sanitizePlainRichText(detail.description),
+            style: t.bodyLarge,
+          ),
+        ),
+        SizedBox(height: s.lg),
+        OpenSection(
+          title: 'Rates & schedule',
+          child: Column(
+            children: [
+              PriceRow(
+                label: 'Hourly rate',
+                amountPaise: detail.summary.hourlyRatePaise,
+                subtitle: 'Minimum 1 hour',
+              ),
+              PriceRow(
+                label: 'Half-day slot (up to 6 hours)',
+                amountPaise: detail.summary.halfDayRatePaise,
+              ),
+              PriceRow(
+                label: 'Full-day slot',
+                amountPaise: detail.summary.fullDayRatePaise,
+              ),
+              PriceRow(
+                label: 'Cleaning charges',
+                amountPaise: detail.cleaningFeePaise,
+                subtitle: 'Applied once per booking',
+              ),
+              SizedBox(height: s.sm),
+              Row(
+                children: [
+                  AppIcon(AppIcons.clock, size: 16, color: c.inkMuted),
+                  SizedBox(width: s.xs),
+                  Expanded(
+                    child: Text(
+                      detail.operatingHoursLabel,
+                      style: t.body.withColor(c.inkMuted),
+                    ),
+                  ),
+                ],
+              ),
+              if (detail.weekendSurchargePercent > 0) ...[
+                SizedBox(height: s.xs),
+                Row(
+                  children: [
+                    AppIcon(AppIcons.info, size: 16, color: c.brass500),
+                    SizedBox(width: s.xs),
+                    Expanded(
+                      child: Text(
+                        'Weekends include a ${detail.weekendSurchargePercent}% surcharge.',
+                        style: t.caption.withColor(c.inkMuted),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+        if (extras.seatingLayouts.isNotEmpty) ...[
+          SizedBox(height: s.lg),
+          OpenSection(
+            title: 'Capacity by seating layout',
+            child: ResponsiveGrid(
+              compactColumns: 2,
+              mediumColumns: 4,
+              expandedColumns: 4,
+              children: [
+                for (final entry in extras.seatingLayouts.entries)
+                  LinenCard(
+                    padding: EdgeInsets.all(s.sm),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        AppIcon(
+                          _layoutIcon(entry.key),
+                          size: 20,
+                          color: c.brass500,
+                        ),
+                        SizedBox(height: s.xs),
+                        Text(entry.key, style: t.caption.semibold),
+                        Text(
+                          '${entry.value} guests',
+                          style: t.body.tabular,
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+        if (extras.floorplanUrl != null ||
+            extras.videoUrl != null ||
+            extras.tour360Url != null) ...[
+          SizedBox(height: s.lg),
+          OpenSection(
+            title: 'Media & floor plan',
+            child: Wrap(
+              spacing: s.sm,
+              runSpacing: s.sm,
+              children: [
+                if (extras.floorplanUrl != null)
+                  AppSecondaryButton(
+                    label: 'View floor plan',
+                    leadingIcon: AppIcons.layers,
+                    onPressed: () => _openFloorplanDialog(
+                      context,
+                      extras.floorplanUrl!,
+                      extras.floorplanCaption,
+                    ),
+                  ),
+                if (extras.videoUrl != null)
+                  AppSecondaryButton(
+                    label: 'Venue walk-through',
+                    leadingIcon: AppIcons.video,
+                    onPressed: () => AppToast.show(
+                      context,
+                      message: 'Walk-through link: ${extras.videoUrl}',
+                    ),
+                  ),
+                if (extras.tour360Url != null)
+                  AppSecondaryButton(
+                    label: '360° campus view',
+                    leadingIcon: AppIcons.compass,
+                    onPressed: () => AppToast.show(
+                      context,
+                      message: '360° tour link: ${extras.tour360Url}',
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+        if (showCompactCalendar) ...[
+          SizedBox(height: s.lg),
+          OpenSection(
+            title: 'Availability & slot preview',
+            subtitle: 'Select a date and adjust the 30-minute window.',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                MonthCalendar(
+                  selectedDate: selection.selectedDate,
+                  onDateSelected: onDateChanged,
+                  availabilityByDay: availMap,
+                  firstDate: DateTime.now(),
+                  lastDate: DateTime.now().add(const Duration(days: 30)),
+                ),
+                SizedBox(height: s.md),
+                DayTimelineSlotPicker(
+                  startHour: selection.startHour,
+                  endHour: selection.endHour,
+                  bookedRanges: bookedForSelectedDay,
+                  onRangeChanged: onRangeChanged,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  AppIcons _layoutIcon(String key) {
+    return switch (key.toLowerCase()) {
+      'classroom' => AppIcons.seatingClassroom,
+      'banquet' => AppIcons.seatingBanquet,
+      'cabaret' => AppIcons.seatingCabaret,
+      _ => AppIcons.seatingTheatre,
+    };
+  }
+
+  void _openFloorplanDialog(
+    BuildContext context,
+    String url,
+    String? caption,
+  ) {
+    AppDialog.show<void>(
+      context,
+      title: 'Floor plan',
+      body: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            height: 280,
+            width: double.infinity,
+            child: InteractiveViewer(
+              minScale: 1,
+              maxScale: 4,
+              child: SjbNetworkImage(
+                url: url,
+                fit: BoxFit.contain,
+                semanticLabel: caption ?? 'Venue floor plan',
+              ),
+            ),
+          ),
+          if (caption != null) ...[
+            SizedBox(height: context.space.sm),
+            Text(caption, style: context.text.caption),
+          ],
+        ],
+      ),
+      actions: [
+        AppPrimaryButton(
+          label: 'Close',
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+      ],
+    );
+  }
+}
+
+class _FacilitiesTab extends StatelessWidget {
+  const _FacilitiesTab({required this.facilities});
+
+  final List<FacilityDto> facilities;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final s = context.space;
+    final t = context.text;
+
+    if (facilities.isEmpty) {
+      return const EmptyStateView(
+        title: 'No facilities listed',
+        message: 'Check with the administration office for equipment support.',
+      );
+    }
+
+    return OpenSection(
+      title: 'Included facilities',
+      showTopRule: false,
+      child: ResponsiveGrid(
+        compactColumns: 2,
+        mediumColumns: 3,
+        children: [
+          for (final f in facilities)
+            LinenCard(
+              padding: EdgeInsets.all(s.md),
+              child: Row(
+                children: [
+                  AppIcon(
+                    resolveVenueIconKey(f.iconKey),
+                    size: 20,
+                    color: c.isDark ? c.brass500 : c.navy900,
+                  ),
+                  SizedBox(width: s.sm),
+                  Expanded(
+                    child: Text(f.name, style: t.body.semibold),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AddonsTab extends StatelessWidget {
+  const _AddonsTab({
+    required this.detail,
+    required this.selection,
+    required this.onAddonChanged,
+  });
+
+  final VenueDetailDto detail;
+  final VenueSelectionState selection;
+  final void Function(String addonId, int qty) onAddonChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final s = context.space;
+    final t = context.text;
+
+    if (detail.addons.isEmpty) {
+      return const EmptyStateView(
+        title: 'No add-ons configured',
+        message: 'This space does not list optional add-on equipment.',
+      );
+    }
+
+    var addonsSubtotalPaise = 0;
+    for (final a in detail.addons) {
+      final qty = selection.addonQuantities[a.id] ?? 0;
+      addonsSubtotalPaise += qty * a.unitPricePaise;
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text('Optional equipment & services', style: t.h2),
+            ),
+            CountUp(
+              value: addonsSubtotalPaise,
+              formatter: formatInrFromPaise,
+              style: t.h3.withColor(c.brass500),
+            ),
+          ],
+        ),
+        SizedBox(height: s.xs),
+        Text(
+          'Selected add-ons are reflected live in your estimated total.',
+          style: t.body.withColor(c.inkMuted),
+        ),
+        SizedBox(height: s.md),
+        for (final addon in detail.addons) ...[
+          AddonRow(
+            title: addon.name,
+            description:
+                '${addon.description} (Max ${addon.maxQuantity} per event)',
+            unitPricePaise: addon.unitPricePaise,
+            unitLabel: addon.unit.wireValue,
+            quantity: selection.addonQuantities[addon.id] ?? 0,
+            maxQuantity: addon.maxQuantity,
+            icon: resolveVenueIconKey(addon.iconKey),
+            thumbnail: addon.imageUrl == null
+                ? null
+                : SjbNetworkImage(url: addon.imageUrl!),
+            onQuantityChanged: (qty) => onAddonChanged(addon.id, qty),
+          ),
+          SizedBox(height: s.sm),
+        ],
+      ],
+    );
+  }
+}
+
+class _RulesTab extends StatelessWidget {
+  const _RulesTab({required this.detail});
+
+  final VenueDetailDto detail;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final s = context.space;
+    final t = context.text;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        OpenSection(
+          title: 'Campus & venue guidelines',
+          showTopRule: false,
+          child: detail.rules.isEmpty
+              ? Text(
+                  'Standard campus conduct and quiet hours apply.',
+                  style: t.body,
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (final rule in detail.rules) ...[
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Padding(
+                            padding: EdgeInsets.only(top: s.xxs),
+                            child: AppIcon(
+                              AppIcons.check,
+                              size: 16,
+                              color: c.brass500,
+                            ),
+                          ),
+                          SizedBox(width: s.sm),
+                          Expanded(child: Text(rule, style: t.body)),
+                        ],
+                      ),
+                      SizedBox(height: s.sm),
+                    ],
+                  ],
+                ),
+        ),
+        SizedBox(height: s.lg),
+        OpenSection(
+          title: 'Cancellation & security deposit',
+          child: LinenCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '7 days or more before start: 100% rental refund',
+                  style: t.body.semibold,
+                ),
+                SizedBox(height: s.xs),
+                Text(
+                  '48 hours to 7 days before start: 50% rental refund',
+                  style: t.body,
+                ),
+                SizedBox(height: s.xs),
+                Text(
+                  'Within 48 hours of start: no rental refund',
+                  style: t.body,
+                ),
+                SizedBox(height: s.sm),
+                Text(
+                  'Refundable security deposit (not taxed) is released after post-event inspection.',
+                  style: t.caption.withColor(c.inkMuted),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ReviewsTab extends ConsumerWidget {
+  const _ReviewsTab({
+    required this.slug,
+    required this.ratingAvg,
+    required this.reviewCount,
+  });
+
+  final String slug;
+  final double ratingAvg;
+  final int reviewCount;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.colors;
+    final s = context.space;
+    final t = context.text;
+    final reviewsAsync = ref.watch(venueReviewsProvider(slug));
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(child: Text('Organiser reviews', style: t.h2)),
+            AppRating(score: ratingAvg, reviewCount: reviewCount),
+          ],
+        ),
+        SizedBox(height: s.md),
+        reviewsAsync.when(
+          loading: () => const AppSkeletonLine(height: 80),
+          error: (err, _) => ErrorStateView(
+            failure: err is AppFailure ? err : null,
+            onRetry: () => ref.invalidate(venueReviewsProvider(slug)),
+          ),
+          data: (result) {
+            if (result.items.isEmpty) {
+              return const EmptyStateView(
+                title: 'No written reviews yet',
+                message:
+                    'Verified organisers are invited to leave feedback after their event.',
+                icon: AppIcons.star,
+              );
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final rev in result.items) ...[
+                  LinenCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(rev.authorName, style: t.body.semibold),
+                            ),
+                            AppRating(score: rev.rating.toDouble()),
+                          ],
+                        ),
+                        SizedBox(height: s.xxs),
+                        Text(
+                          '${rev.eventType ?? 'Event'} · ${formatDateIst(rev.createdAtUtc, includeYear: true)}',
+                          style: t.caption.withColor(c.inkMuted),
+                        ),
+                        SizedBox(height: s.sm),
+                        Text(rev.comment, style: t.body),
+                      ],
+                    ),
+                  ),
+                  SizedBox(height: s.sm),
+                ],
+              ],
+            );
+          },
+        ),
+      ],
+    );
+  }
+}

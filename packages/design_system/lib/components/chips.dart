@@ -269,9 +269,13 @@ class StatusPill extends StatelessWidget {
         children: [
           AppIcon(icon ?? defaultIcon, size: 12, color: fg),
           SizedBox(width: s.xxs),
-          Text(
-            label,
-            style: context.text.caption.semibold.withColor(fg),
+          Flexible(
+            child: Text(
+              label,
+              style: context.text.caption.semibold.withColor(fg),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
           ),
         ],
       ),

@@ -56,6 +56,7 @@ abstract final class DioFactory {
 
     dio.interceptors.addAll([
       ...extraInterceptors,
+      _V1PathDeduplicationInterceptor(),
       _RetryInterceptor(dio: dio, maxRetries: config.maxRetries),
       if (config.enableDebugLogs) _RedactingLogInterceptor(logger: logger),
     ]);
@@ -87,6 +88,22 @@ abstract final class DioFactory {
       message: error.message ?? 'Request failed.',
       statusCode: response?.statusCode ?? 500,
     );
+  }
+}
+
+class _V1PathDeduplicationInterceptor extends Interceptor {
+  @override
+  void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
+    final normalizedBase = options.baseUrl.replaceFirst(RegExp(r'/+$'), '');
+    if (normalizedBase.endsWith('/api/v1')) {
+      if (options.path.startsWith('/api/v1/')) {
+        options.path = options.path.substring('/api/v1'.length);
+      } else if (options.path == '/healthz' || options.path == '/readyz') {
+        options.baseUrl =
+            normalizedBase.substring(0, normalizedBase.length - '/api/v1'.length);
+      }
+    }
+    handler.next(options);
   }
 }
 

@@ -15,6 +15,7 @@ class VenueBookingApp extends ConsumerWidget {
     final router = ref.watch(renterRouterProvider);
     final themeMode = ref.watch(themeModeProvider);
     final motionPrefs = ref.watch(motionPreferencesProvider);
+    final settings = ref.watch(publicSettingsProvider).valueOrNull;
     final isDesktop = context.isExpanded;
 
     return MotionPreferencesScope(
@@ -33,6 +34,20 @@ class VenueBookingApp extends ConsumerWidget {
           GlobalCupertinoLocalizations.delegate,
         ],
         supportedLocales: AppLocalizations.supportedLocales,
+        builder: (context, child) {
+          if (settings?.maintenanceMode ?? false) {
+            return Column(
+              children: [
+                const OfflineBanner(
+                  message:
+                      'Scheduled maintenance is underway. Browsing and saved passes remain available.',
+                ),
+                Expanded(child: child ?? const SizedBox.shrink()),
+              ],
+            );
+          }
+          return child ?? const SizedBox.shrink();
+        },
       ),
     );
   }

@@ -484,6 +484,20 @@ enum PaymentMethodKind {
       );
 }
 
+enum DepositMode {
+  fixed('fixed'),
+  percentOfRental('percent_of_rental'),
+  perVenue('per_venue');
+
+  const DepositMode(this.wireValue);
+  final String wireValue;
+
+  static DepositMode fromWire(String value) => values.firstWhere(
+        (e) => e.wireValue == value,
+        orElse: () => DepositMode.fixed,
+      );
+}
+
 enum DepositStatus {
   held('held'),
   released('released'),

@@ -199,6 +199,9 @@ class StickyPriceBar extends StatelessWidget {
     final s = context.space;
     final r = context.radii;
 
+    final textScale = MediaQuery.textScalerOf(context).scale(1);
+    final compactScale = textScale > 1.25;
+
     return SafeArea(
       top: false,
       child: Padding(
@@ -207,53 +210,90 @@ class StickyPriceBar extends StatelessWidget {
           padding: EdgeInsets.symmetric(horizontal: s.md, vertical: s.sm),
           decoration: BoxDecoration(
             color: c.navy900,
-            borderRadius: r.fullBorder,
+            borderRadius: compactScale ? r.lgBorder : r.fullBorder,
             border: Border.all(color: c.lineOnDark),
             boxShadow: context.elevation.e3,
           ),
-          child: Row(
-            children: [
-              SizedBox(width: s.xs),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      dateLabel,
-                      style: t.caption.withColor(c.onNavyMuted),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.baseline,
-                      textBaseline: TextBaseline.alphabetic,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final useWrap = compactScale || constraints.maxWidth < 260;
+              return Row(
+                children: [
+                  SizedBox(width: s.xs),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          formatInrFromPaise(totalPaise),
-                          style: t.h3.tabular.withColor(c.brass500),
+                          dateLabel,
+                          style: t.caption.withColor(c.onNavyMuted),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                        SizedBox(width: s.xs),
-                        Flexible(
-                          child: Text(
-                            caption,
-                            style: t.caption.withColor(c.onNavyMuted),
-                            overflow: TextOverflow.ellipsis,
+                        if (useWrap)
+                          Wrap(
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: s.xs,
+                            runSpacing: 2,
+                            children: [
+                              Text(
+                                formatInrFromPaise(totalPaise),
+                                style: t.h3.tabular.withColor(c.brass500),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              Text(
+                                caption,
+                                style: t.caption.withColor(c.onNavyMuted),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          )
+                        else
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.baseline,
+                            textBaseline: TextBaseline.alphabetic,
+                            children: [
+                              Flexible(
+                                flex: 0,
+                                child: Text(
+                                  formatInrFromPaise(totalPaise),
+                                  style: t.h3.tabular.withColor(c.brass500),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              SizedBox(width: s.xs),
+                              Flexible(
+                                child: Text(
+                                  caption,
+                                  style: t.caption.withColor(c.onNavyMuted),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ],
                           ),
-                        ),
                       ],
                     ),
-                  ],
-                ),
-              ),
-              SizedBox(width: s.sm),
-              AppPrimaryButton(
-                label: ctaLabel,
-                onPressed: onCtaPressed,
-                isLoading: isLoading,
-                inverted: true,
-              ),
-            ],
+                  ),
+                  SizedBox(width: s.sm),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: constraints.maxWidth * (useWrap ? 0.46 : 0.62),
+                    ),
+                    child: AppPrimaryButton(
+                      label: ctaLabel,
+                      onPressed: onCtaPressed,
+                      isLoading: isLoading,
+                      inverted: true,
+                    ),
+                  ),
+                ],
+              );
+            },
           ),
         ),
       ),

@@ -1,0 +1,632 @@
+import 'package:api_client/api_client.dart';
+import 'package:auth/auth.dart';
+import 'package:core/core.dart';
+import 'package:design_system/design_system.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:staff_console/features/shell/data/staff_console_repository.dart';
+
+/// Staff Console Login & 2FA Screen (`13_APP_B` §2 & `DESIGN_CONCEPT.md` §5):
+/// - Expanded split: quiet architectural navy left panel + LinenCard form right
+/// - Two-step sign-in: official email & password -> 6-box 2FA code / recovery code
+/// - Forgot password via email OTP
+/// - Local demo accounts quick-fill visible strictly when `ENV=local`
+class StaffLoginScreen extends ConsumerStatefulWidget {
+  const StaffLoginScreen({
+    this.onSignedIn,
+    this.sessionTimedOut = false,
+    super.key,
+  });
+
+  final VoidCallback? onSignedIn;
+  final bool sessionTimedOut;
+
+  @override
+  ConsumerState<StaffLoginScreen> createState() => _StaffLoginScreenState();
+}
+
+class _StaffLoginScreenState extends ConsumerState<StaffLoginScreen> {
+  final TextEditingController _emailController = TextEditingController();
+  final TextEditingController _passwordController = TextEditingController();
+  final TextEditingController _recoveryController = TextEditingController();
+
+  String? _emailError;
+  String? _passwordError;
+  String? _twoFactorError;
+  bool _useRecoveryCode = false;
+  bool _emailCodeSent = false;
+
+  static const List<({String label, String email, String password})>
+      _localAccounts = [
+    (
+      label: 'Principal',
+      email: 'principal@sjbit.local',
+      password: 'SjbPrincipal@2026!',
+    ),
+    (
+      label: 'Administration',
+      email: 'admin@sjbit.local',
+      password: 'SjbAdmin@2026!',
+    ),
+    (
+      label: 'Super Admin',
+      email: 'super@sjbit.local',
+      password: 'SjbSuper@2026!',
+    ),
+    (
+      label: 'Finance',
+      email: 'finance@sjbit.local',
+      password: 'SjbFinance@2026!',
+    ),
+    (
+      label: 'Coordinator',
+      email: 'coordinator@sjbit.local',
+      password: 'SjbCoordinator@2026!',
+    ),
+  ];
+
+  @override
+  void dispose() {
+    _emailController.dispose();
+    _passwordController.dispose();
+    _recoveryController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submitCredentials() async {
+    final email = _emailController.text.trim();
+    final password = _passwordController.text;
+    final emailErr = Validators.email(email);
+    final pwdErr = password.isEmpty ? 'Password is required.' : null;
+
+    if (emailErr != null || pwdErr != null) {
+      setState(() {
+        _emailError = emailErr;
+        _passwordError = pwdErr;
+      });
+      return;
+    }
+
+    setState(() {
+      _emailError = null;
+      _passwordError = null;
+      _twoFactorError = null;
+      _emailCodeSent = false;
+      _useRecoveryCode = false;
+    });
+
+    await ref.read(authControllerProvider.notifier).signInStaff(
+          email: email,
+          password: password,
+        );
+  }
+
+  Future<void> _submitTwoFactorCode(String code) async {
+    setState(() => _twoFactorError = null);
+    final ok = await ref
+        .read(authControllerProvider.notifier)
+        .verifyStaffTwoFactor(code.trim());
+    if (!mounted) return;
+    if (ok) {
+      widget.onSignedIn?.call();
+    } else {
+      final err = ref.read(authControllerProvider).error;
+      setState(() {
+        _twoFactorError = err?.message ?? 'Invalid verification code.';
+      });
+    }
+  }
+
+  Future<void> _sendEmailFallbackCode() async {
+    final temp = ref.read(authControllerProvider).tempToken;
+    if (temp == null) return;
+    final res = await ref
+        .read(staffConsoleRepositoryProvider)
+        .requestEmailTwoFactorCode(temp);
+    if (!mounted) return;
+    res.fold(
+      ok: (_) {
+        setState(() => _emailCodeSent = true);
+        AppToast.show(
+          context,
+          message: 'A 6-digit verification code was sent to your staff email.',
+        );
+      },
+      err: (err) => AppToast.show(
+        context,
+        message: err.message,
+        tone: AppToastTone.danger,
+      ),
+    );
+  }
+
+  Future<void> _openForgotPasswordDialog() async {
+    final emailCtrl = TextEditingController(text: _emailController.text.trim());
+    final newPwdCtrl = TextEditingController();
+    var otpCode = '';
+    var step = 0;
+    String? error;
+    var busy = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AppDialog(
+          title: 'Reset staff password',
+          icon: AppIcons.lock,
+          body: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (step == 0) ...[
+                Text(
+                  'Enter your official SJBIT email to receive a one-time reset code.',
+                  style: ctx.text.body,
+                ),
+                SizedBox(height: ctx.space.md),
+                AppTextField(
+                  controller: emailCtrl,
+                  label: 'Official staff email',
+                  hintText: 'principal@sjbit.local',
+                  prefixIcon: AppIcons.mail,
+                  errorText: error,
+                ),
+              ] else ...[
+                Text(
+                  'Enter the 6-digit reset code sent to ${emailCtrl.text.trim()} and choose a new password.',
+                  style: ctx.text.body,
+                ),
+                SizedBox(height: ctx.space.md),
+                AppOtpInput(
+                  errorText: error,
+                  onCompleted: (c) => otpCode = c,
+                  onChanged: (c) => otpCode = c,
+                ),
+                SizedBox(height: ctx.space.md),
+                AppPasswordField(
+                  controller: newPwdCtrl,
+                  label: 'New password',
+                  hintText: 'At least 8 characters with uppercase & number',
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            AppSecondaryButton(
+              label: 'Cancel',
+              onPressed: () => Navigator.of(ctx).pop(),
+            ),
+            AppPrimaryButton(
+              label: step == 0 ? 'Send reset code' : 'Update password',
+              isLoading: busy,
+              onPressed: () async {
+                if (step == 0) {
+                  setDialogState(() => busy = true);
+                  final res = await ref
+                      .read(staffConsoleRepositoryProvider)
+                      .requestPasswordReset(emailCtrl.text.trim());
+                  if (!ctx.mounted) return;
+                  res.fold(
+                    ok: (_) => setDialogState(() {
+                      busy = false;
+                      error = null;
+                      step = 1;
+                    }),
+                    err: (e) => setDialogState(() {
+                      busy = false;
+                      error = e.message;
+                    }),
+                  );
+                } else {
+                  setDialogState(() => busy = true);
+                  final res = await ref
+                      .read(staffConsoleRepositoryProvider)
+                      .confirmPasswordReset(
+                        email: emailCtrl.text.trim(),
+                        code: otpCode,
+                        newPassword: newPwdCtrl.text,
+                      );
+                  if (!ctx.mounted) return;
+                  res.fold(
+                    ok: (_) {
+                      Navigator.of(ctx).pop();
+                      AppToast.show(
+                        context,
+                        message:
+                            'Password updated. Sign in with your new password.',
+                        tone: AppToastTone.success,
+                      );
+                    },
+                    err: (e) => setDialogState(() {
+                      busy = false;
+                      error = e.message;
+                    }),
+                  );
+                }
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+    emailCtrl.dispose();
+    newPwdCtrl.dispose();
+  }
+
+  String _plainAuthError(AppFailure? failure) {
+    if (failure == null) return '';
+    if (failure is RateLimitedFailure) {
+      final secs = failure.retryAfterSeconds;
+      return secs != null
+          ? 'Too many sign-in attempts. Please wait $secs seconds before trying again.'
+          : 'Your account sign-in is temporarily locked due to repeated attempts. Please wait a few minutes.';
+    }
+    if (failure is AccountBlockedFailure) {
+      return 'This staff account is currently suspended. Contact the Super Admin office.';
+    }
+    return failure.message;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final s = context.space;
+    final auth = ref.watch(authControllerProvider);
+    final env = ref.watch(appEnvProvider);
+    final isExpanded = context.isExpanded;
+
+    final formWidget = ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 440),
+      child: LinenCard(
+        padding: EdgeInsets.all(s.xl),
+        child: auth.status == AuthStatus.twoFactorPending
+            ? _buildTwoFactorStep(context, auth, env)
+            : _buildCredentialsStep(context, auth, env),
+      ),
+    );
+
+    if (!isExpanded) {
+      return Scaffold(
+        backgroundColor: c.ivory50,
+        body: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: EdgeInsets.all(s.lg),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const BrandWordmark(showMark: true),
+                  SizedBox(height: s.lg),
+                  formWidget,
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Scaffold(
+      backgroundColor: c.ivory50,
+      body: Row(
+        children: [
+          const Expanded(
+            flex: 5,
+            child: _StaffLoginArchitecturalPanel(),
+          ),
+          Expanded(
+            flex: 6,
+            child: Center(
+              child: SingleChildScrollView(
+                padding: EdgeInsets.all(s.xl),
+                child: formWidget,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCredentialsStep(
+    BuildContext context,
+    AuthState auth,
+    AppEnv env,
+  ) {
+    final c = context.colors;
+    final t = context.text;
+    final s = context.space;
+    final errMsg = _plainAuthError(auth.error);
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('Staff sign in', style: t.h1),
+        SizedBox(height: s.xxs),
+        Text(
+          'SJB Institute of Technology · Venue Administration',
+          style: t.body.withColor(c.inkMuted),
+        ),
+        SizedBox(height: s.lg),
+        if (widget.sessionTimedOut) ...[
+          Container(
+            padding: EdgeInsets.all(s.sm),
+            decoration: BoxDecoration(
+              color: c.warningSoft,
+              borderRadius: context.radii.smBorder,
+            ),
+            child: Text(
+              'Your session timed out after inactivity. Please sign in again.',
+              style: t.caption.withColor(c.warning),
+            ),
+          ),
+          SizedBox(height: s.md),
+        ],
+        if (errMsg.isNotEmpty) ...[
+          Container(
+            padding: EdgeInsets.all(s.sm),
+            decoration: BoxDecoration(
+              color: c.dangerSoft,
+              borderRadius: context.radii.smBorder,
+            ),
+            child: Text(
+              errMsg,
+              style: t.caption.withColor(c.danger),
+            ),
+          ),
+          SizedBox(height: s.md),
+        ],
+        AppTextField(
+          controller: _emailController,
+          label: 'Official email',
+          hintText: 'name@sjbit.local',
+          prefixIcon: AppIcons.mail,
+          keyboardType: TextInputType.emailAddress,
+          textInputAction: TextInputAction.next,
+          errorText: _emailError,
+          onChanged: (_) {
+            if (_emailError != null) setState(() => _emailError = null);
+          },
+        ),
+        SizedBox(height: s.md),
+        AppPasswordField(
+          controller: _passwordController,
+          errorText: _passwordError,
+          onChanged: (_) {
+            if (_passwordError != null) setState(() => _passwordError = null);
+          },
+          onSubmitted: (_) => _submitCredentials(),
+        ),
+        SizedBox(height: s.xs),
+        Align(
+          alignment: Alignment.centerRight,
+          child: AppTextButton(
+            label: 'Forgot password?',
+            onPressed: _openForgotPasswordDialog,
+          ),
+        ),
+        SizedBox(height: s.md),
+        AppPrimaryButton(
+          label: 'Continue to 2FA',
+          expanded: true,
+          isLoading: auth.isBusy,
+          onPressed: _submitCredentials,
+        ),
+        if (env.isLocal) ...[
+          SizedBox(height: s.lg),
+          Divider(color: c.line, height: 1),
+          SizedBox(height: s.md),
+          Text(
+            'Local demo accounts (2FA code: 000000)',
+            style: t.caption.semibold,
+          ),
+          SizedBox(height: s.xs),
+          Wrap(
+            spacing: s.xs,
+            runSpacing: s.xs,
+            children: [
+              for (final acc in _localAccounts)
+                AppChoiceChip(
+                  label: acc.label,
+                  selected: _emailController.text.trim() == acc.email,
+                  onSelected: () {
+                    setState(() {
+                      _emailController.text = acc.email;
+                      _passwordController.text = acc.password;
+                      _emailError = null;
+                      _passwordError = null;
+                    });
+                  },
+                ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildTwoFactorStep(
+    BuildContext context,
+    AuthState auth,
+    AppEnv env,
+  ) {
+    final c = context.colors;
+    final t = context.text;
+    final s = context.space;
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            AppIconButton(
+              icon: AppIcons.back,
+              tooltip: 'Back to email & password',
+              onPressed: () =>
+                  ref.read(authControllerProvider.notifier).logout(),
+            ),
+            SizedBox(width: s.xs),
+            Expanded(
+              child: Text('Two-factor check', style: t.h2),
+            ),
+          ],
+        ),
+        SizedBox(height: s.xs),
+        Text(
+          _useRecoveryCode
+              ? 'Enter one of your single-use staff recovery codes.'
+              : _emailCodeSent
+                  ? 'Enter the 6-digit verification code sent to ${_emailController.text.trim()}.'
+                  : 'Enter the 6-digit code from your authenticator app.',
+          style: t.body.withColor(c.inkMuted),
+        ),
+        SizedBox(height: s.lg),
+        if (_useRecoveryCode) ...[
+          AppTextField(
+            controller: _recoveryController,
+            label: 'Recovery code',
+            hintText: 'ABCD-1234',
+            errorText: _twoFactorError,
+            onSubmitted: _submitTwoFactorCode,
+          ),
+          SizedBox(height: s.md),
+          AppPrimaryButton(
+            label: 'Verify recovery code',
+            expanded: true,
+            isLoading: auth.isBusy,
+            onPressed: () =>
+                _submitTwoFactorCode(_recoveryController.text),
+          ),
+        ] else ...[
+          AppOtpInput(
+            errorText: _twoFactorError,
+            onCompleted: _submitTwoFactorCode,
+            onResend: _sendEmailFallbackCode,
+          ),
+          SizedBox(height: s.sm),
+          AppTextButton(
+            label: 'Send code to official email instead',
+            onPressed: _sendEmailFallbackCode,
+          ),
+        ],
+        SizedBox(height: s.xs),
+        AppTextButton(
+          label: _useRecoveryCode
+              ? 'Use authenticator 6-digit code instead'
+              : 'Use a recovery code',
+          onPressed: () => setState(() {
+            _useRecoveryCode = !_useRecoveryCode;
+            _twoFactorError = null;
+          }),
+        ),
+        if (env.isLocal) ...[
+          SizedBox(height: s.md),
+          Container(
+            padding: EdgeInsets.all(s.sm),
+            decoration: BoxDecoration(
+              color: c.brass100,
+              borderRadius: context.radii.smBorder,
+            ),
+            child: Text(
+              'Local dev mode: enter 000000 to sign in.',
+              style: t.caption.semibold,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// Quiet left navy architectural panel matching `staff_login_loop_landscape.mp4`
+/// (stone surface, subtle hairline grid, drawing brass rule, institution wordmark, no marketing copy).
+class _StaffLoginArchitecturalPanel extends StatelessWidget {
+  const _StaffLoginArchitecturalPanel();
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.text;
+    final s = context.space;
+
+    return ColoredBox(
+      color: c.navy900,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Opacity(
+            opacity: 0.35,
+            child: KenBurns(
+              child: Image.asset(
+                'assets/decor/banners/staff_home_stone.webp',
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => Image(
+                  image: AppDecorAssets.stoneWallNavy.cardImage(),
+                  fit: BoxFit.cover,
+                ),
+              ),
+            ),
+          ),
+          CustomPaint(
+            painter: _HairlineTimeGridPainter(
+              lineColor: c.lineOnDark.withValues(alpha: 0.4),
+            ),
+          ),
+          Padding(
+            padding: EdgeInsets.all(s.xxl),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const BrandWordmark(
+                  onDark: true,
+                  showMark: true,
+                  animateRule: true,
+                ),
+                const Spacer(),
+                const DrawRule(),
+                SizedBox(height: s.md),
+                Text(
+                  'SJB Institute of Technology',
+                  style: t.h2.withColor(c.onNavy),
+                ),
+                SizedBox(height: s.xs),
+                Text(
+                  'Staff Console · Kengeri, Bengaluru',
+                  style: t.body.withColor(c.onNavyMuted),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _HairlineTimeGridPainter extends CustomPainter {
+  const _HairlineTimeGridPainter({required this.lineColor});
+  final Color lineColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = lineColor
+      ..strokeWidth = 0.75;
+    const cols = 6;
+    const rows = 8;
+    for (var i = 1; i < cols; i++) {
+      final x = (size.width / cols) * i;
+      canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
+    }
+    for (var j = 1; j < rows; j++) {
+      final y = (size.height / rows) * j;
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_HairlineTimeGridPainter oldDelegate) =>
+      oldDelegate.lineColor != lineColor;
+}

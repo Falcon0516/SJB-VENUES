@@ -1,0 +1,143 @@
+name: SJB Venue Hub CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend-lint-and-test:
+    name: Backend Lint, OpenAPI Check & Pytest
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: sjb
+          POSTGRES_PASSWORD: sjb_dev_password
+          POSTGRES_DB: sjb_venue_hub
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      minio:
+        image: minio/minio:latest
+        env:
+          MINIO_ROOT_USER: sjbminio
+          MINIO_ROOT_PASSWORD: sjbminio_dev_password
+        command: server /data --console-address ":9001"
+        ports:
+          - 9000:9000
+          - 9001:9001
+
+    env:
+      APP_ENV: local
+      AUTH_MODE: dev
+      PAYMENT_PROVIDER: mock
+      SMS_PROVIDER: console
+      EMAIL_PROVIDER: smtp
+      STORAGE_PROVIDER: minio
+      LLM_PROVIDER: none
+      DATABASE_URL: postgresql+asyncpg://sjb:sjb_dev_password@localhost:5432/sjb_venue_hub
+      REDIS_URL: redis://localhost:6379/0
+      STORAGE_ENDPOINT: http://localhost:9000
+      STORAGE_ACCESS_KEY: sjbminio
+      STORAGE_SECRET_KEY: sjbminio_dev_password
+      JWT_SECRET_KEY: ci-ephemeral-jwt-secret-key-32-bytes-minimum
+      FERNET_KEY: ZmDfcTF7_60GrrY167zsiPd67pEvs0aGOv2oasOM1Pg=
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+
+      - name: Install WeasyPrint system deps & backend package
+        working-directory: backend
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libpango-1.0-0 libpangocairo-1.0-0 libgdk-pixbuf2.0-0 libffi-dev shared-mime-info
+          pip install -e ".[dev]"
+
+      - name: Ruff & Mypy strict checks
+        working-directory: backend
+        run: |
+          ruff check app tests alembic
+          mypy app
+
+      - name: Run Alembic migrations & OpenAPI freshness check
+        working-directory: backend
+        run: |
+          alembic upgrade head
+          python scripts/export_openapi.py --strict-app --check
+
+      - name: Run Pytest suite with coverage
+        working-directory: backend
+        run: pytest -v --cov=app --cov-report=term-missing --cov-fail-under=85
+
+  flutter-analyze-test-and-web-build:
+    name: Flutter Analyze, Token Lint, Tests & Web Builds
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.7'
+          channel: stable
+          cache: true
+
+      - name: Bootstrap workspace & verify generated Dart API client sync
+        run: |
+          flutter pub get
+          (cd apps/venue_booking_app && flutter gen-l10n)
+          (cd apps/staff_console && flutter gen-l10n)
+          sh tools/generate_api_client.sh --check
+
+      - name: Run Dart Analyzer & Design System Token Discipline Check
+        run: |
+          dart run melos exec -c 1 -- "flutter analyze --fatal-infos"
+          dart run packages/design_system/tool/check_tokens.dart
+
+      - name: Run all workspace Flutter tests
+        run: dart run melos exec -c 1 --dir-exists=test -- "flutter test"
+
+      - name: Build production web bundles
+        run: |
+          (cd apps/venue_booking_app && flutter build web --release --dart-define=USE_FAKE_API=false)
+          (cd apps/staff_console && flutter build web --release --dart-define=USE_FAKE_API=false)
+          (cd packages/design_system/gallery && flutter build web --release)
+
+  container-and-security-scan:
+    name: Docker Build & Secret Hygiene
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build backend container image
+        run: docker build -t sjb-venue-hub-api:ci ./backend
+
+      - name: Gitleaks secret scan
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

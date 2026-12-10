@@ -1,26 +1,74 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:venue_booking_app/app.dart';
-import 'package:venue_booking_app/bootstrap/app_bootstrap.dart';
+import 'package:venue_booking_app/features/explore/explore.dart';
+
+import 'test_helpers.dart';
 
 void main() {
-  testWidgets('Renter app launches to themed Explore placeholder wired to FakeApi',
+  testWidgets('Renter app launches to Explore cleanly and renders FakeApi venues',
       (tester) async {
-    SharedPreferences.setMockInitialValues({});
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await initMockPrefs({
+      'sjb_splash_has_launched': true,
+      'sjb_intro_seen': true,
+    });
 
     await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          sharedPreferencesProvider.overrideWithValue(prefs),
-        ],
-        child: const VenueBookingApp(),
+      buildTestRouterApp(
+        prefs: prefs,
       ),
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('SJB Venue Hub'), findsOneWidget);
-    expect(find.text('Main Auditorium'), findsOneWidget);
+    expect(find.text('SJB Venue Hub'), findsWidgets);
+    expect(find.text('Main Auditorium'), findsWidgets);
+    await tester.scrollUntilVisible(
+      find.text('SJBIT Gallery'),
+      300,
+      scrollable: find.descendant(
+        of: find.byType(ExplorePage),
+        matching: find.byWidgetPredicate(
+          (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+        ),
+      ),
+    );
+    expect(find.text('SJBIT Gallery'), findsOneWidget);
+  });
+
+  testWidgets('App supports dark theme and 200% text scaling on compact viewport',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final prefs = await initMockPrefs({
+      'sjb_splash_has_launched': true,
+      'sjb_intro_seen': true,
+    });
+
+    await tester.pumpWidget(
+      buildTestRouterApp(
+        prefs: prefs,
+        themeMode: ThemeMode.dark,
+        textScale: 2,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    await tester.scrollUntilVisible(
+      find.text('Main Auditorium'),
+      250,
+      scrollable: find.descendant(
+        of: find.byType(ExplorePage),
+        matching: find.byWidgetPredicate(
+          (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+        ),
+      ),
+    );
+    expect(find.text('Main Auditorium'), findsWidgets);
+    expect(tester.takeException(), isNull);
   });
 }

@@ -1,0 +1,609 @@
+import 'package:api_client/api_client.dart';
+import 'package:auth/auth.dart';
+import 'package:core/core.dart';
+import 'package:design_system/design_system.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:staff_console/bootstrap/app_bootstrap.dart';
+import 'package:staff_console/features/approvals_mobile/presentation/mobile_companion_screen.dart';
+import 'package:staff_console/features/auth_staff/presentation/staff_totp_dialog.dart';
+import 'package:staff_console/features/requests/presentation/requests_controller.dart';
+import 'package:staff_console/features/shell/data/staff_console_repository.dart';
+import 'package:staff_console/features/shell/domain/staff_console_models.dart';
+import 'package:staff_console/features/shell/presentation/staff_navigation.dart';
+import 'package:staff_console/features/shell/presentation/staff_realtime_controller.dart';
+
+/// Role-adaptive Staff Console shell (§1):
+/// - Sidebar navigation gated per role & permissions
+/// - Ctrl+K / Cmd+K Command Palette (routes, queued requests, venues)
+/// - Live SSE status pill & OfflineBanner
+/// - Notification bell with unread badge and slide-down tray
+/// - Avatar menu (profile, change password, 2FA, theme toggle, reduce motion, sign out)
+class StaffConsoleShell extends ConsumerWidget {
+  const StaffConsoleShell({
+    required this.currentLocation,
+    required this.onNavigate,
+    required this.child,
+    this.onOpenRequest,
+    this.onSignedOut,
+    super.key,
+  });
+
+  final String currentLocation;
+  final ValueChanged<String> onNavigate;
+  final ValueChanged<String>? onOpenRequest;
+  final VoidCallback? onSignedOut;
+  final Widget child;
+
+  void _openCommandPalette(BuildContext context, WidgetRef ref) {
+    final auth = ref.read(authControllerProvider);
+    final entries = visibleStaffNavEntries(auth.staffMe);
+    final queue = ref.read(requestsQueueProvider).valueOrNull ?? const [];
+    final items = <CommandPaletteItem>[
+      for (final nav in entries)
+        CommandPaletteItem(
+          title: nav.label,
+          category: nav.group,
+          subtitle: nav.route,
+          icon: nav.icon,
+          onSelected: () => onNavigate(nav.route),
+        ),
+      if (auth.hasPermission(PermissionCode.bookingsView)) ...[
+        CommandPaletteItem(
+          title: 'Mobile quick view',
+          category: 'Workspace',
+          subtitle: StaffConsoleRoutes.mobile,
+          icon: AppIcons.mobile,
+          onSelected: () => onNavigate(StaffConsoleRoutes.mobile),
+        ),
+        for (final req in queue.take(8))
+          CommandPaletteItem(
+            title: '${req.referenceCode} — ${req.eventName}',
+            category: 'Booking request',
+            subtitle: '${req.venueName} · ${req.organisationName}',
+            icon: AppIcons.inbox,
+            onSelected: () {
+              if (onOpenRequest != null) {
+                onOpenRequest!(req.id);
+              } else {
+                onNavigate(StaffConsoleRoutes.requestDetail(req.id));
+              }
+            },
+          ),
+      ],
+    ];
+    CommandPalette.show(context, items: items);
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final auth = ref.watch(authControllerProvider);
+    final staffMe = auth.staffMe;
+    final entries = visibleStaffNavEntries(staffMe);
+    final queue = ref.watch(requestsQueueProvider).valueOrNull ?? const [];
+    final pendingCount = queue.where((b) => b.needsDecision).length;
+    final realtime = ref.watch(staffRealtimeControllerProvider);
+    final notifications =
+        ref.watch(staffNotificationsProvider).valueOrNull ?? const [];
+    final unreadCount = notifications.where((n) => !n.isRead).length;
+
+    final destinations = [
+      for (final entry in entries)
+        AdaptiveNavDestination(
+          icon: entry.icon,
+          label: entry.label,
+          group: entry.group,
+          badgeCount:
+              entry.route == StaffConsoleRoutes.requests ? pendingCount : 0,
+        ),
+    ];
+
+    final selectedIndex = selectedNavIndexForPath(entries, currentLocation);
+    final isOffline = realtime.connection == RealtimeConnectionState.offline;
+
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.keyK, control: true): () =>
+            _openCommandPalette(context, ref),
+        const SingleActivator(LogicalKeyboardKey.keyK, meta: true): () =>
+            _openCommandPalette(context, ref),
+      },
+      child: Focus(
+        autofocus: true,
+        child: AdaptiveScaffold(
+          mode: AdaptiveNavigationMode.staff,
+          destinations: destinations,
+          selectedIndex: selectedIndex,
+          onDestinationSelected: (idx) {
+            if (idx >= 0 && idx < entries.length) {
+              onNavigate(entries[idx].route);
+            }
+          },
+          staffRoleBadge: staffRoleDisplayLabel(staffMe),
+          onCommandPaletteTap: () => _openCommandPalette(context, ref),
+          banner: isOffline
+              ? OfflineBanner(
+                  message:
+                      'Realtime connection offline. Showing cached data until connectivity returns.',
+                  onRetry: () => ref
+                      .read(staffRealtimeControllerProvider.notifier)
+                      .reconnect(),
+                )
+              : null,
+          topActions: [
+            _RealtimeStatusChip(
+              status: realtime,
+              onReconnect: () => ref
+                  .read(staffRealtimeControllerProvider.notifier)
+                  .reconnect(),
+            ),
+            SizedBox(width: context.space.xs),
+            _NotificationBellButton(
+              unreadCount: unreadCount,
+              onPressed: () => _NotificationDrawerDialog.show(
+                context,
+                onOpenRequest: (id) {
+                  if (onOpenRequest != null) {
+                    onOpenRequest!(id);
+                  } else {
+                    onNavigate(StaffConsoleRoutes.requestDetail(id));
+                  }
+                },
+              ),
+            ),
+            SizedBox(width: context.space.xs),
+            _StaffAvatarMenuButton(
+              staffMe: staffMe,
+              onSignedOut: () {
+                if (onSignedOut != null) {
+                  onSignedOut!();
+                } else {
+                  onNavigate(StaffConsoleRoutes.login);
+                }
+              },
+            ),
+          ],
+          body: child,
+        ),
+      ),
+    );
+  }
+}
+
+class _RealtimeStatusChip extends StatelessWidget {
+  const _RealtimeStatusChip({
+    required this.status,
+    required this.onReconnect,
+  });
+
+  final StaffRealtimeStatus status;
+  final VoidCallback onReconnect;
+
+  @override
+  Widget build(BuildContext context) {
+    final (label, tone) = switch (status.connection) {
+      RealtimeConnectionState.connected => ('Live', StatusTone.success),
+      RealtimeConnectionState.reconnecting =>
+        ('Reconnecting', StatusTone.warning),
+      RealtimeConnectionState.offline => ('Offline', StatusTone.danger),
+    };
+
+    return Tooltip(
+      message: status.lastEvent != null
+          ? 'Last update: ${status.lastEvent!.summary}'
+          : 'Realtime event stream',
+      child: InkWell(
+        onTap: onReconnect,
+        borderRadius: context.radii.smBorder,
+        child: StatusPill(
+          label: label,
+          tone: tone,
+        ),
+      ),
+    );
+  }
+}
+
+class _NotificationBellButton extends StatelessWidget {
+  const _NotificationBellButton({
+    required this.unreadCount,
+    required this.onPressed,
+  });
+
+  final int unreadCount;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.text;
+    final r = context.radii;
+
+    return Tooltip(
+      message: 'Notifications',
+      child: InkWell(
+        onTap: onPressed,
+        borderRadius: r.smBorder,
+        child: Container(
+          constraints: BoxConstraints(
+            minWidth: context.space.minTouchTarget,
+            minHeight: context.space.minTouchTarget,
+          ),
+          padding: EdgeInsets.symmetric(horizontal: context.space.sm),
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              AppIcon(
+                AppIcons.bell,
+                size: 20,
+                color: c.ink,
+                semanticLabel: 'Notifications ($unreadCount unread)',
+              ),
+              if (unreadCount > 0)
+                Positioned(
+                  top: 6,
+                  right: 2,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5,
+                      vertical: 1,
+                    ),
+                    decoration: BoxDecoration(
+                      color: c.brass500,
+                      borderRadius: r.fullBorder,
+                    ),
+                    child: Text(
+                      unreadCount > 99 ? '99+' : '$unreadCount',
+                      style: t.caption.semibold.withColor(c.navy900),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _NotificationDrawerDialog extends ConsumerWidget {
+  const _NotificationDrawerDialog({required this.onOpenRequest});
+
+  final ValueChanged<String> onOpenRequest;
+
+  static Future<void> show(
+    BuildContext context, {
+    required ValueChanged<String> onOpenRequest,
+  }) {
+    return showDialog<void>(
+      context: context,
+      builder: (_) => _NotificationDrawerDialog(onOpenRequest: onOpenRequest),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.colors;
+    final t = context.text;
+    final s = context.space;
+    final notificationsAsync = ref.watch(staffNotificationsProvider);
+
+    return AppDialog(
+      icon: AppIcons.bell,
+      title: 'Notifications',
+      body: SizedBox(
+        width: 440,
+        child: notificationsAsync.when(
+          loading: () => const Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AppSkeletonLine(height: 18),
+              SizedBox(height: 12),
+              AppSkeletonLine(height: 18),
+            ],
+          ),
+          error: (err, _) => ErrorStateView(
+            failure: err is AppFailure ? err : null,
+            message: 'Unable to load notifications.',
+            onRetry: () => ref.invalidate(staffNotificationsProvider),
+          ),
+          data: (items) {
+            if (items.isEmpty) {
+              return const EmptyStateView(
+                title: 'All clear',
+                message: 'No new alerts or decision notifications.',
+                icon: AppIcons.bell,
+              );
+            }
+            return ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 360),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final item in items.take(6)) ...[
+                      InkWell(
+                        onTap: () {
+                          ref
+                              .read(staffNotificationsProvider.notifier)
+                              .markRead(item.id);
+                          if (item.bookingId != null) {
+                            Navigator.of(context).pop();
+                            onOpenRequest(item.bookingId!);
+                          }
+                        },
+                        borderRadius: context.radii.smBorder,
+                        child: Container(
+                          padding: EdgeInsets.all(s.sm),
+                          decoration: BoxDecoration(
+                            color: item.isRead ? c.surface : c.brass100,
+                            borderRadius: context.radii.smBorder,
+                            border: Border.all(color: c.line),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      item.title,
+                                      style: t.body.semibold,
+                                    ),
+                                  ),
+                                  if (!item.isRead)
+                                    const StatusPill(
+                                      label: 'Unread',
+                                      tone: StatusTone.brass,
+                                    ),
+                                ],
+                              ),
+                              SizedBox(height: s.xxs),
+                              Text(item.body, style: t.caption),
+                              SizedBox(height: s.xxs),
+                              Text(
+                                formatRelativeTime(item.createdAtUtc),
+                                style: t.caption.withColor(c.inkMuted),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      SizedBox(height: s.xs),
+                    ],
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+      actions: [
+        AppTextButton(
+          label: 'Mark all read',
+          onPressed: () =>
+              ref.read(staffNotificationsProvider.notifier).markAllRead(),
+        ),
+        AppPrimaryButton(
+          label: 'Close',
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+      ],
+    );
+  }
+}
+
+class _StaffAvatarMenuButton extends ConsumerWidget {
+  const _StaffAvatarMenuButton({
+    required this.staffMe,
+    required this.onSignedOut,
+  });
+
+  final StaffMeDto? staffMe;
+  final VoidCallback onSignedOut;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.colors;
+    final t = context.text;
+    final r = context.radii;
+    final name = staffMe?.user.name ?? 'Staff';
+    final initials = name
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((String p) => p.isNotEmpty)
+        .take(2)
+        .map((String p) => p[0].toUpperCase())
+        .join();
+
+    return Semantics(
+      button: true,
+      excludeSemantics: true,
+      label: 'Staff profile and settings menu',
+      child: InkWell(
+        key: const ValueKey('staff-avatar-menu'),
+        onTap: () => _StaffAccountDialog.show(
+          context,
+          staffMe: staffMe,
+          onSignedOut: onSignedOut,
+        ),
+        borderRadius: r.fullBorder,
+        child: Container(
+          height: 36,
+          padding: EdgeInsets.symmetric(horizontal: context.space.sm),
+          decoration: BoxDecoration(
+            color: c.navy900,
+            borderRadius: r.fullBorder,
+            border: Border.all(color: c.brass500),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                initials.isEmpty ? 'S' : initials,
+                style: t.caption.semibold.withColor(c.brass500),
+              ),
+              SizedBox(width: context.space.xs),
+              Text(
+                name,
+                style: t.caption.semibold.withColor(c.onNavy),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _StaffAccountDialog extends ConsumerWidget {
+  const _StaffAccountDialog({
+    required this.staffMe,
+    required this.onSignedOut,
+  });
+
+  final StaffMeDto? staffMe;
+  final VoidCallback onSignedOut;
+
+  static Future<void> show(
+    BuildContext context, {
+    required StaffMeDto? staffMe,
+    required VoidCallback onSignedOut,
+  }) {
+    return showDialog<void>(
+      context: context,
+      builder: (_) => _StaffAccountDialog(
+        staffMe: staffMe,
+        onSignedOut: onSignedOut,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = context.text;
+    final c = context.colors;
+    final s = context.space;
+    final r = context.radii;
+    final themeMode = ref.watch(staffThemeModeProvider);
+    final motionPrefs = ref.watch(staffMotionPreferencesProvider);
+
+    final assignedCount = staffMe?.assignedVenueIds?.length;
+    final scopeText = assignedCount == null || assignedCount == 0
+        ? 'All 6 institutional venues'
+        : '$assignedCount assigned venue(s)';
+
+    return AppDialog(
+      icon: AppIcons.profile,
+      title: staffMe?.user.name ?? 'Staff profile',
+      body: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+          Container(
+            padding: EdgeInsets.all(s.md),
+            decoration: BoxDecoration(
+              color: c.surface,
+              borderRadius: r.mdBorder,
+              border: Border.all(color: c.line),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                StatusPill(
+                  label: staffRoleDisplayLabel(staffMe),
+                  tone: StatusTone.brass,
+                ),
+                SizedBox(height: s.xs),
+                Text(staffMe?.user.email ?? '', style: t.body),
+                Text(
+                  'Scope: $scopeText',
+                  style: t.caption.withColor(c.inkMuted),
+                ),
+              ],
+            ),
+          ),
+          SizedBox(height: s.md),
+          ToggleWithDescription(
+            title: 'Dark surface theme',
+            description: 'Switch between Warm Ivory and Deep Midnight console.',
+            value: themeMode == ThemeMode.dark,
+            onChanged: (dark) {
+              ref.read(staffThemeModeProvider.notifier).state =
+                  dark ? ThemeMode.dark : ThemeMode.light;
+            },
+          ),
+          SizedBox(height: s.sm),
+          ToggleWithDescription(
+            title: 'Reduce motion',
+            description: 'Crossfade transitions only without parallax or drift.',
+            value: motionPrefs.reduceMotion,
+            onChanged: (reduce) {
+              ref.read(staffMotionPreferencesProvider.notifier).state =
+                  MotionPreferences(reduceMotion: reduce);
+            },
+          ),
+          SizedBox(height: s.md),
+          Wrap(
+            spacing: s.sm,
+            runSpacing: s.sm,
+            children: [
+              AppSecondaryButton(
+                label: 'Two-factor auth',
+                leadingIcon: AppIcons.shieldCheck,
+                onPressed: () {
+                  Navigator.of(context).pop();
+                  StaffTotpDialog.show(context);
+                },
+              ),
+              AppTextButton(
+                label: 'Change password',
+                leadingIcon: AppIcons.lock,
+                onPressed: () async {
+                  final email = staffMe?.user.email ?? '';
+                  if (email.isEmpty) return;
+                  final res = await ref
+                      .read(staffConsoleRepositoryProvider)
+                      .requestPasswordReset(email);
+                  if (!context.mounted) return;
+                  Navigator.of(context).pop();
+                  res.fold(
+                    ok: (_) => AppToast.show(
+                      context,
+                      message: 'Password reset instructions sent to $email.',
+                    ),
+                    err: (e) => AppToast.show(
+                      context,
+                      message: e.message,
+                      tone: AppToastTone.danger,
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
+          ],
+        ),
+      ),
+      actions: [
+        AppDestructiveButton(
+          label: 'Sign out',
+          leadingIcon: AppIcons.logout,
+          onPressed: () async {
+            await ref.read(authControllerProvider.notifier).logout();
+            if (!context.mounted) return;
+            Navigator.of(context).pop();
+            onSignedOut();
+          },
+        ),
+        AppSecondaryButton(
+          label: 'Close',
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+      ],
+    );
+  }
+}

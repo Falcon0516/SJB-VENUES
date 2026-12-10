@@ -24,6 +24,7 @@ dependencies:
   intl: ^0.20.2
   media_kit: ^0.1.0
   shared_preferences: ^2.5.3
+  video_player: ^2.9.2
 
 dev_dependencies:
   flutter_test:
@@ -33,3 +34,11 @@ dev_dependencies:
 flutter:
   generate: true
   uses-material-design: false
+  assets:
+    - assets/hero/
+    - assets/categories/
+    - assets/decor/onboarding/
+    - assets/decor/banners/
+    - assets/decor/events/
+    - assets/decor/objects/
+    - assets/videos/

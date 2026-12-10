@@ -1,0 +1,572 @@
+import 'package:auth/auth.dart';
+import 'package:core/core.dart';
+import 'package:design_system/design_system.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:staff_console/features/dashboard/presentation/dashboard_controller.dart';
+import 'package:staff_console/features/dashboard/presentation/widgets/dashboard_analytics_row.dart'
+    deferred as analytics_row;
+import 'package:staff_console/features/requests/presentation/requests_controller.dart';
+import 'package:staff_console/features/shell/domain/staff_console_models.dart';
+
+/// Home Dashboard (F-B1):
+/// - Role-adaptive greeting banner (`principal_overview.webp`, `staff_home_desk.webp`, `staff_home_stone.webp`)
+/// - Row 1: 4 KPI tiles (5 on large screens) with tabular 700 ms count-up & sparklines
+/// - Row 2: Wide "Needs your decision" cards + "Today" schedule timeline
+/// - Row 3: Deferred-loaded weekday×hour utilisation heatmap, revenue trend chart & activity feed
+class StaffDashboardScreen extends ConsumerStatefulWidget {
+  const StaffDashboardScreen({
+    required this.onOpenRequest,
+    required this.onOpenQueue,
+    required this.onOpenCalendar,
+    this.isOffline = false,
+    super.key,
+  });
+
+  final ValueChanged<String> onOpenRequest;
+  final VoidCallback onOpenQueue;
+  final VoidCallback onOpenCalendar;
+  final bool isOffline;
+
+  @override
+  ConsumerState<StaffDashboardScreen> createState() =>
+      _StaffDashboardScreenState();
+}
+
+class _StaffDashboardScreenState extends ConsumerState<StaffDashboardScreen> {
+  bool _showUpcoming7Days = false;
+  late final Future<void> _analyticsLibraryFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _analyticsLibraryFuture = analytics_row.loadLibrary();
+  }
+
+  String _greetingForNow() {
+    final istHour = toIstWallClock(DateTime.now().toUtc()).hour;
+    if (istHour < 12) return 'Good morning';
+    if (istHour < 17) return 'Good afternoon';
+    return 'Good evening';
+  }
+
+  Future<void> _approveFromDashboard(StaffConsoleBooking booking) async {
+    final amount = formatInrFromPaise(booking.totalPayablePaise);
+    final ok = await ConfirmationSheet.show(
+      context,
+      title: 'Approve ${booking.referenceCode}?',
+      consequenceText:
+          'The renter will be asked to pay $amount within ${booking.paymentDeadlineHours} hours.',
+      confirmLabel: 'Confirm approval',
+      details: Text(
+        booking.plainEnglishSummary,
+        style: context.text.body,
+      ),
+    );
+    if (!ok || !mounted) return;
+
+    final res = await ref.read(requestActionsProvider).decide(
+          bookingId: booking.id,
+          decision: ApprovalDecision.approve,
+          expectedVersion: booking.version,
+          paymentDeadlineHours: booking.paymentDeadlineHours,
+        );
+    if (!mounted) return;
+
+    res.fold(
+      ok: (outcome) {
+        ref.invalidate(staffDashboardProvider);
+        AppToast.show(
+          context,
+          message: 'Approved ${booking.referenceCode}.',
+          tone: AppToastTone.success,
+          actionLabel: outcome.undoToken == null ? null : 'Undo',
+          duration: const Duration(seconds: 6),
+          onAction: outcome.undoToken == null
+              ? null
+              : () async {
+                  await ref.read(requestActionsProvider).undoDecision(
+                        bookingId: booking.id,
+                        undoToken: outcome.undoToken!,
+                      );
+                  ref.invalidate(staffDashboardProvider);
+                },
+        );
+      },
+      err: (err) => AppToast.show(
+        context,
+        message: err.message,
+        tone: AppToastTone.danger,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final auth = ref.watch(authControllerProvider);
+    final roles = auth.staffMe?.roles ?? const <String>[];
+    final isPrincipal = roles.contains(StaffRoleName.principal.wireValue);
+    final isAdmin = roles.contains(StaffRoleName.administration.wireValue) ||
+        roles.contains(StaffRoleName.superAdmin.wireValue);
+
+    final hasAnyAccess = auth.hasAnyPermission([
+      PermissionCode.bookingsView,
+      PermissionCode.reportsView,
+      PermissionCode.paymentsView,
+    ]);
+    if (!hasAnyAccess) {
+      return const Center(
+        child: ForbiddenStateView(
+          message:
+              'Your staff account does not have dashboard permissions yet.',
+        ),
+      );
+    }
+
+    final dashboardAsync = ref.watch(staffDashboardProvider);
+    final s = context.space;
+
+    return Column(
+      children: [
+        if (widget.isOffline)
+          OfflineBanner(
+            onRetry: () => ref.invalidate(staffDashboardProvider),
+          ),
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: () =>
+                ref.read(staffDashboardProvider.notifier).refresh(),
+            child: ListView(
+              padding: EdgeInsets.all(s.lg),
+              children: [
+                _DashboardHeroBanner(
+                  greeting:
+                      '${_greetingForNow()}, ${auth.user?.name ?? 'Staff'}',
+                  dateLabel: formatDateIst(
+                    DateTime.now().toUtc(),
+                    includeYear: true,
+                  ),
+                  isPrincipal: isPrincipal,
+                  isAdmin: isAdmin,
+                  subtitle: isPrincipal
+                      ? 'Requests awaiting your decision'
+                      : 'Campus schedule and approval desk',
+                  executiveSummary:
+                      dashboardAsync.valueOrNull?.executiveSummaryParagraph,
+                ),
+                SizedBox(height: s.lg),
+                dashboardAsync.when(
+                  loading: () => Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const ResponsiveGrid(
+                        expandedColumns: 4,
+                        children: [
+                          KpiTileSkeleton(),
+                          KpiTileSkeleton(),
+                          KpiTileSkeleton(),
+                          KpiTileSkeleton(),
+                        ],
+                      ),
+                      SizedBox(height: s.lg),
+                      const ApprovalCardSkeleton(),
+                    ],
+                  ),
+                  error: (err, _) {
+                    final failure = err is AppFailure ? err : null;
+                    if (failure is ForbiddenFailure) {
+                      return ForbiddenStateView(message: failure.message);
+                    }
+                    return ErrorStateView(
+                      failure: failure,
+                      onRetry: () => ref.invalidate(staffDashboardProvider),
+                    );
+                  },
+                  data: (data) => _buildLoadedDashboard(
+                    context,
+                    auth,
+                    data,
+                    isPrincipal: isPrincipal,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildLoadedDashboard(
+    BuildContext context,
+    AuthState auth,
+    StaffDashboardRichData data, {
+    required bool isPrincipal,
+  }) {
+    final s = context.space;
+    final kpisToShow = [
+      ...data.kpis,
+      if (context.isLarge) data.utilisationKpi,
+    ];
+
+    final needsDecisionSection = OpenSection(
+      title: 'Needs your decision',
+      subtitle: isPrincipal
+          ? 'Flagged campus requests requiring Principal sign-off.'
+          : 'Requests ready for your review, oldest waiting first.',
+      trailing: AppTextButton(
+        label: 'View all',
+        trailingIcon: AppIcons.chevronRight,
+        onPressed: widget.onOpenQueue,
+      ),
+      child: data.pendingQueue.isEmpty
+          ? const LinenCard(
+              child: EmptyStateView(
+                title: 'You are all caught up',
+                message:
+                    'Every pending hall request has been reviewed and answered.',
+                icon: AppIcons.checkCircle,
+              ),
+            )
+          : Column(
+              children: [
+                for (final req in data.pendingQueue.take(4)) ...[
+                  ApprovalCard(
+                    summarySentence: req.plainEnglishSummary,
+                    dateTimeLabel: formatDateTimeRangeIst(
+                      req.startsAtUtc,
+                      req.endsAtUtc,
+                    ),
+                    guestsLabel: formatGuests(req.attendees),
+                    amountLabel: formatInrFromPaise(req.totalPayablePaise),
+                    waitingLabel: formatRelativeTime(
+                      req.createdAtUtc,
+                      pastAsWaiting: true,
+                    ),
+                    needsPrincipal: req.needsPrincipal,
+                    escalationReason: req.escalationReasons.isNotEmpty
+                        ? req.escalationReasons.first
+                        : null,
+                    onTapCard: () => widget.onOpenRequest(req.id),
+                    onApprove: () {
+                      final canApproveDirectly = auth.hasPermission(
+                            PermissionCode.bookingsApprove,
+                          ) &&
+                          (!req.approvalProgress.blockAdminOnly || isPrincipal);
+                      if (canApproveDirectly) {
+                        _approveFromDashboard(req);
+                      } else {
+                        widget.onOpenRequest(req.id);
+                      }
+                    },
+                    onRequestChanges: () => widget.onOpenRequest(req.id),
+                    onReject: () => widget.onOpenRequest(req.id),
+                  ),
+                  SizedBox(height: s.md),
+                ],
+              ],
+            ),
+    );
+
+    final scheduleEvents =
+        _showUpcoming7Days ? data.upcoming7Days : data.todaySchedule;
+
+    final todayTimelineSection = OpenSection(
+      title: _showUpcoming7Days ? 'Next 7 days' : 'Today',
+      subtitle: 'Events across campus venues (IST).',
+      trailing: AppTextButton(
+        label: 'Calendar',
+        trailingIcon: AppIcons.calendar,
+        onPressed: widget.onOpenCalendar,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          AppSegmentedControl<bool>(
+            segments: const {
+              false: 'Today',
+              true: 'Next 7 days',
+            },
+            selected: _showUpcoming7Days,
+            onChanged: (v) => setState(() => _showUpcoming7Days = v),
+          ),
+          SizedBox(height: s.md),
+          if (scheduleEvents.isEmpty)
+            const LinenCard(
+              child: EmptyStateView(
+                title: 'Quiet schedule',
+                message: 'No confirmed hall events or blocks in this window.',
+              ),
+            )
+          else
+            LinenCard(
+              padding: EdgeInsets.all(s.md),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var i = 0; i < scheduleEvents.take(6).length; i++) ...[
+                    _TodayVenueItem(
+                      event: scheduleEvents[i],
+                      onTap: scheduleEvents[i].bookingId == null
+                          ? widget.onOpenCalendar
+                          : () => widget.onOpenRequest(
+                                scheduleEvents[i].bookingId!,
+                              ),
+                    ),
+                    if (i < scheduleEvents.take(6).length - 1)
+                      Divider(color: context.colors.line, height: s.lg),
+                  ],
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Row 1: KPI tiles (4 on expanded, 5 on large)
+        ResponsiveGrid(
+          expandedColumns: 4,
+          largeColumns: kpisToShow.length,
+          children: [
+            for (final kpi in kpisToShow)
+              KpiTile(
+                label: kpi.label,
+                value: kpi.valueLabel,
+                numericValue: int.tryParse(kpi.valueLabel),
+                deltaLabel: kpi.deltaLabel,
+                deltaPositive: kpi.deltaPositive,
+                sparklineValues: kpi.sparkline,
+              ),
+          ],
+        ),
+        SizedBox(height: s.xl),
+
+        // Row 2: Wide Needs your decision + Right Today timeline
+        if (context.isExpanded)
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(flex: 7, child: needsDecisionSection),
+              SizedBox(width: s.lg),
+              Expanded(flex: 4, child: todayTimelineSection),
+            ],
+          )
+        else ...[
+          needsDecisionSection,
+          SizedBox(height: s.xl),
+          todayTimelineSection,
+        ],
+
+        SizedBox(height: s.xl),
+
+        // Row 3: Deferred-loaded analytics (heatmap, revenue chart, recent activity)
+        FutureBuilder<void>(
+          future: _analyticsLibraryFuture,
+          builder: (context, snap) {
+            if (snap.connectionState != ConnectionState.done) {
+              return const ApprovalCardSkeleton();
+            }
+            return analytics_row.DashboardAnalyticsSection(
+              data: data,
+              onOpenBooking: widget.onOpenRequest,
+            );
+          },
+        ),
+      ],
+    );
+  }
+}
+
+class _DashboardHeroBanner extends StatelessWidget {
+  const _DashboardHeroBanner({
+    required this.greeting,
+    required this.dateLabel,
+    required this.isPrincipal,
+    required this.isAdmin,
+    required this.subtitle,
+    this.executiveSummary,
+  });
+
+  final String greeting;
+  final String dateLabel;
+  final bool isPrincipal;
+  final bool isAdmin;
+  final String subtitle;
+  final String? executiveSummary;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.text;
+    final s = context.space;
+    final r = context.radii;
+
+    final bannerPath = isPrincipal
+        ? 'assets/decor/banners/principal_overview.webp'
+        : (isAdmin
+            ? 'assets/decor/banners/staff_home_desk.webp'
+            : 'assets/decor/banners/staff_home_stone.webp');
+
+    return Container(
+      decoration: BoxDecoration(
+        color: c.navy900,
+        borderRadius: r.lgBorder,
+        border: Border.all(color: c.lineOnDark),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: Opacity(
+              opacity: 0.42,
+              child: Image.asset(
+                bannerPath,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => Image(
+                  image: AppDecorAssets.colonnadeShadow.cardImage(),
+                  fit: BoxFit.cover,
+                ),
+              ),
+            ),
+          ),
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [
+                    c.navy950.withValues(alpha: 0.92),
+                    c.navy900.withValues(alpha: 0.55),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          Padding(
+            padding: EdgeInsets.all(s.xl),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 720),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: s.xs,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        'Home',
+                        style: t.overline.withColor(c.brass500),
+                      ),
+                      Text(
+                        '·',
+                        style: t.overline.withColor(c.onNavyMuted),
+                      ),
+                      Text(
+                        dateLabel.toUpperCase(),
+                        style: t.overline.withColor(c.brass500),
+                      ),
+                    ],
+                  ),
+                  SizedBox(height: s.xs),
+                  Text(
+                    greeting,
+                    style: t.h1.withColor(c.onNavy),
+                  ),
+                  SizedBox(height: s.xxs),
+                  Text(
+                    subtitle,
+                    style: t.bodyLarge.withColor(c.onNavyMuted),
+                  ),
+                  if (isPrincipal &&
+                      executiveSummary != null &&
+                      executiveSummary!.isNotEmpty) ...[
+                    SizedBox(height: s.md),
+                    Container(
+                      padding: EdgeInsets.all(s.md),
+                      decoration: BoxDecoration(
+                        color: c.navy950.withValues(alpha: 0.55),
+                        borderRadius: r.smBorder,
+                        border: Border(
+                          left: BorderSide(color: c.brass500, width: 2),
+                        ),
+                      ),
+                      child: Text(
+                        executiveSummary!,
+                        style: t.body.withColor(c.onNavy),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TodayVenueItem extends StatelessWidget {
+  const _TodayVenueItem({
+    required this.event,
+    required this.onTap,
+  });
+
+  final StaffCalendarEvent event;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.text;
+    final s = context.space;
+
+    return InkWell(
+      onTap: onTap,
+      borderRadius: context.radii.smBorder,
+      child: Padding(
+        padding: EdgeInsets.symmetric(vertical: s.xxs),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 3,
+              height: 40,
+              decoration: BoxDecoration(
+                color: event.colorKey == CalendarColorKey.confirmed
+                    ? c.success
+                    : (event.colorKey == CalendarColorKey.institutePriority
+                        ? c.brass500
+                        : c.info),
+                borderRadius: context.radii.fullBorder,
+              ),
+            ),
+            SizedBox(width: s.sm),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(event.venueName, style: t.caption.semibold),
+                  Text(
+                    event.title,
+                    style: t.body.semibold,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  Text(
+                    '${formatTimeIst(event.startsAtUtc, includeIstSuffix: false)} – '
+                    '${formatTimeIst(event.endsAtUtc)}',
+                    style: t.caption.tabular,
+                  ),
+                ],
+              ),
+            ),
+            AppIcon(AppIcons.chevronRight, size: 16, color: c.inkMuted),
+          ],
+        ),
+      ),
+    );
+  }
+}

@@ -1,0 +1,44 @@
+name: SJB Venue Hub Staging & Production Deploy
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+jobs:
+  deploy-staging:
+    name: Deploy to Staging
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+      url: https://staging-venues.sjbit.edu.in
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build web bundles for Nginx
+        run: |
+          echo "Template: build apps/{venue_booking_app,staff_console} into infra/nginx/www/{renter,staff}"
+      - name: Deploy staging compose stack
+        run: |
+          echo "Template: ssh to staging host and run:"
+          echo "docker compose -f infra/docker-compose.yml -f infra/docker-compose.prod.yml pull"
+          echo "docker compose -f infra/docker-compose.yml -f infra/docker-compose.prod.yml up -d --build"
+          echo "docker compose -f infra/docker-compose.yml -f infra/docker-compose.prod.yml exec -T api alembic upgrade head"
+
+  deploy-production:
+    name: Deploy to Production (Manual Approval Required)
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://venues.sjbit.edu.in
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pre-flight backup verification
+        run: |
+          echo "Template: verify pg_dump pre-deploy snapshot and .env AUTH_MODE=firebase PAYMENT_PROVIDER=razorpay"
+      - name: Deploy production stack
+        run: |
+          echo "Template: ssh to college VPS and run rolling deploy with alembic upgrade head"
+          echo "Verify /healthz and /readyz return 200 OK before switching Nginx traffic"

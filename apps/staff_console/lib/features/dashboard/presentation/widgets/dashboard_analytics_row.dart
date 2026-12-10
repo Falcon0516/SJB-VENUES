@@ -1,0 +1,463 @@
+import 'dart:math' as math;
+
+import 'package:core/core.dart';
+import 'package:design_system/design_system.dart';
+import 'package:flutter/material.dart';
+import 'package:staff_console/features/shell/domain/staff_console_models.dart';
+
+/// Row 3 analytics section (deferred-loaded per `13_APP_B` §1):
+/// - Weekday × hour utilisation heatmap
+/// - Left-to-right animated revenue line chart with direct labels
+/// - Recent activity feed
+class DashboardAnalyticsSection extends StatelessWidget {
+  const DashboardAnalyticsSection({
+    required this.data,
+    required this.onOpenBooking,
+    super.key,
+  });
+
+  final StaffDashboardRichData data;
+  final ValueChanged<String> onOpenBooking;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.space;
+    final isExpanded = context.isExpanded;
+
+    if (!isExpanded) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _HeatmapSection(cells: data.heatmap),
+          SizedBox(height: s.lg),
+          _RevenueChartSection(series: data.revenueSeries),
+          SizedBox(height: s.lg),
+          _RecentActivitySection(
+            items: data.recentActivity,
+            onOpenBooking: onOpenBooking,
+          ),
+        ],
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              flex: 6,
+              child: _HeatmapSection(cells: data.heatmap),
+            ),
+            SizedBox(width: s.lg),
+            Expanded(
+              flex: 5,
+              child: _RevenueChartSection(series: data.revenueSeries),
+            ),
+          ],
+        ),
+        SizedBox(height: s.xl),
+        _RecentActivitySection(
+          items: data.recentActivity,
+          onOpenBooking: onOpenBooking,
+        ),
+      ],
+    );
+  }
+}
+
+class _HeatmapSection extends StatefulWidget {
+  const _HeatmapSection({required this.cells});
+  final List<HeatmapCellData> cells;
+
+  @override
+  State<_HeatmapSection> createState() => _HeatmapSectionState();
+}
+
+class _HeatmapSectionState extends State<_HeatmapSection> {
+  HeatmapCellData? _selectedCell;
+
+  static const _weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  static const _hours = [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19];
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.text;
+    final s = context.space;
+    final r = context.radii;
+
+    HeatmapCellData cellFor(int d, int h) {
+      for (final cell in widget.cells) {
+        if (cell.weekday == d && cell.hour == h) return cell;
+      }
+      return HeatmapCellData(
+        weekday: d,
+        hour: h,
+        bookingCount: 0,
+        intensity: 0,
+      );
+    }
+
+    return OpenSection(
+      title: 'Utilisation by weekday & hour',
+      subtitle: _selectedCell == null
+          ? 'IST campus operating hours (tap or hover a cell for details).'
+          : '${_weekdays[_selectedCell!.weekday]} at ${_selectedCell!.hour}:00 IST — '
+              '${formatPlural(_selectedCell!.bookingCount, 'active booking')}',
+      child: LinenCard(
+        padding: EdgeInsets.all(s.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                const SizedBox(width: 40),
+                for (final h in _hours)
+                  Expanded(
+                    child: Center(
+                      child: Text(
+                        '$h',
+                        style: t.overline.tabular,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            SizedBox(height: s.xs),
+            for (var d = 0; d < 7; d++)
+              Padding(
+                padding: EdgeInsets.only(bottom: s.xxs),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 40,
+                      child: Text(_weekdays[d], style: t.caption.semibold),
+                    ),
+                    for (final h in _hours)
+                      Expanded(
+                        child: Builder(
+                          builder: (context) {
+                            final cell = cellFor(d, h);
+                            final fillColor = cell.intensity <= 0
+                                ? c.ivory100
+                                : Color.lerp(
+                                    c.brass100,
+                                    c.isDark ? c.brass500 : c.navy900,
+                                    cell.intensity,
+                                  )!;
+                            final isSelected = _selectedCell?.weekday == d &&
+                                _selectedCell?.hour == h;
+                            return Tooltip(
+                              message:
+                                  '${_weekdays[d]} ${h.toString().padLeft(2, '0')}:00 IST · ${formatPlural(cell.bookingCount, 'booking')}',
+                              child: InkWell(
+                                onTap: () =>
+                                    setState(() => _selectedCell = cell),
+                                child: Container(
+                                  height: 22,
+                                  margin: const EdgeInsets.symmetric(
+                                    horizontal: 1.5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: fillColor,
+                                    borderRadius: r.smBorder,
+                                    border: Border.all(
+                                      color: isSelected
+                                          ? c.brass500
+                                          : c.line.withValues(alpha: 0.5),
+                                      width: isSelected ? 1.5 : 0.75,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RevenueChartSection extends StatefulWidget {
+  const _RevenueChartSection({required this.series});
+  final List<RevenuePointData> series;
+
+  @override
+  State<_RevenueChartSection> createState() => _RevenueChartSectionState();
+}
+
+class _RevenueChartSectionState extends State<_RevenueChartSection>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  int? _hoveredIdx;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: AppMotion.standard.hero,
+    )..forward();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.text;
+    final s = context.space;
+    final reduce = context.motionPrefs.reduceMotion;
+
+    final activePoint = _hoveredIdx != null && _hoveredIdx! < widget.series.length
+        ? widget.series[_hoveredIdx!]
+        : (widget.series.isNotEmpty ? widget.series.last : null);
+
+    return OpenSection(
+      title: 'Monthly revenue trend',
+      subtitle: activePoint == null
+          ? 'Net revenue excluding refundable security deposits.'
+          : '${activePoint.label}: ${formatInrFromPaise(activePoint.netPaise)} net (${formatInrFromPaise(activePoint.grossPaise)} gross)',
+      child: LinenCard(
+        padding: EdgeInsets.all(s.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              height: 170,
+              child: RepaintBoundary(
+                child: AnimatedBuilder(
+                  animation: _controller,
+                  builder: (context, _) {
+                    final progress = reduce
+                        ? 1.0
+                        : context.motion.curveStandard
+                            .transform(_controller.value);
+                    return LayoutBuilder(
+                      builder: (context, constraints) {
+                        return GestureDetector(
+                          onTapDown: (details) => _selectNearest(
+                            details.localPosition.dx,
+                            constraints.maxWidth,
+                          ),
+                          child: MouseRegion(
+                            onHover: (event) => _selectNearest(
+                              event.localPosition.dx,
+                              constraints.maxWidth,
+                            ),
+                            onExit: (_) => setState(() => _hoveredIdx = null),
+                            child: CustomPaint(
+                              painter: _RevenueLinePainter(
+                                series: widget.series,
+                                progress: progress,
+                                lineColor: c.isDark ? c.brass500 : c.navy900,
+                                secondaryColor: c.brass500,
+                                gridColor: c.line,
+                                surfaceColor: c.surface,
+                                selectedIndex: _hoveredIdx,
+                              ),
+                              child: const SizedBox.expand(),
+                            ),
+                          ),
+                        );
+                      },
+                    );
+                  },
+                ),
+              ),
+            ),
+            SizedBox(height: s.xs),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                for (var i = 0; i < widget.series.length; i++)
+                  Expanded(
+                    child: Column(
+                      children: [
+                        Text(
+                          widget.series[i].label,
+                          style: t.caption.semibold,
+                          textAlign: TextAlign.center,
+                        ),
+                        Text(
+                          formatInrCompactFromPaise(widget.series[i].netPaise),
+                          style: t.caption.tabular.withColor(c.inkMuted),
+                          textAlign: TextAlign.center,
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _selectNearest(double dx, double width) {
+    if (widget.series.length < 2 || width <= 0) return;
+    final ratio = (dx / width).clamp(0.0, 1.0);
+    final idx = (ratio * (widget.series.length - 1)).round();
+    if (idx != _hoveredIdx) {
+      setState(() => _hoveredIdx = idx);
+    }
+  }
+}
+
+class _RevenueLinePainter extends CustomPainter {
+  const _RevenueLinePainter({
+    required this.series,
+    required this.progress,
+    required this.lineColor,
+    required this.secondaryColor,
+    required this.gridColor,
+    required this.surfaceColor,
+    this.selectedIndex,
+  });
+
+  final List<RevenuePointData> series;
+  final double progress;
+  final Color lineColor;
+  final Color secondaryColor;
+  final Color gridColor;
+  final Color surfaceColor;
+  final int? selectedIndex;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (series.isEmpty) return;
+    const padH = 16.0;
+    const padV = 16.0;
+    final plotW = (size.width - padH * 2).clamp(1.0, size.width);
+    final plotH = (size.height - padV * 2).clamp(1.0, size.height);
+
+    final gridPaint = Paint()
+      ..color = gridColor.withValues(alpha: 0.7)
+      ..strokeWidth = 1;
+    for (var i = 0; i <= 3; i++) {
+      final y = padV + (plotH / 3) * i;
+      canvas.drawLine(
+        Offset(padH, y),
+        Offset(size.width - padH, y),
+        gridPaint,
+      );
+    }
+
+    var maxPaise = 1;
+    for (final pt in series) {
+      maxPaise = math.max(maxPaise, pt.grossPaise);
+    }
+
+    Offset pointFor(int idx, int val) {
+      final x = series.length == 1
+          ? padH + plotW / 2
+          : padH + (idx / (series.length - 1)) * plotW;
+      final norm = (val / maxPaise).clamp(0.0, 1.0);
+      final y = padV + plotH * (1 - norm);
+      return Offset(x, y);
+    }
+
+    final netPath = Path();
+    for (var i = 0; i < series.length; i++) {
+      final pt = pointFor(i, series[i].netPaise);
+      if (i == 0) {
+        netPath.moveTo(pt.dx, pt.dy);
+      } else {
+        netPath.lineTo(pt.dx, pt.dy);
+      }
+    }
+
+    final strokePaint = Paint()
+      ..color = lineColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.5
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    for (final metric in netPath.computeMetrics()) {
+      final seg = metric.extractPath(0, metric.length * progress);
+      canvas.drawPath(seg, strokePaint);
+    }
+
+    // Draw data dots and optional crosshair
+    if (progress > 0.85) {
+      for (var i = 0; i < series.length; i++) {
+        final pt = pointFor(i, series[i].netPaise);
+        final isSelected = selectedIndex == i;
+        if (isSelected) {
+          canvas.drawLine(
+            Offset(pt.dx, padV),
+            Offset(pt.dx, padV + plotH),
+            Paint()
+              ..color = secondaryColor
+              ..strokeWidth = 1.25,
+          );
+        }
+        canvas
+          ..drawCircle(pt, isSelected ? 6 : 4, Paint()..color = secondaryColor)
+          ..drawCircle(pt, isSelected ? 3 : 2, Paint()..color = surfaceColor);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_RevenueLinePainter oldDelegate) =>
+      oldDelegate.progress != progress ||
+      oldDelegate.selectedIndex != selectedIndex ||
+      oldDelegate.series != series;
+}
+
+class _RecentActivitySection extends StatelessWidget {
+  const _RecentActivitySection({
+    required this.items,
+    required this.onOpenBooking,
+  });
+
+  final List<StaffTimelineEntry> items;
+  final ValueChanged<String> onOpenBooking;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.space;
+
+    return OpenSection(
+      title: 'Recent activity',
+      subtitle: 'Latest approvals, submissions, notes, and payments.',
+      child: items.isEmpty
+          ? const EmptyStateView(
+              title: 'No recent activity',
+              message: 'New booking events and decisions appear here.',
+            )
+          : LinenCard(
+              padding: EdgeInsets.all(s.lg),
+              child: TimelineProgress(
+                steps: [
+                  for (var i = 0; i < items.length; i++)
+                    TimelineStepData(
+                      title: items[i].title,
+                      subtitle: [
+                        if (items[i].actorName != null) items[i].actorName!,
+                        if (items[i].note != null) items[i].note!,
+                      ].join(' · '),
+                      timestamp: formatRelativeTime(items[i].occurredAtUtc),
+                      status: TimelineStepStatus.completed,
+                    ),
+                ],
+              ),
+            ),
+    );
+  }
+}

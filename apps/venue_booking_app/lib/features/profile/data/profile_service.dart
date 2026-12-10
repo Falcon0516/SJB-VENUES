@@ -1,0 +1,323 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:api_client/api_client.dart';
+import 'package:auth/auth.dart';
+import 'package:core/core.dart';
+import 'package:dynamic_forms/dynamic_forms.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:venue_booking_app/bootstrap/app_bootstrap.dart';
+import 'package:venue_booking_app/features/customise/models/customise_models.dart';
+import 'package:venue_booking_app/features/profile/models/profile_models.dart';
+
+const String kRenterProfileStorageKey = 'sjb.renter_profile.v1';
+const String kDocumentsVaultStorageKey = 'sjb.documents_vault.v1';
+
+final profileServiceProvider = Provider<ProfileService>((ref) {
+  return ProfileService(ref);
+});
+
+/// Handles profile persistence, `/forms/profile` dynamic schema, documents vault,
+/// `/me/payments` history, `/content/{key}` CMS help/policies, and media uploads.
+class ProfileService {
+  ProfileService(this._ref);
+
+  final Ref _ref;
+
+  bool get _useFake => _ref.read(apiConfigProvider).useFakeApi;
+
+  SharedPreferences? _tryPrefs() {
+    try {
+      return _ref.read(sharedPreferencesProvider);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  RenterProfileData loadLocalProfile() {
+    final user = _ref.read(authControllerProvider).user;
+    final raw = _tryPrefs()?.getString(kRenterProfileStorageKey);
+    if (raw != null && raw.isNotEmpty) {
+      try {
+        return RenterProfileData.fromJson(
+          jsonDecode(raw) as Map<String, dynamic>,
+        );
+      } catch (_) {}
+    }
+    return RenterProfileData(
+      name: user?.name ?? 'Meera Kulkarni',
+      email: user?.email ?? 'meera.kulkarni@rotarykengeri.org',
+      phone: user?.phone ?? '+919845012345',
+      renterType: user?.renterType ?? RenterType.externalOrganisation,
+      organisationName: user?.organisationName ?? 'Rotary Club of Kengeri',
+      profession: user?.profession ?? 'Programme Convenor',
+      gstin: user?.gstin ?? '',
+      billingStateCode: user?.billingStateCode ?? '29',
+    );
+  }
+
+  Future<void> saveLocalProfile(RenterProfileData profile) async {
+    await _tryPrefs()?.setString(kRenterProfileStorageKey, profile.encode());
+  }
+
+  Future<Result<DynamicFormSchema, AppFailure>> loadProfileFormSchema() async {
+    final res =
+        await _ref.read(formsRepositoryProvider).getPublishedForm(FormKey.profile);
+    return res.fold(
+      ok: (dto) => Result.ok(dynamicFormSchemaFromDto(dto)),
+      err: Result.err,
+    );
+  }
+
+  List<VaultDocumentRecord> loadVaultDocuments() {
+    final raw = _tryPrefs()?.getString(kDocumentsVaultStorageKey);
+    if (raw != null && raw.isNotEmpty) {
+      try {
+        final list = jsonDecode(raw) as List;
+        return list
+            .whereType<Map<dynamic, dynamic>>()
+            .map(
+              (m) => VaultDocumentRecord.fromJson(
+                m.map((k, v) => MapEntry(k.toString(), v)),
+              ),
+            )
+            .toList();
+      } catch (_) {}
+    }
+    final seeded = [
+      VaultDocumentRecord(
+        id: 'vault-doc-1',
+        kind: DocumentKind.orgLetter,
+        fileName: 'rotary_kengeri_letterhead.pdf',
+        contentType: 'application/pdf',
+        byteSize: 184320,
+        uploadedAtIso: DateTime.now().toUtc().toIso8601String(),
+        publicUrl: 'private-docs://vault/rotary_kengeri_letterhead.pdf',
+      ),
+      VaultDocumentRecord(
+        id: 'vault-doc-2',
+        kind: DocumentKind.idProof,
+        fileName: 'convenor_photo_id.pdf',
+        contentType: 'application/pdf',
+        byteSize: 96256,
+        uploadedAtIso: DateTime.now().toUtc().toIso8601String(),
+        publicUrl: 'private-docs://vault/convenor_photo_id.pdf',
+      ),
+    ];
+    saveVaultDocuments(seeded);
+    return seeded;
+  }
+
+  Future<void> saveVaultDocuments(List<VaultDocumentRecord> docs) async {
+    await _tryPrefs()?.setString(
+      kDocumentsVaultStorageKey,
+      jsonEncode(docs.map((d) => d.toJson()).toList()),
+    );
+  }
+
+  Future<Result<VaultDocumentRecord, AppFailure>> uploadVaultDocument({
+    required DocumentKind kind,
+    required String fileName,
+    required String contentType,
+    required Uint8List bytes,
+  }) async {
+    if (_useFake) {
+      return Result.ok(
+        VaultDocumentRecord(
+          id: 'vault-${DateTime.now().toUtc().millisecondsSinceEpoch}',
+          kind: kind,
+          fileName: fileName,
+          contentType: contentType,
+          byteSize: bytes.length,
+          uploadedAtIso: DateTime.now().toUtc().toIso8601String(),
+          publicUrl: 'private-docs://vault/$fileName',
+        ),
+      );
+    }
+
+    final uploader = PresignedUploadService(
+      mediaRepository: _ref.read(mediaRepositoryProvider),
+      dio: _ref.read(dioProvider),
+    );
+    final res = await uploader.uploadBytes(
+      fileName: fileName,
+      contentType: contentType,
+      bytes: bytes,
+      isPrivateDocument: true,
+    );
+    return res.fold(
+      err: Result.err,
+      ok: (uploaded) => Result.ok(
+        VaultDocumentRecord(
+          id: uploaded.id,
+          kind: kind,
+          fileName: uploaded.fileName,
+          contentType: uploaded.contentType,
+          byteSize: bytes.length,
+          uploadedAtIso: DateTime.now().toUtc().toIso8601String(),
+          publicUrl: uploaded.publicUrl,
+        ),
+      ),
+    );
+  }
+
+  Future<Result<String, AppFailure>> uploadProfileImage({
+    required String fileName,
+    required String contentType,
+    required Uint8List bytes,
+  }) async {
+    if (_useFake) {
+      return const Result.ok(
+        'asset://packages/design_system/assets/brand/arch_light_on_wall@card.webp',
+      );
+    }
+    final uploader = PresignedUploadService(
+      mediaRepository: _ref.read(mediaRepositoryProvider),
+      dio: _ref.read(dioProvider),
+    );
+    final res = await uploader.uploadBytes(
+      fileName: fileName,
+      contentType: contentType,
+      bytes: bytes,
+    );
+    return res.fold(
+      err: Result.err,
+      ok: (item) => Result.ok(item.publicUrl),
+    );
+  }
+
+  Future<Result<List<PaymentHistoryEntry>, AppFailure>>
+      loadPaymentHistory() async {
+    if (_useFake) {
+      final now = DateTime.now().toUtc();
+      return Result.ok([
+        PaymentHistoryEntry(
+          id: 'pay-001',
+          bookingId: 'bk-002',
+          bookingReference: 'VH-2026-0413',
+          venueName: 'SJBIT Gallery',
+          amountPaise: 1840000,
+          status: PaymentStatus.captured,
+          method: PaymentMethodKind.upi,
+          createdAtUtc: now.subtract(const Duration(days: 5)),
+          depositStatus: DepositStatus.held,
+          depositAmountPaise: 500000,
+          invoiceNumber: 'SJB/25-26/00413',
+        ),
+        PaymentHistoryEntry(
+          id: 'pay-002',
+          bookingId: 'bk-005',
+          bookingReference: 'VH-2026-0401',
+          venueName: 'Executive Board Room',
+          amountPaise: 472000,
+          status: PaymentStatus.captured,
+          method: PaymentMethodKind.card,
+          createdAtUtc: now.subtract(const Duration(days: 12)),
+          depositStatus: DepositStatus.released,
+          depositAmountPaise: 500000,
+          invoiceNumber: 'SJB/25-26/00401',
+        ),
+        PaymentHistoryEntry(
+          id: 'pay-003',
+          bookingId: 'bk-009',
+          bookingReference: 'VH-2026-0388',
+          venueName: 'Executive Board Room',
+          amountPaise: 240000,
+          status: PaymentStatus.refunded,
+          method: PaymentMethodKind.upi,
+          createdAtUtc: now.subtract(const Duration(days: 14)),
+          depositStatus: DepositStatus.released,
+          depositAmountPaise: 500000,
+          invoiceNumber: 'SJB/CN/25-26/00388',
+        ),
+      ]);
+    }
+
+    try {
+      final resp = await _ref.read(dioProvider).get<Map<String, dynamic>>(
+        '/me/payments',
+        queryParameters: {'limit': 50},
+      );
+      final rawItems = (resp.data?['items'] as List?) ?? const [];
+      final entries = rawItems
+          .whereType<Map<dynamic, dynamic>>()
+          .map(
+            (m) => PaymentHistoryEntry.fromJson(
+              m.map((k, v) => MapEntry(k.toString(), v)),
+            ),
+          )
+          .toList();
+      return Result.ok(entries);
+    } on AppFailure catch (f) {
+      return Result.err(f);
+    } catch (_) {
+      return const Result.err(NetworkFailure());
+    }
+  }
+
+  Future<List<CmsPolicyDocument>> loadHelpAndPolicies() async {
+    const fallback = [
+      CmsPolicyDocument(
+        key: 'faq',
+        title: 'Frequently asked questions',
+        body:
+            '1. How far in advance can I book? Up to 30 days ahead (minimum 24 hours lead time).\n'
+            '2. When do I pay? Request-mode venues require payment within 24 hours after approval; instant-book halls hold your slot for 15 minutes at checkout.\n'
+            '3. How is the security deposit returned? Untaxed deposits are released within 72 hours after post-event inspection.',
+      ),
+      CmsPolicyDocument(
+        key: 'cancellation_policy',
+        title: 'Cancellation & rescheduling policy',
+        body:
+            '• More than 7 days before start: 100% rental & add-on refund.\n'
+            '• 48 hours to 7 days before start: 50% rental & add-on refund.\n'
+            '• Less than 48 hours before start: 0% rental refund.\n'
+            '• Security deposits are 100% refundable whenever cancelled prior to event start.',
+      ),
+      CmsPolicyDocument(
+        key: 'terms_of_use',
+        title: 'Campus venue terms of use',
+        body:
+            'SJB Institute of Technology campus halls operate Mon–Sat 08:00 am to 08:00 pm IST. External equipment must pass campus safety inspection 2 hours prior to start.',
+      ),
+      CmsPolicyDocument(
+        key: 'privacy_policy',
+        title: 'Privacy & record retention',
+        body:
+            'Uploaded organiser letters and photo IDs are stored in encrypted private storage accessible solely to authorised review staff. GST tax invoices are retained for 8 years per statutory law.',
+      ),
+    ];
+
+    if (_useFake) return fallback;
+
+    final loaded = <CmsPolicyDocument>[];
+    for (final doc in fallback) {
+      try {
+        final resp = await _ref
+            .read(dioProvider)
+            .get<Map<String, dynamic>>('/content/${doc.key}');
+        final data = resp.data;
+        if (data != null && ((data['body'] as String?)?.isNotEmpty ?? false)) {
+          loaded.add(
+            CmsPolicyDocument(
+              key: doc.key,
+              title: (data['title'] as String?) ?? doc.title,
+              body: data['body'] as String,
+            ),
+          );
+          continue;
+        }
+      } catch (_) {}
+      loaded.add(doc);
+    }
+    return loaded;
+  }
+
+  Future<void> clearLocalAccountData() async {
+    final prefs = _tryPrefs();
+    await prefs?.remove(kRenterProfileStorageKey);
+    await prefs?.remove(kDocumentsVaultStorageKey);
+  }
+}

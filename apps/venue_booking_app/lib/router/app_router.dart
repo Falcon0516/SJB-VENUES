@@ -1,42 +1,137 @@
-import 'package:api_client/api_client.dart';
 import 'package:auth/auth.dart';
 import 'package:core/core.dart';
 import 'package:design_system/design_system.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:media_kit/media_kit.dart';
+import 'package:venue_booking_app/features/auth/auth.dart';
+import 'package:venue_booking_app/features/booking_flow/booking_flow.dart';
+import 'package:venue_booking_app/features/explore/explore.dart';
+import 'package:venue_booking_app/features/intro/intro.dart';
+import 'package:venue_booking_app/features/splash/splash.dart';
+import 'package:venue_booking_app/features/venues/venues.dart';
 import 'package:venue_booking_app/l10n/app_localizations.dart';
+
+/// Optional initial location override for widget/integration tests.
+final routerInitialLocationProvider = Provider<String>((ref) => '/splash');
 
 final renterRouterProvider = Provider<GoRouter>((ref) {
   final refreshListenable = ref.watch(authRefreshListenableProvider);
+  final initialLocation = ref.watch(routerInitialLocationProvider);
 
   return GoRouter(
-    initialLocation: '/explore',
+    initialLocation: initialLocation,
     refreshListenable: refreshListenable,
     redirect: (context, state) {
       final auth = ref.read(authControllerProvider);
       final loc = state.matchedLocation;
-      final needsAuth = loc.startsWith('/bookings') || loc.startsWith('/profile');
+
+      if (loc == '/') {
+        return '/splash';
+      }
+
+      final needsAuth = loc.startsWith('/bookings') ||
+          loc.startsWith('/payments') ||
+          loc.startsWith('/profile') ||
+          loc.startsWith('/notifications');
       if (needsAuth) {
         return AuthRouteGuards.requiresAuth(auth, state);
+      }
+
+      if (loc == '/login' && auth.isSignedIn) {
+        final from = state.uri.queryParameters['from'];
+        if (from != null && from.isNotEmpty) {
+          return sanitizeAuthReturnRoute(from);
+        }
       }
       return null;
     },
     routes: [
       GoRoute(
         path: '/splash',
-        pageBuilder: (context, state) => NoTransitionPage(
-          child: Scaffold(
-            body: SplashSequence(
-              onComplete: () => context.go('/explore'),
-            ),
+        pageBuilder: (context, state) => NoTransitionPage<void>(
+          key: state.pageKey,
+          child: SplashPage(
+            fromLocation: state.uri.queryParameters['from'],
+          ),
+        ),
+      ),
+      GoRoute(
+        path: '/intro',
+        pageBuilder: (context, state) => _fadeSlidePage(
+          key: state.pageKey,
+          child: IntroPage(
+            fromLocation: state.uri.queryParameters['from'],
           ),
         ),
       ),
       GoRoute(
         path: '/login',
-        builder: (context, state) => const _PlaceholderLoginPage(),
+        pageBuilder: (context, state) => _fadeSlidePage(
+          key: state.pageKey,
+          child: LoginPage(
+            fromLocation: state.uri.queryParameters['from'],
+          ),
+        ),
+      ),
+      GoRoute(
+        path: '/login/phone',
+        pageBuilder: (context, state) => _horizontalStepPage(
+          key: state.pageKey,
+          child: PhoneLoginPage(
+            fromLocation: state.uri.queryParameters['from'],
+          ),
+        ),
+      ),
+      GoRoute(
+        path: '/login/email',
+        pageBuilder: (context, state) => _horizontalStepPage(
+          key: state.pageKey,
+          child: EmailLoginPage(
+            fromLocation: state.uri.queryParameters['from'],
+          ),
+        ),
+      ),
+      GoRoute(
+        path: '/otp',
+        pageBuilder: (context, state) {
+          final qp = state.uri.queryParameters;
+          return _horizontalStepPage(
+            key: state.pageKey,
+            child: OtpVerificationPage(
+              channel: OtpChannel.fromWire(qp['channel']),
+              identifier: qp['identifier'] ?? '',
+              renterType: RenterType.fromWire(
+                qp['renterType'] ?? RenterType.externalIndividual.wireValue,
+              ),
+              fromLocation: qp['from'],
+            ),
+          );
+        },
+      ),
+      GoRoute(
+        path: '/set-password',
+        pageBuilder: (context, state) => _horizontalStepPage(
+          key: state.pageKey,
+          child: SetPasswordPage(
+            fromLocation: state.uri.queryParameters['from'],
+          ),
+        ),
+      ),
+      GoRoute(
+        path: '/onboarding/profile',
+        pageBuilder: (context, state) => _horizontalStepPage(
+          key: state.pageKey,
+          child: ProfileOnboardingPage(
+            fromLocation: state.uri.queryParameters['from'],
+          ),
+        ),
+      ),
+      GoRoute(
+        path: '/policies/:key',
+        builder: (context, state) => PolicyViewerPage(
+          policyKey: state.pathParameters['key'] ?? 'terms',
+        ),
       ),
       GoRoute(
         path: '/forbidden',
@@ -50,291 +145,221 @@ final renterRouterProvider = Provider<GoRouter>((ref) {
       ),
       ShellRoute(
         builder: (context, state, child) {
-          final loc = state.matchedLocation;
-          final idx = switch (loc) {
-            '/customise' => 1,
-            '/bookings' => 2,
-            '/profile' => 3,
-            _ => 0,
-          };
+          final router = GoRouter.of(context);
           final l10n = AppLocalizations.of(context);
-          return AdaptiveScaffold(
-            selectedIndex: idx,
-            onDestinationSelected: (next) {
-              switch (next) {
-                case 0:
-                  context.go('/explore');
-                case 1:
-                  context.go('/customise');
-                case 2:
-                  context.go('/bookings');
-                case 3:
-                  context.go('/profile');
-              }
+
+          return ListenableBuilder(
+            listenable: router.routerDelegate,
+            builder: (context, _) {
+              final config = router.routerDelegate.currentConfiguration;
+              final loc = config.isEmpty
+                  ? state.matchedLocation
+                  : config.last.matchedLocation;
+              final idx = switch (loc) {
+                '/customise' => 1,
+                _ when loc.startsWith('/bookings') => 2,
+                _ when loc.startsWith('/profile') => 3,
+                _ => 0,
+              };
+              final hideCompactNav = loc.startsWith('/venues/') ||
+                  loc.startsWith('/payments/') ||
+                  loc.startsWith('/notifications') ||
+                  loc.startsWith('/profile/') ||
+                  loc.startsWith('/help');
+
+              return Consumer(
+                builder: (context, ref, _) {
+                  final user = ref.watch(effectiveRenterUserProvider);
+                  final unreadCount =
+                      ref.watch(unreadNotificationCountProvider).valueOrNull ?? 0;
+
+                  return AdaptiveScaffold(
+                    selectedIndex: idx,
+                    showNavOnCompact: !hideCompactNav,
+                onDestinationSelected: (next) {
+                  switch (next) {
+                    case 0:
+                      context.go('/explore');
+                    case 1:
+                      context.go('/customise');
+                    case 2:
+                      context.go('/bookings');
+                    case 3:
+                      context.go('/profile');
+                  }
+                },
+                topActions: [
+                  AppIconButton(
+                    icon: AppIcons.bell,
+                    tooltip: 'Notifications',
+                    badgeCount: unreadCount,
+                    onPressed: () => context.push('/notifications'),
+                  ),
+                  SizedBox(width: context.space.xs),
+                  if (user != null)
+                    InkWell(
+                      onTap: () => context.go('/profile'),
+                      borderRadius: context.radii.fullBorder,
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: context.space.xs,
+                          vertical: context.space.xxs,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            AppAvatar(
+                              name: user.name,
+                              size: 32,
+                              verified: user.isVerified,
+                            ),
+                            SizedBox(width: context.space.xs),
+                            Text(
+                              user.name.split(' ').first,
+                              style: context.text.body.semibold,
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  else
+                    AppSecondaryButton(
+                      label: 'Sign in',
+                      leadingIcon: AppIcons.profile,
+                      onPressed: () => context.push('/login'),
+                    ),
+                ],
+                destinations: [
+                  AdaptiveNavDestination(
+                    icon: AppIcons.explore,
+                    label: l10n.navExplore,
+                  ),
+                  AdaptiveNavDestination(
+                    icon: AppIcons.customise,
+                    label: l10n.navCustomise,
+                  ),
+                  AdaptiveNavDestination(
+                    icon: AppIcons.bookings,
+                    label: l10n.navBookings,
+                  ),
+                  AdaptiveNavDestination(
+                    icon: AppIcons.profile,
+                    label: l10n.navProfile,
+                  ),
+                ],
+                    body: child,
+                  );
+                },
+              );
             },
-            destinations: [
-              AdaptiveNavDestination(
-                icon: AppIcons.explore,
-                label: l10n.navExplore,
-              ),
-              AdaptiveNavDestination(
-                icon: AppIcons.customise,
-                label: l10n.navCustomise,
-              ),
-              AdaptiveNavDestination(
-                icon: AppIcons.bookings,
-                label: l10n.navBookings,
-              ),
-              AdaptiveNavDestination(
-                icon: AppIcons.profile,
-                label: l10n.navProfile,
-              ),
-            ],
-            body: child,
           );
         },
         routes: [
           GoRoute(
             path: '/explore',
-            pageBuilder: (context, state) => const NoTransitionPage(
-              child: _PlaceholderExplorePage(),
+            pageBuilder: (context, state) => NoTransitionPage<void>(
+              key: const ValueKey('explore-shell-page'),
+              child: ExplorePage(
+                initialQueryParams: state.uri.queryParameters,
+              ),
             ),
           ),
           GoRoute(
             path: '/venues/:slug',
             pageBuilder: (context, state) {
               final slug = state.pathParameters['slug'] ?? 'main-auditorium';
-              return CustomTransitionPage<void>(
+              final qp = state.uri.queryParameters;
+              return _verticalDetailPage(
                 key: state.pageKey,
-                child: _PlaceholderVenuePage(slug: slug),
-                transitionsBuilder: (ctx, anim, sec, child) =>
-                    FadeTransition(opacity: anim, child: child),
+                child: VenueDetailPage(
+                  slug: slug,
+                  initialDateParam: qp['date'],
+                  initialAddonsParam: qp['addons'],
+                ),
               );
             },
           ),
-          GoRoute(
-            path: '/customise',
-            pageBuilder: (context, state) => const NoTransitionPage(
-              child: _PlaceholderSectionPage(
-                title: 'Plan your event',
-                description:
-                    'Guided customiser and natural-language venue matching wired to FakeApi.',
-              ),
-            ),
-          ),
-          GoRoute(
-            path: '/bookings',
-            pageBuilder: (context, state) => const NoTransitionPage(
-              child: _PlaceholderSectionPage(
-                title: 'Your bookings',
-                description: 'Upcoming passes, pending requests, and receipts.',
-              ),
-            ),
-          ),
-          GoRoute(
-            path: '/bookings/:id',
-            builder: (context, state) => _PlaceholderSectionPage(
-              title: 'Booking ${state.pathParameters['id']}',
-              description: 'Booking timeline, QR pass, and payment details.',
-            ),
-          ),
-          GoRoute(
-            path: '/profile',
-            pageBuilder: (context, state) => const NoTransitionPage(
-              child: _PlaceholderSectionPage(
-                title: 'Organisation & profile',
-                description: 'Billing details, uploaded documents, and preferences.',
-              ),
-            ),
-          ),
+          ...buildA08Routes(),
         ],
       ),
     ],
   );
 });
 
-class _PlaceholderExplorePage extends ConsumerWidget {
-  const _PlaceholderExplorePage();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final s = context.space;
-    final venuesFuture = ref.watch(venuesRepositoryProvider).listVenues();
-
-    return FutureBuilder(
-      future: venuesFuture,
-      builder: (context, snapshot) {
-        final venues = snapshot.data?.getOrNull?.items ?? const <VenueSummaryDto>[];
-        return ListView(
-          padding: EdgeInsets.fromLTRB(s.lg, s.lg, s.lg, s.huge),
-          children: [
-            PageHeader(
-              title: AppLocalizations.of(context).appTitle,
-              description: AppLocalizations.of(context).brandTagline,
-              primaryAction: AppSecondaryButton(
-                label: 'Play Splash',
-                leadingIcon: AppIcons.video,
-                onPressed: () => context.go('/splash'),
-              ),
-            ),
-            if (snapshot.connectionState == ConnectionState.waiting)
-              const ResponsiveGrid(
-                children: [
-                  VenueCardSkeleton(),
-                  VenueCardSkeleton(),
-                  VenueCardSkeleton(),
-                ],
-              )
-            else if (venues.isEmpty)
-              EmptyStateView(
-                title: AppLocalizations.of(context).emptyVenuesTitle,
-                message: AppLocalizations.of(context).emptyVenuesBody,
-              )
-            else
-              ResponsiveGrid(
-                children: [
-                  for (final v in venues)
-                    VenueCard(
-                      name: v.name,
-                      campusLocation: v.campusLocation,
-                      capacity: v.capacity,
-                      hourlyRatePaise: v.hourlyRatePaise,
-                      rating: v.rating,
-                      isInstantBook: v.bookingMode == BookingMode.instant,
-                      availableOnSelectedDate: v.availableOnSelectedDate,
-                      image: SjbNetworkImage.fromMedia(
-                        v.coverMedia,
-                        logicalWidth: 360,
-                        devicePixelRatio:
-                            MediaQuery.devicePixelRatioOf(context),
-                      ),
-                      onTap: () => context.go('/venues/${v.slug}'),
-                    ),
-                ],
-              ),
-          ],
-        );
-      },
-    );
-  }
+CustomTransitionPage<void> _fadeSlidePage({
+  required LocalKey key,
+  required Widget child,
+}) {
+  return CustomTransitionPage<void>(
+    key: key,
+    child: child,
+    transitionsBuilder: (context, animation, _, page) {
+      if (context.motionPrefs.reduceMotion) {
+        return FadeTransition(opacity: animation, child: page);
+      }
+      final curved = CurvedAnimation(
+        parent: animation,
+        curve: context.motion.curveStandard,
+      );
+      return FadeTransition(opacity: curved, child: page);
+    },
+  );
 }
 
-class _PlaceholderVenuePage extends ConsumerWidget {
-  const _PlaceholderVenuePage({required this.slug});
-  final String slug;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final s = context.space;
-    return FutureBuilder(
-      future: ref.watch(venuesRepositoryProvider).getVenueBySlug(slug),
-      builder: (context, snapshot) {
-        final detail = snapshot.data?.getOrNull;
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return Padding(
-            padding: EdgeInsets.all(s.lg),
-            child: const VenueCardSkeleton(),
-          );
-        }
-        if (detail == null) {
-          return ErrorStateView(
-            onRetry: () => context.go('/explore'),
-            retryLabel: 'Back to Explore',
-          );
-        }
-        return ListView(
-          padding: EdgeInsets.all(s.lg),
-          children: [
-            PageHeader(
-              title: detail.summary.name,
-              description: detail.summary.campusLocation,
-              primaryAction: AppSecondaryButton(
-                label: 'Back',
-                leadingIcon: AppIcons.back,
-                onPressed: () => context.go('/explore'),
-              ),
-            ),
-            LinenCard(
-              child: Text(detail.description, style: context.text.bodyLarge),
-            ),
-          ],
-        );
-      },
-    );
-  }
-}
-
-class _PlaceholderSectionPage extends StatelessWidget {
-  const _PlaceholderSectionPage({
-    required this.title,
-    required this.description,
-  });
-
-  final String title;
-  final String description;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = context.space;
-    return ListView(
-      padding: EdgeInsets.all(s.lg),
-      children: [
-        PageHeader(title: title, description: description),
-        const LinenCard(
-          child: EmptyStateView(
-            title: 'Foundation ready',
-            message:
-                'Design system, core formatters, dynamic forms, auth, and FakeApi are wired.',
-            icon: AppIcons.checkCircle,
-          ),
+CustomTransitionPage<void> _horizontalStepPage({
+  required LocalKey key,
+  required Widget child,
+}) {
+  return CustomTransitionPage<void>(
+    key: key,
+    child: child,
+    transitionsBuilder: (context, animation, _, page) {
+      if (context.motionPrefs.reduceMotion) {
+        return FadeTransition(opacity: animation, child: page);
+      }
+      final curved = CurvedAnimation(
+        parent: animation,
+        curve: context.motion.curveStandard,
+      );
+      return FadeTransition(
+        opacity: curved,
+        child: SlideTransition(
+          position: Tween<Offset>(
+            begin: const Offset(0.06, 0),
+            end: Offset.zero,
+          ).animate(curved),
+          child: page,
         ),
-      ],
-    );
-  }
+      );
+    },
+  );
 }
 
-class _PlaceholderLoginPage extends ConsumerWidget {
-  const _PlaceholderLoginPage();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final s = context.space;
-    return Scaffold(
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: Padding(
-            padding: EdgeInsets.all(s.lg),
-            child: LinenCard(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const BrandWordmark(showMark: true),
-                  SizedBox(height: s.lg),
-                  Text('Welcome', style: context.text.h1),
-                  SizedBox(height: s.xs),
-                  Text(
-                    'Sign in to view your bookings and saved documents.',
-                    style: context.text.body,
-                  ),
-                  SizedBox(height: s.lg),
-                  AppPrimaryButton(
-                    label: 'Continue with Dev Google (FakeApi)',
-                    expanded: true,
-                    onPressed: () async {
-                      await ref
-                          .read(authControllerProvider.notifier)
-                          .signInWithGoogle();
-                      if (context.mounted) context.go('/explore');
-                    },
-                  ),
-                ],
-              ),
-            ),
-          ),
+CustomTransitionPage<void> _verticalDetailPage({
+  required LocalKey key,
+  required Widget child,
+}) {
+  return CustomTransitionPage<void>(
+    key: key,
+    child: child,
+    transitionsBuilder: (context, animation, _, page) {
+      if (context.motionPrefs.reduceMotion) {
+        return FadeTransition(opacity: animation, child: page);
+      }
+      final curved = CurvedAnimation(
+        parent: animation,
+        curve: context.motion.curveStandard,
+      );
+      return FadeTransition(
+        opacity: curved,
+        child: SlideTransition(
+          position: Tween<Offset>(
+            begin: const Offset(0, 0.04),
+            end: Offset.zero,
+          ).animate(curved),
+          child: page,
         ),
-      ),
-    );
-  }
+      );
+    },
+  );
 }

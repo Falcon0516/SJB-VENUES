@@ -124,11 +124,12 @@ class ApprovalCardSkeleton extends StatelessWidget {
           SizedBox(height: s.xs),
           const AppSkeletonLine(widthFraction: 0.65, height: 18),
           SizedBox(height: s.md),
-          Row(
-            children: [
-              const AppSkeletonBox(width: 110, height: 40),
-              SizedBox(width: s.sm),
-              const AppSkeletonBox(width: 140, height: 40),
+          Wrap(
+            spacing: s.sm,
+            runSpacing: s.xs,
+            children: const [
+              AppSkeletonBox(width: 96, height: 36),
+              AppSkeletonBox(width: 120, height: 36),
             ],
           ),
         ],

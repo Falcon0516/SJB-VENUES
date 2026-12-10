@@ -3,10 +3,14 @@ API_PORT ?= 8000
 MAILPIT_UI_PORT ?= 8025
 MINIO_CONSOLE_PORT ?= 9001
 
-.PHONY: up down logs migrate seed-min seed test lint openapi api-client psql reset-db
+.PHONY: build up down logs migrate seed-min seed test lint openapi api-client psql reset-db
+
+build:
+	$(COMPOSE) build
 
 up:
-	$(COMPOSE) up -d --build
+	docker image inspect sjb-venue-hub-backend:latest >/dev/null 2>&1 || $(COMPOSE) build
+	$(COMPOSE) up -d
 	@echo "Waiting for API health..."
 	@for i in 1 2 3 4 5 6 7 8 9 10 11 12; do \
 		if curl -sf http://localhost:$(API_PORT)/healthz >/dev/null 2>&1; then \

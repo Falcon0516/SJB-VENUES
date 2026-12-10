@@ -353,4 +353,71 @@ void main() {
       expect(tester.takeException(), isNull);
     }
   });
+
+  testWidgets(
+      'StatusPill, StickyPriceBar, ApprovalCardSkeleton, and desktop top bar never overflow at 2.0x text scale',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(
+      _wrap(
+        Column(
+          children: [
+            const SizedBox(
+              width: 100,
+              child: StatusPill(
+                label: 'Awaiting Principal approval',
+                tone: StatusTone.warning,
+              ),
+            ),
+            const SizedBox(
+              width: 240,
+              child: ApprovalCardSkeleton(),
+            ),
+            StickyPriceBar(
+              dateLabel: 'Sat, 14 Feb · 9:00 am to 5:00 pm IST',
+              totalPaise: 4880800,
+              caption: 'incl. GST + refundable deposit',
+              ctaLabel: 'Continue to review',
+              onCtaPressed: () {},
+            ),
+          ],
+        ),
+        textScale: 2,
+        reduceMotion: true,
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(tester.takeException(), isNull);
+
+    tester.view.physicalSize = const Size(1024, 768);
+    await tester.pumpWidget(
+      _wrap(
+        AdaptiveScaffold(
+          destinations: const [
+            AdaptiveNavDestination(icon: AppIcons.explore, label: 'Explore Venues'),
+            AdaptiveNavDestination(icon: AppIcons.bookings, label: 'My Bookings'),
+            AdaptiveNavDestination(icon: AppIcons.customise, label: 'AI Customiser'),
+            AdaptiveNavDestination(icon: AppIcons.help, label: 'Campus Support'),
+          ],
+          selectedIndex: 0,
+          onDestinationSelected: (_) {},
+          topActions: [
+            AppPrimaryButton(label: 'Sign in', onPressed: () {}),
+          ],
+          body: const SizedBox.expand(),
+        ),
+        isDesktop: true,
+        textScale: 2,
+        reduceMotion: true,
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(tester.takeException(), isNull);
+  });
 }

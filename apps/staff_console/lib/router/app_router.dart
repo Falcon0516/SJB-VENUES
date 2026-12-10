@@ -1,199 +1,482 @@
-import 'package:api_client/api_client.dart';
 import 'package:auth/auth.dart';
 import 'package:core/core.dart';
 import 'package:design_system/design_system.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:staff_console/l10n/app_localizations.dart';
+import 'package:staff_console/features/admin/presentation/screens/admin_hub_screen.dart';
+import 'package:staff_console/features/approvals_mobile/presentation/mobile_companion_screen.dart';
+import 'package:staff_console/features/auth_staff/presentation/staff_login_screen.dart';
+import 'package:staff_console/features/calendar/presentation/master_calendar_screen.dart';
+import 'package:staff_console/features/dashboard/presentation/staff_dashboard_screen.dart';
+import 'package:staff_console/features/payments_read/presentation/payments_overview_screen.dart';
+import 'package:staff_console/features/reports_executive/presentation/screens/priority_reservation_screen.dart';
+import 'package:staff_console/features/reports_executive/presentation/screens/reports_executive_screen.dart';
+import 'package:staff_console/features/requests/presentation/request_decision_screen.dart';
+import 'package:staff_console/features/requests/presentation/request_queue_screen.dart';
+import 'package:staff_console/features/shell/domain/staff_console_models.dart';
+import 'package:staff_console/features/shell/presentation/staff_navigation.dart';
+import 'package:staff_console/features/shell/presentation/staff_realtime_controller.dart';
+import 'package:staff_console/features/shell/presentation/staff_shell.dart';
+import 'package:staff_console/features/super_admin/presentation/screens/setup_hub_screen.dart';
 
-class _StaffNavEntry {
-  const _StaffNavEntry({
-    required this.path,
-    required this.destination,
-    this.requiredPermission,
-  });
-
-  final String path;
-  final AdaptiveNavDestination destination;
-  final String? requiredPermission;
+abstract final class _AdminPermissions {
+  static const List<String> venues = [
+    PermissionCode.venuesEdit,
+    PermissionCode.venuesBookingMode,
+    PermissionCode.catalogEdit,
+  ];
+  static const List<String> content = [
+    PermissionCode.contentEdit,
+    PermissionCode.formsEdit,
+    PermissionCode.notificationsEdit,
+    PermissionCode.contactEdit,
+    PermissionCode.brandingEdit,
+  ];
+  static const List<String> users = [
+    PermissionCode.usersView,
+    PermissionCode.usersManage,
+  ];
+  static const List<String> anyAdmin = [
+    ...venues,
+    PermissionCode.pricingEdit,
+    ...content,
+    ...users,
+  ];
+  static const List<String> setup = [
+    PermissionCode.configEscalation,
+    PermissionCode.configApprovalWorkflows,
+    PermissionCode.configCancellation,
+    PermissionCode.configDeposit,
+    PermissionCode.configTaxInvoice,
+    PermissionCode.configIntegrations,
+    PermissionCode.configAi,
+    PermissionCode.configFlags,
+    PermissionCode.rolesManage,
+    PermissionCode.auditView,
+  ];
 }
 
 final staffRouterProvider = Provider<GoRouter>((ref) {
   final refreshListenable = ref.watch(authRefreshListenableProvider);
 
   return GoRouter(
-    initialLocation: '/home',
+    initialLocation: StaffConsoleRoutes.home,
     refreshListenable: refreshListenable,
     redirect: (context, state) {
       final auth = ref.read(authControllerProvider);
       final loc = state.matchedLocation;
-      if (loc == '/login' || loc == '/forbidden') return null;
+
+      if (loc == StaffConsoleRoutes.login) {
+        if (auth.isStaff) {
+          final fromRaw = state.uri.queryParameters['from'];
+          final target = fromRaw == null ? null : Uri.decodeComponent(fromRaw);
+          if (target != null &&
+              target.startsWith('/') &&
+              !target.startsWith(StaffConsoleRoutes.login) &&
+              !target.startsWith(StaffConsoleRoutes.forbidden)) {
+            return target;
+          }
+          return StaffConsoleRoutes.home;
+        }
+        return null;
+      }
+      if (loc == StaffConsoleRoutes.forbidden) {
+        return null;
+      }
 
       if (!auth.isStaff) {
         return AuthRouteGuards.requiresStaff(auth, state);
       }
-      if (loc.startsWith('/venues')) {
+      if (loc == '/') {
+        return StaffConsoleRoutes.home;
+      }
+      if (loc.startsWith(StaffConsoleRoutes.requests) ||
+          loc.startsWith(StaffConsoleRoutes.mobile)) {
         return AuthRouteGuards.requiresPermission(
           auth,
           state,
-          PermissionCode.venuesEdit,
+          PermissionCode.bookingsView,
         );
       }
-      if (loc.startsWith('/setup')) {
+      if (loc.startsWith(StaffConsoleRoutes.calendar)) {
+        return AuthRouteGuards.requiresAnyPermission(
+          auth,
+          state,
+          const [PermissionCode.bookingsView, PermissionCode.venuesView],
+        );
+      }
+      if (loc.startsWith(StaffConsoleRoutes.payments)) {
+        return AuthRouteGuards.requiresAnyPermission(
+          auth,
+          state,
+          const [
+            PermissionCode.paymentsView,
+            PermissionCode.depositsRelease,
+            PermissionCode.invoicesView,
+          ],
+        );
+      }
+      if (loc.startsWith(StaffConsoleRoutes.reports)) {
+        return AuthRouteGuards.requiresAnyPermission(
+          auth,
+          state,
+          const [
+            PermissionCode.reportsView,
+            PermissionCode.reportsExecutive,
+          ],
+        );
+      }
+      if (loc.startsWith('/priority')) {
         return AuthRouteGuards.requiresPermission(
           auth,
           state,
-          PermissionCode.configEscalation,
+          PermissionCode.priorityReserve,
+        );
+      }
+      if (loc.startsWith(StaffConsoleRoutes.venues)) {
+        return AuthRouteGuards.requiresAnyPermission(
+          auth,
+          state,
+          _AdminPermissions.venues,
+        );
+      }
+      if (loc.startsWith(StaffConsoleRoutes.content)) {
+        return AuthRouteGuards.requiresAnyPermission(
+          auth,
+          state,
+          _AdminPermissions.content,
+        );
+      }
+      if (loc.startsWith(StaffConsoleRoutes.pricing)) {
+        return AuthRouteGuards.requiresPermission(
+          auth,
+          state,
+          PermissionCode.pricingEdit,
+        );
+      }
+      if (loc.startsWith(StaffConsoleRoutes.users)) {
+        return AuthRouteGuards.requiresAnyPermission(
+          auth,
+          state,
+          _AdminPermissions.users,
+        );
+      }
+      if (loc.startsWith('/notifications')) {
+        return AuthRouteGuards.requiresPermission(
+          auth,
+          state,
+          PermissionCode.notificationsEdit,
+        );
+      }
+      if (loc.startsWith('/admin')) {
+        return AuthRouteGuards.requiresAnyPermission(
+          auth,
+          state,
+          _AdminPermissions.anyAdmin,
+        );
+      }
+      if (loc.startsWith(StaffConsoleRoutes.roles)) {
+        return AuthRouteGuards.requiresPermission(
+          auth,
+          state,
+          PermissionCode.rolesManage,
+        );
+      }
+      if (loc.startsWith(StaffConsoleRoutes.audit)) {
+        final permRedirect = AuthRouteGuards.requiresPermission(
+          auth,
+          state,
+          PermissionCode.auditView,
+        );
+        if (permRedirect != null) return permRedirect;
+        return AuthRouteGuards.requiresAnyPermission(
+          auth,
+          state,
+          const [
+            PermissionCode.rolesManage,
+            PermissionCode.configEscalation,
+          ],
+        );
+      }
+      if (loc.startsWith(StaffConsoleRoutes.setup)) {
+        return AuthRouteGuards.requiresAnyPermission(
+          auth,
+          state,
+          _AdminPermissions.setup,
         );
       }
       return null;
     },
     routes: [
       GoRoute(
-        path: '/login',
-        builder: (context, state) => const _StaffLoginPlaceholder(),
+        path: '/',
+        redirect: (_, __) => StaffConsoleRoutes.home,
       ),
       GoRoute(
-        path: '/forbidden',
+        path: StaffConsoleRoutes.login,
+        builder: (context, state) => StaffLoginScreen(
+          sessionTimedOut: state.uri.queryParameters['timed_out'] == '1',
+          onSignedIn: () {
+            final fromRaw = state.uri.queryParameters['from'];
+            final target =
+                fromRaw == null ? null : Uri.decodeComponent(fromRaw);
+            if (target != null &&
+                target.startsWith('/') &&
+                !target.startsWith(StaffConsoleRoutes.login) &&
+                !target.startsWith(StaffConsoleRoutes.forbidden)) {
+              context.go(target);
+            } else {
+              context.go(StaffConsoleRoutes.home);
+            }
+          },
+        ),
+      ),
+      GoRoute(
+        path: StaffConsoleRoutes.forbidden,
         builder: (context, state) => Scaffold(
           body: Center(
             child: ForbiddenStateView(
-              onBack: () => context.go('/home'),
+              onBack: () => context.go(StaffConsoleRoutes.home),
             ),
           ),
         ),
       ),
       ShellRoute(
-        builder: (context, state, child) {
-          final auth = ref.watch(authControllerProvider);
-          final l10n = AppLocalizations.of(context);
-          final entries = <_StaffNavEntry>[
-            _StaffNavEntry(
-              path: '/home',
-              destination: AdaptiveNavDestination(
-                icon: AppIcons.dashboard,
-                label: l10n.navHome,
-                group: 'Operations',
-              ),
-            ),
-            _StaffNavEntry(
-              path: '/requests',
-              destination: AdaptiveNavDestination(
-                icon: AppIcons.inbox,
-                label: l10n.navRequests,
-                group: 'Operations',
-                badgeCount: 4,
-              ),
-              requiredPermission: PermissionCode.bookingsView,
-            ),
-            _StaffNavEntry(
-              path: '/calendar',
-              destination: AdaptiveNavDestination(
-                icon: AppIcons.calendar,
-                label: l10n.navCalendar,
-                group: 'Operations',
-              ),
-              requiredPermission: PermissionCode.bookingsView,
-            ),
-            _StaffNavEntry(
-              path: '/venues',
-              destination: AdaptiveNavDestination(
-                icon: AppIcons.venueAdmin,
-                label: l10n.navVenues,
-                group: 'Manage',
-              ),
-              requiredPermission: PermissionCode.venuesEdit,
-            ),
-            _StaffNavEntry(
-              path: '/reports',
-              destination: AdaptiveNavDestination(
-                icon: AppIcons.reports,
-                label: l10n.navReports,
-                group: 'Insights',
-              ),
-              requiredPermission: PermissionCode.reportsView,
-            ),
-            _StaffNavEntry(
-              path: '/setup',
-              destination: AdaptiveNavDestination(
-                icon: AppIcons.rules,
-                label: l10n.navSetup,
-                group: 'Admin',
-              ),
-              requiredPermission: PermissionCode.configEscalation,
-            ),
-          ].where(
-            (e) =>
-                e.requiredPermission == null ||
-                auth.hasPermission(e.requiredPermission!),
-          ).toList();
-
-          final matched = state.matchedLocation;
-          final idx = entries
-              .indexWhere((e) => matched.startsWith(e.path))
-              .clamp(0, entries.isEmpty ? 0 : entries.length - 1);
-
-          return AdaptiveScaffold(
-            mode: AdaptiveNavigationMode.staff,
-            selectedIndex: idx,
-            staffRoleBadge: auth.staffMe?.roles.join(', ').toUpperCase(),
-            onDestinationSelected: (i) => context.go(entries[i].path),
-            destinations: [for (final e in entries) e.destination],
-            body: child,
-          );
-        },
+        builder: (context, state, child) => StaffConsoleShell(
+          currentLocation: state.uri.path,
+          onNavigate: (loc) => context.go(loc),
+          onOpenRequest: (id) =>
+              context.push(StaffConsoleRoutes.requestDetail(id)),
+          onSignedOut: () => context.go(StaffConsoleRoutes.login),
+          child: child,
+        ),
         routes: [
           GoRoute(
-            path: '/home',
-            pageBuilder: (context, state) => const NoTransitionPage(
-              child: _StaffHomePlaceholder(),
-            ),
-          ),
-          GoRoute(
-            path: '/requests',
-            pageBuilder: (context, state) => const NoTransitionPage(
-              child: _StaffSectionPlaceholder(
-                title: 'Requests queue',
-                description:
-                    'Plain-English approval desk wired to FakeApi & permission guards.',
+            path: StaffConsoleRoutes.home,
+            pageBuilder: (context, state) => NoTransitionPage(
+              child: Consumer(
+                builder: (context, ref, _) {
+                  final realtime = ref.watch(staffRealtimeControllerProvider);
+                  return StaffDashboardScreen(
+                    isOffline:
+                        realtime.connection == RealtimeConnectionState.offline,
+                    onOpenRequest: (id) =>
+                        context.push(StaffConsoleRoutes.requestDetail(id)),
+                    onOpenQueue: () => context.go(StaffConsoleRoutes.requests),
+                    onOpenCalendar: () =>
+                        context.go(StaffConsoleRoutes.calendar),
+                  );
+                },
               ),
             ),
           ),
           GoRoute(
-            path: '/calendar',
-            pageBuilder: (context, state) => const NoTransitionPage(
-              child: _StaffSectionPlaceholder(
-                title: 'Master campus calendar',
-                description: 'Resource timeline and internal blocks.',
+            path: StaffConsoleRoutes.requests,
+            pageBuilder: (context, state) => NoTransitionPage(
+              child: Consumer(
+                builder: (context, ref, _) {
+                  final realtime = ref.watch(staffRealtimeControllerProvider);
+                  final q = state.uri.queryParameters;
+                  return RequestQueueScreen(
+                    initialTriage: _parseQueueTriage(q['tab'] ?? q['triage']),
+                    initialNeedsPrincipal: q['principal'] == '1' ||
+                            q['needs_principal'] == '1'
+                        ? true
+                        : null,
+                    initialSearch: q['q'],
+                    isOffline:
+                        realtime.connection == RealtimeConnectionState.offline,
+                    onOpenRequest: (id) =>
+                        context.push(StaffConsoleRoutes.requestDetail(id)),
+                    onFilterUrlSync: (params) {
+                      final nextUri = Uri(
+                        path: StaffConsoleRoutes.requests,
+                        queryParameters: params.isEmpty ? null : params,
+                      );
+                      if (nextUri.toString() != state.uri.toString()) {
+                        context.replace(nextUri.toString());
+                      }
+                    },
+                  );
+                },
+              ),
+            ),
+            routes: [
+              GoRoute(
+                path: ':id',
+                pageBuilder: (context, state) {
+                  final id = state.pathParameters['id']!;
+                  return NoTransitionPage(
+                    child: Consumer(
+                      builder: (context, ref, _) {
+                        final realtime =
+                            ref.watch(staffRealtimeControllerProvider);
+                        return RequestDecisionScreen(
+                          bookingId: id,
+                          isOffline: realtime.connection ==
+                              RealtimeConnectionState.offline,
+                          onBack: () {
+                            if (context.canPop()) {
+                              context.pop();
+                            } else {
+                              context.go(StaffConsoleRoutes.requests);
+                            }
+                          },
+                        );
+                      },
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
+          GoRoute(
+            path: StaffConsoleRoutes.calendar,
+            pageBuilder: (context, state) => NoTransitionPage(
+              child: Consumer(
+                builder: (context, ref, _) {
+                  final realtime = ref.watch(staffRealtimeControllerProvider);
+                  return MasterCalendarScreen(
+                    isOffline:
+                        realtime.connection == RealtimeConnectionState.offline,
+                    onOpenBooking: (id) =>
+                        context.push(StaffConsoleRoutes.requestDetail(id)),
+                  );
+                },
               ),
             ),
           ),
           GoRoute(
-            path: '/reports',
-            pageBuilder: (context, state) => const NoTransitionPage(
-              child: _StaffSectionPlaceholder(
-                title: 'Executive & utilisation reports',
-                description: 'Venue utilisation, turnaround, and revenue charts.',
+            path: StaffConsoleRoutes.mobile,
+            pageBuilder: (context, state) => NoTransitionPage(
+              child: Consumer(
+                builder: (context, ref, _) {
+                  final realtime = ref.watch(staffRealtimeControllerProvider);
+                  return MobileCompanionScreen(
+                    initialTab:
+                        _parseMobileTab(state.uri.queryParameters['tab']),
+                    isOffline:
+                        realtime.connection == RealtimeConnectionState.offline,
+                    onOpenRequest: (id) =>
+                        context.push(StaffConsoleRoutes.requestDetail(id)),
+                  );
+                },
               ),
             ),
           ),
           GoRoute(
-            path: '/venues',
-            pageBuilder: (context, state) => const NoTransitionPage(
-              child: _StaffSectionPlaceholder(
-                title: 'Venues & booking mode',
-                description: 'Per-venue instant booking toggle and media.',
+            path: StaffConsoleRoutes.payments,
+            pageBuilder: (context, state) => NoTransitionPage(
+              child: Consumer(
+                builder: (context, ref, _) {
+                  final realtime = ref.watch(staffRealtimeControllerProvider);
+                  return PaymentsOverviewScreen(
+                    initialTab:
+                        _parsePaymentsTab(state.uri.queryParameters['tab']),
+                    isOffline:
+                        realtime.connection == RealtimeConnectionState.offline,
+                    onOpenBooking: (id) =>
+                        context.push(StaffConsoleRoutes.requestDetail(id)),
+                    onBackHome: () => context.go(StaffConsoleRoutes.home),
+                  );
+                },
               ),
             ),
           ),
           GoRoute(
-            path: '/setup',
+            path: StaffConsoleRoutes.reports,
+            pageBuilder: (context, state) => NoTransitionPage(
+              child: ReportsExecutiveScreen(
+                initialTabIndex:
+                    int.tryParse(state.uri.queryParameters['tab'] ?? '') ?? 0,
+              ),
+            ),
+          ),
+          GoRoute(
+            path: '/priority',
             pageBuilder: (context, state) => const NoTransitionPage(
-              child: _StaffSectionPlaceholder(
-                title: 'Governance setup',
-                description:
-                    'Escalation rules, approval policies, cancellation, deposit, and GST invoice designer.',
+              child: PriorityReservationScreen(),
+            ),
+          ),
+          GoRoute(
+            path: StaffConsoleRoutes.venues,
+            pageBuilder: (context, state) => NoTransitionPage(
+              child: AdminHubScreen(
+                onOpenAiWeights: () =>
+                    context.go('${StaffConsoleRoutes.setup}?tab=ai'),
+              ),
+            ),
+          ),
+          GoRoute(
+            path: StaffConsoleRoutes.content,
+            pageBuilder: (context, state) => NoTransitionPage(
+              child: AdminHubScreen(
+                initialSection: AdminSection.content,
+                onOpenAiWeights: () =>
+                    context.go('${StaffConsoleRoutes.setup}?tab=ai'),
+              ),
+            ),
+          ),
+          GoRoute(
+            path: StaffConsoleRoutes.pricing,
+            pageBuilder: (context, state) => NoTransitionPage(
+              child: AdminHubScreen(
+                initialSection: AdminSection.pricing,
+                onOpenAiWeights: () =>
+                    context.go('${StaffConsoleRoutes.setup}?tab=ai'),
+              ),
+            ),
+          ),
+          GoRoute(
+            path: StaffConsoleRoutes.users,
+            pageBuilder: (context, state) => NoTransitionPage(
+              child: AdminHubScreen(
+                initialSection: AdminSection.users,
+                onOpenAiWeights: () =>
+                    context.go('${StaffConsoleRoutes.setup}?tab=ai'),
+              ),
+            ),
+          ),
+          GoRoute(
+            path: '/notifications',
+            pageBuilder: (context, state) => NoTransitionPage(
+              child: AdminHubScreen(
+                initialSection: AdminSection.notifications,
+                onOpenAiWeights: () =>
+                    context.go('${StaffConsoleRoutes.setup}?tab=ai'),
+              ),
+            ),
+          ),
+          GoRoute(
+            path: '/admin',
+            pageBuilder: (context, state) => NoTransitionPage(
+              child: AdminHubScreen(
+                initialSection:
+                    _parseAdminSection(state.uri.queryParameters['tab']),
+                onOpenAiWeights: () =>
+                    context.go('${StaffConsoleRoutes.setup}?tab=ai'),
+              ),
+            ),
+          ),
+          GoRoute(
+            path: StaffConsoleRoutes.roles,
+            pageBuilder: (context, state) => const NoTransitionPage(
+              child: SetupHubScreen(initialSection: SetupSection.roles),
+            ),
+          ),
+          GoRoute(
+            path: StaffConsoleRoutes.audit,
+            pageBuilder: (context, state) => const NoTransitionPage(
+              child: SetupHubScreen(initialSection: SetupSection.auditLog),
+            ),
+          ),
+          GoRoute(
+            path: StaffConsoleRoutes.setup,
+            pageBuilder: (context, state) => NoTransitionPage(
+              child: SetupHubScreen(
+                initialSection:
+                    _parseSetupSection(state.uri.queryParameters['tab']),
               ),
             ),
           ),
@@ -203,177 +486,58 @@ final staffRouterProvider = Provider<GoRouter>((ref) {
   );
 });
 
-class _StaffHomePlaceholder extends ConsumerWidget {
-  const _StaffHomePlaceholder();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final s = context.space;
-    final dashboardFuture = ref.watch(staffRepositoryProvider).getDashboard();
-
-    return FutureBuilder(
-      future: dashboardFuture,
-      builder: (context, snapshot) {
-        final data = snapshot.data?.getOrNull;
-        return ListView(
-          padding: EdgeInsets.all(s.lg),
-          children: [
-            PageHeader(
-              title: AppLocalizations.of(context).navHome,
-              description: AppLocalizations.of(context).consoleSubtitle,
-            ),
-            if (snapshot.connectionState == ConnectionState.waiting)
-              const ResponsiveGrid(
-                expandedColumns: 4,
-                children: [
-                  KpiTileSkeleton(),
-                  KpiTileSkeleton(),
-                  KpiTileSkeleton(),
-                  KpiTileSkeleton(),
-                ],
-              )
-            else if (data != null) ...[
-              ResponsiveGrid(
-                expandedColumns: 4,
-                children: [
-                  for (final kpi in data.kpis)
-                    KpiTile(
-                      label: kpi.label,
-                      value: kpi.valueLabel,
-                      deltaLabel: kpi.deltaLabel,
-                      deltaPositive: kpi.deltaPositive,
-                      sparklineValues: kpi.sparkline,
-                    ),
-                ],
-              ),
-              SizedBox(height: s.xl),
-              OpenSection(
-                title: 'Needs your decision',
-                subtitle: data.executiveSummary,
-                child: Column(
-                  children: [
-                    for (final req in data.pendingQueue) ...[
-                      ApprovalCard(
-                        summarySentence:
-                            '${req.organisationName} requests ${req.venueName} for ${formatGuests(req.attendees)}.',
-                        dateTimeLabel: formatDateTimeRangeIst(
-                          req.startsAtUtc,
-                          req.endsAtUtc,
-                        ),
-                        guestsLabel: formatGuests(req.attendees),
-                        amountLabel: formatInrFromPaise(req.totalPayablePaise),
-                        waitingLabel: formatRelativeTime(
-                          req.createdAtUtc,
-                          pastAsWaiting: true,
-                        ),
-                        needsPrincipal: req.needsPrincipal,
-                        escalationReason: req.escalationReason,
-                        onApprove: () async {
-                          final ok = await ConfirmationSheet.show(
-                            context,
-                            title: 'Approve this request?',
-                            consequenceText:
-                                'The renter will be asked to pay ${formatInrFromPaise(req.totalPayablePaise)} within 24 hours.',
-                            confirmLabel: 'Confirm approval',
-                          );
-                          if (ok && context.mounted) {
-                            await ref.read(staffRepositoryProvider).decideBooking(
-                                  bookingId: req.id,
-                                  decision: ApprovalDecision.approve,
-                                );
-                            if (context.mounted) {
-                              AppToast.show(
-                                context,
-                                message: 'Approved ${req.referenceCode}.',
-                                tone: AppToastTone.success,
-                              );
-                            }
-                          }
-                        },
-                        onRequestChanges: () {},
-                        onReject: () {},
-                      ),
-                      SizedBox(height: s.md),
-                    ],
-                  ],
-                ),
-              ),
-            ],
-          ],
-        );
-      },
-    );
+QueueTriageTab? _parseQueueTriage(String? raw) {
+  if (raw == null || raw.isEmpty) return null;
+  for (final value in QueueTriageTab.values) {
+    if (value.name == raw) return value;
   }
+  return null;
 }
 
-class _StaffSectionPlaceholder extends StatelessWidget {
-  const _StaffSectionPlaceholder({
-    required this.title,
-    required this.description,
-  });
-
-  final String title;
-  final String description;
-
-  @override
-  Widget build(BuildContext context) {
-    return ListView(
-      padding: EdgeInsets.all(context.space.lg),
-      children: [
-        PageHeader(title: title, description: description),
-        const LinenCard(
-          child: EmptyStateView(
-            title: 'Staff Console foundation wired',
-            message:
-                'RBAC entitlements, FakeApi, and design system layout are ready.',
-            icon: AppIcons.shieldCheck,
-          ),
-        ),
-      ],
-    );
-  }
+MobileCompanionTab _parseMobileTab(String? raw) {
+  return switch (raw) {
+    'calendar' => MobileCompanionTab.calendar,
+    'today' => MobileCompanionTab.today,
+    'alerts' => MobileCompanionTab.alerts,
+    _ => MobileCompanionTab.approvals,
+  };
 }
 
-class _StaffLoginPlaceholder extends ConsumerWidget {
-  const _StaffLoginPlaceholder();
+PaymentsOverviewTab _parsePaymentsTab(String? raw) {
+  return switch (raw) {
+    'pending' => PaymentsOverviewTab.pending,
+    'deposits' => PaymentsOverviewTab.deposits,
+    'invoices' => PaymentsOverviewTab.invoices,
+    'reconciliation' => PaymentsOverviewTab.reconciliation,
+    _ => PaymentsOverviewTab.transactions,
+  };
+}
 
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final s = context.space;
-    return Scaffold(
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: Padding(
-            padding: EdgeInsets.all(s.lg),
-            child: LinenCard(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const BrandWordmark(showMark: true),
-                  SizedBox(height: s.lg),
-                  Text('Staff Console', style: context.text.h1),
-                  SizedBox(height: s.md),
-                  AppPrimaryButton(
-                    label: 'Sign in as Principal (Dev 2FA)',
-                    expanded: true,
-                    onPressed: () async {
-                      final auth = ref.read(authControllerProvider.notifier);
-                      await auth.signInStaff(
-                        email: 'principal@sjbit.local',
-                        password: 'demo-local-password',
-                      );
-                      await auth.verifyStaffTwoFactor('000000');
-                      if (context.mounted) context.go('/home');
-                    },
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+AdminSection _parseAdminSection(String? raw) {
+  return switch (raw) {
+    'catalog' => AdminSection.catalog,
+    'pricing' => AdminSection.pricing,
+    'forms' => AdminSection.forms,
+    'content' => AdminSection.content,
+    'contact' => AdminSection.contact,
+    'notifications' => AdminSection.notifications,
+    'users' => AdminSection.users,
+    'branding' => AdminSection.branding,
+    _ => AdminSection.venues,
+  };
+}
+
+SetupSection _parseSetupSection(String? raw) {
+  return switch (raw) {
+    'escalation' => SetupSection.escalation,
+    'approval_flows' => SetupSection.approvalFlows,
+    'cancellation' => SetupSection.cancellation,
+    'deposit' => SetupSection.deposit,
+    'roles' => SetupSection.roles,
+    'integrations' => SetupSection.integrations,
+    'ai' || 'ai_flags' => SetupSection.aiAndFlags,
+    'audit' || 'audit_log' => SetupSection.auditLog,
+    'system' => SetupSection.system,
+    _ => SetupSection.invoiceAndTax,
+  };
 }

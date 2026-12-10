@@ -657,16 +657,34 @@ class FakeApi
     String? name,
   }) async {
     await _pause();
+    final trimmed = identifier.trim();
+    final lowerProvider = provider.trim().toLowerCase();
+    final isEmail = trimmed.contains('@') ||
+        lowerProvider == 'google' ||
+        lowerProvider == 'firebase_google' ||
+        lowerProvider == 'email';
+    final isPhone = !isEmail &&
+        (lowerProvider == 'phone' || lowerProvider == 'firebase_phone');
+    final resolvedType = renterType ??
+        (trimmed.toLowerCase() == 'renter.ind@example.com'
+            ? RenterType.externalIndividual
+            : RenterType.externalOrganisation);
+
     _currentRenter = AuthUserDto(
       id: _currentRenter.id,
-      name: name ?? _currentRenter.name,
-      email: provider == 'google' ? identifier : _currentRenter.email,
-      phone: provider == 'phone' ? identifier : _currentRenter.phone,
+      name: name ??
+          (trimmed.toLowerCase() == 'renter.org@example.com'
+              ? 'Dr. Kavita Rao'
+              : _currentRenter.name),
+      email: isEmail ? trimmed : _currentRenter.email,
+      phone: isPhone ? trimmed : _currentRenter.phone,
       roleType: UserRoleType.renter,
-      renterType: renterType ?? RenterType.externalOrganisation,
+      renterType: resolvedType,
       isVerified: true,
       locale: 'en',
-      organisationName: _currentRenter.organisationName,
+      organisationName: resolvedType == RenterType.externalOrganisation
+          ? (_currentRenter.organisationName ?? 'Rotary Club of Kengeri')
+          : null,
     );
     return Result.ok(
       TokenSessionDto(

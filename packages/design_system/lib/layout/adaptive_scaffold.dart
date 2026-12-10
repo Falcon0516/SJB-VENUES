@@ -289,9 +289,12 @@ class _RenterDesktopTopBar extends StatelessWidget {
     final c = context.colors;
     final s = context.space;
     final t = context.text;
+    final textScale = MediaQuery.textScalerOf(context).scale(1);
+    final scaledText = textScale > 1.25;
 
     return Container(
-      height: 72,
+      height: scaledText ? null : 72,
+      constraints: const BoxConstraints(minHeight: 72),
       decoration: BoxDecoration(
         color: c.surface,
         border: Border(bottom: BorderSide(color: c.line)),
@@ -300,7 +303,10 @@ class _RenterDesktopTopBar extends StatelessWidget {
         child: ConstrainedBox(
           constraints: BoxConstraints(maxWidth: s.renterContentMaxWidth),
           child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: s.lg),
+            padding: EdgeInsets.symmetric(
+              horizontal: s.lg,
+              vertical: scaledText ? s.xs : 0,
+            ),
             child: Row(
               children: [
                 const BrandWordmark(
@@ -309,53 +315,74 @@ class _RenterDesktopTopBar extends StatelessWidget {
                   showRule: false,
                 ),
                 SizedBox(width: s.xl),
-                for (var i = 0; i < destinations.length; i++) ...[
-                  InkWell(
-                    onTap: () => onSelected(i),
-                    borderRadius: context.radii.smBorder,
-                    child: Container(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: s.md,
-                        vertical: s.xs,
-                      ),
-                      decoration: BoxDecoration(
-                        border: Border(
-                          bottom: BorderSide(
-                            color: i == selectedIndex
-                                ? c.brass500
-                                : Colors.transparent,
-                            width: 2,
-                          ),
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          AppIcon(
-                            destinations[i].icon,
-                            size: 16,
-                            color: i == selectedIndex
-                                ? (c.isDark ? c.brass500 : c.navy900)
-                                : c.inkMuted,
-                          ),
-                          SizedBox(width: s.xs),
-                          Text(
-                            destinations[i].label,
-                            style: (i == selectedIndex
-                                    ? t.body.semibold
-                                    : t.body)
-                                .withColor(
-                              i == selectedIndex ? c.ink : c.inkMuted,
+                Expanded(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (var i = 0; i < destinations.length; i++) ...[
+                          InkWell(
+                            onTap: () => onSelected(i),
+                            borderRadius: context.radii.smBorder,
+                            child: Container(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: s.md,
+                                vertical: s.xs,
+                              ),
+                              decoration: BoxDecoration(
+                                border: Border(
+                                  bottom: BorderSide(
+                                    color: i == selectedIndex
+                                        ? c.brass500
+                                        : Colors.transparent,
+                                    width: 2,
+                                  ),
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  AppIcon(
+                                    destinations[i].icon,
+                                    size: 16,
+                                    color: i == selectedIndex
+                                        ? (c.isDark ? c.brass500 : c.navy900)
+                                        : c.inkMuted,
+                                  ),
+                                  SizedBox(width: s.xs),
+                                  Text(
+                                    destinations[i].label,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: (i == selectedIndex
+                                            ? t.body.semibold
+                                            : t.body)
+                                        .withColor(
+                                      i == selectedIndex ? c.ink : c.inkMuted,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
+                          SizedBox(width: s.sm),
                         ],
-                      ),
+                      ],
                     ),
                   ),
+                ),
+                if (!scaledText)
+                  ...actions
+                else if (actions.isNotEmpty) ...[
                   SizedBox(width: s.sm),
+                  Wrap(
+                    spacing: s.xs,
+                    runSpacing: s.xs,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: actions,
+                  ),
                 ],
-                const Spacer(),
-                ...actions,
               ],
             ),
           ),
