@@ -1,0 +1,30 @@
+# Environments & secrets
+.env
+.env.local
+.env.*.local
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+htmlcov/
+.coverage
+
+# Flutter / Dart
+.dart_tool/
+.packages
+build/
+*.g.dart.tmp
+.flutter-plugins
+.flutter-plugins-dependencies
+
+# IDE / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp

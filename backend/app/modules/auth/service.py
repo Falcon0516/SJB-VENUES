@@ -1,0 +1,929 @@
+"""Authentication business logic: OTPs, Firebase/dev exchange, Argon2id, rotating refresh tokens, and staff 2FA."""
+
+import json
+import uuid
+from datetime import timedelta
+
+from fastapi import status
+from redis.asyncio import Redis
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.adapters.auth_provider import DevAuthProvider
+from app.adapters.registry import AdapterRegistry
+from app.core.config import Settings, get_settings
+from app.core.database import new_uuid7
+from app.core.enums import (
+    AppEnv,
+    AuthMode,
+    AuthProvider,
+    ErrorCode,
+    RenterType,
+    UserRoleType,
+)
+from app.core.errors import AppError
+from app.core.models.auth import StaffTotp, User
+from app.core.rate_limit import consume_rate_limit
+from app.core.security import (
+    build_totp_provisioning_uri,
+    create_access_token,
+    create_temp_2fa_token,
+    decode_jwt,
+    decrypt_secret,
+    encrypt_secret,
+    generate_otp_code,
+    generate_qr_data_uri,
+    generate_recovery_codes,
+    generate_refresh_token,
+    generate_totp_secret,
+    hash_otp,
+    hash_password,
+    hash_token,
+    validate_password_strength,
+    verify_otp_hash,
+    verify_password,
+    verify_totp_code,
+)
+from app.core.time import utc_now
+from app.modules.audit import service as audit_service
+from app.modules.auth import repository
+from app.modules.auth.deps import user_revoked_after_key
+from app.modules.auth.schemas import (
+    AuthUserSummary,
+    StaffLoginChallengeResponse,
+    TokenSessionResponse,
+    TotpConfirmResponse,
+    TotpEnrollResponse,
+)
+
+OTP_TTL_SECONDS = 5 * 60
+OTP_RESEND_COOLDOWN_SECONDS = 30
+OTP_MAX_ATTEMPTS = 5
+STAFF_MAX_FAILED_LOGINS = 5
+STAFF_LOCKOUT_MINUTES = 15
+
+# Seeded demo renter phones where '123456' always works in APP_ENV=local & AUTH_MODE=dev
+SEEDED_DEMO_PHONES: frozenset[str] = frozenset({"+919900000001", "+919900000002"})
+
+
+def _ensure_not_blocked(user: User) -> None:
+    if user.is_blocked:
+        raise AppError(
+            ErrorCode.ACCOUNT_BLOCKED,
+            "Your account has been blocked. Contact college administration.",
+            status_code=status.HTTP_403_FORBIDDEN,
+        )
+
+
+def _ensure_renter_account(user: User) -> None:
+    if user.role_type != UserRoleType.RENTER.value:
+        raise AppError(
+            ErrorCode.FORBIDDEN,
+            "Staff accounts must sign in through the staff portal.",
+            status_code=status.HTTP_403_FORBIDDEN,
+        )
+
+
+async def _mark_sessions_revoked(redis: Redis, user_id: uuid.UUID, ttl_min: int | None = None) -> None:
+    access_ttl_min = ttl_min if ttl_min is not None else get_settings().jwt_access_ttl_min
+    await redis.set(
+        user_revoked_after_key(user_id),
+        str(int(utc_now().timestamp() * 1_000_000)),
+        ex=max(3600, access_ttl_min * 60),
+    )
+
+
+def _add_auth_provider(user: User, provider: AuthProvider) -> None:
+    providers = list(user.auth_providers or [])
+    if provider.value not in providers:
+        providers.append(provider.value)
+        user.auth_providers = providers
+
+
+async def _issue_session(
+    db: AsyncSession,
+    settings: Settings,
+    user: User,
+    *,
+    family_id: uuid.UUID | None = None,
+    user_agent: str | None = None,
+    ip_address: str | None = None,
+) -> TokenSessionResponse:
+    fam_id = family_id or new_uuid7()
+    raw_refresh = generate_refresh_token()
+    refresh_exp = utc_now() + timedelta(days=settings.jwt_refresh_ttl_days)
+    await repository.create_refresh_token_row(
+        db,
+        user_id=user.id,
+        family_id=fam_id,
+        token_hash=hash_token(raw_refresh),
+        expires_at=refresh_exp,
+        user_agent=user_agent,
+        ip_address=ip_address,
+    )
+    access_token, access_exp = create_access_token(
+        user.id,
+        user.role_type,
+        session_family_id=fam_id,
+    )
+    return TokenSessionResponse(
+        access_token=access_token,
+        refresh_token=raw_refresh,
+        expires_at=access_exp,
+        user=AuthUserSummary.model_validate(user),
+        needs_password_setup=user.password_hash is None,
+    )
+
+
+def _otp_key(channel: str, subject: str) -> str:
+    return f"auth:otp:{channel}:{subject}"
+
+
+def _otp_cooldown_key(channel: str, subject: str) -> str:
+    return f"auth:otp_cd:{channel}:{subject}"
+
+
+async def _store_and_limit_otp(
+    redis: Redis,
+    *,
+    channel: str,
+    subject: str,
+    client_ip: str | None,
+) -> str:
+    await consume_rate_limit(
+        redis,
+        bucket_key=f"otp_req:{channel}:subj:{subject}",
+        capacity=5,
+        refill_per_second=5 / 300.0,
+    )
+    if client_ip:
+        await consume_rate_limit(
+            redis,
+            bucket_key=f"otp_req:{channel}:ip:{client_ip}",
+            capacity=15,
+            refill_per_second=15 / 300.0,
+        )
+
+    cd_key = _otp_cooldown_key(channel, subject)
+    cd_ttl = await redis.ttl(cd_key)
+    if cd_ttl and cd_ttl > 0:
+        raise AppError(
+            ErrorCode.RATE_LIMITED,
+            f"Please wait {cd_ttl} seconds before requesting another OTP.",
+            details={"retry_after_seconds": cd_ttl},
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            headers={"Retry-After": str(cd_ttl)},
+        )
+
+    code = generate_otp_code(6)
+    otp_payload = json.dumps({"hash": hash_otp(code, f"{channel}:{subject}"), "attempts": 0})
+    await redis.set(_otp_key(channel, subject), otp_payload, ex=OTP_TTL_SECONDS)
+    await redis.set(cd_key, "1", ex=OTP_RESEND_COOLDOWN_SECONDS)
+    return code
+
+
+async def _verify_stored_otp(
+    redis: Redis,
+    *,
+    channel: str,
+    subject: str,
+    code: str,
+) -> None:
+    key = _otp_key(channel, subject)
+    raw = await redis.get(key)
+    if raw is None:
+        raise AppError(
+            ErrorCode.OTP_EXPIRED,
+            "Verification code has expired or was not requested.",
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+
+    data = json.loads(raw)
+    attempts = int(data.get("attempts", 0))
+    if attempts >= OTP_MAX_ATTEMPTS:
+        await redis.delete(key)
+        raise AppError(
+            ErrorCode.OTP_INVALID,
+            "Maximum verification attempts exceeded. Please request a new code.",
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+
+    if not verify_otp_hash(code, f"{channel}:{subject}", str(data["hash"])):
+        attempts += 1
+        ttl = await redis.ttl(key)
+        if attempts >= OTP_MAX_ATTEMPTS:
+            await redis.delete(key)
+        elif ttl and ttl > 0:
+            data["attempts"] = attempts
+            await redis.set(key, json.dumps(data), ex=ttl)
+        raise AppError(
+            ErrorCode.OTP_INVALID,
+            "Invalid verification code.",
+            details={"attempts_remaining": max(0, OTP_MAX_ATTEMPTS - attempts)},
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+
+    await redis.delete(key)
+
+
+async def issue_dev_firebase_token(
+    settings: Settings, adapters: AdapterRegistry, *, provider: str, identifier: str
+) -> str:
+    if (
+        settings.app_env == AppEnv.PRODUCTION
+        or settings.auth_mode != AuthMode.DEV
+        or not isinstance(adapters.auth, DevAuthProvider)
+    ):
+        raise AppError(
+            ErrorCode.FORBIDDEN,
+            "Dev Firebase token endpoint is disabled outside dev auth mode.",
+            status_code=status.HTTP_403_FORBIDDEN,
+        )
+    return adapters.auth.sign_dev_token(provider, identifier)
+
+
+async def exchange_firebase_token(
+    db: AsyncSession,
+    settings: Settings,
+    adapters: AdapterRegistry,
+    *,
+    id_token: str,
+    renter_type: RenterType | None,
+    name: str | None,
+    user_agent: str | None,
+    client_ip: str | None,
+) -> TokenSessionResponse:
+    identity = await adapters.auth.verify_id_token(id_token)
+    user = await repository.get_user_by_firebase_uid(db, identity.uid)
+    if user is None and identity.email:
+        user = await repository.get_user_by_email(db, identity.email)
+    if user is None and identity.phone:
+        user = await repository.get_user_by_phone(db, identity.phone)
+
+    provider_enum = (
+        AuthProvider.FIREBASE_PHONE
+        if identity.provider == "phone"
+        else AuthProvider.FIREBASE_GOOGLE
+    )
+
+    if user is None:
+        user = await repository.create_user_with_profile(
+            db,
+            name=name or identity.name or "Renter",
+            email=identity.email,
+            phone=identity.phone,
+            role_type=UserRoleType.RENTER.value,
+            renter_type=(renter_type or RenterType.EXTERNAL_INDIVIDUAL).value,
+            auth_providers=[provider_enum.value],
+            is_verified=True,
+            firebase_uid=identity.uid,
+        )
+    else:
+        _ensure_not_blocked(user)
+        _ensure_renter_account(user)
+        if user.firebase_uid is None:
+            user.firebase_uid = identity.uid
+        if identity.email_verified:
+            user.is_verified = True
+        _add_auth_provider(user, provider_enum)
+
+    session = await _issue_session(
+        db, settings, user, user_agent=user_agent, ip_address=client_ip
+    )
+    await db.commit()
+    return session
+
+
+async def request_email_otp(
+    redis: Redis,
+    adapters: AdapterRegistry,
+    *,
+    email: str,
+    client_ip: str | None,
+) -> None:
+    clean_email = email.lower().strip()
+    code = await _store_and_limit_otp(
+        redis, channel="email", subject=clean_email, client_ip=client_ip
+    )
+    await adapters.email.send_email(
+        to=clean_email,
+        subject="Your SJB Venue Hub verification code",
+        body_text=(
+            f"Your verification code is {code}. It expires in 5 minutes.\n\n"
+            "If you did not request this code, you may ignore this email."
+        ),
+        body_html=(
+            f"<p>Your SJB Venue Hub verification code is "
+            f"<strong style='font-size:18px;letter-spacing:2px'>{code}</strong>.</p>"
+            f"<p>This code expires in 5 minutes.</p>"
+        ),
+    )
+
+
+async def verify_email_otp(
+    db: AsyncSession,
+    redis: Redis,
+    settings: Settings,
+    *,
+    email: str,
+    code: str,
+    name: str | None,
+    renter_type: RenterType,
+    user_agent: str | None,
+    client_ip: str | None,
+) -> TokenSessionResponse:
+    clean_email = email.lower().strip()
+    await _verify_stored_otp(redis, channel="email", subject=clean_email, code=code)
+
+    user = await repository.get_user_by_email(db, clean_email)
+    if user is None:
+        display_name = name or clean_email.split("@")[0].replace(".", " ").title()
+        user = await repository.create_user_with_profile(
+            db,
+            name=display_name,
+            email=clean_email,
+            role_type=UserRoleType.RENTER.value,
+            renter_type=renter_type.value,
+            auth_providers=[AuthProvider.EMAIL_OTP.value],
+            is_verified=True,
+        )
+    else:
+        _ensure_not_blocked(user)
+        _ensure_renter_account(user)
+        user.is_verified = True
+        _add_auth_provider(user, AuthProvider.EMAIL_OTP)
+
+    session = await _issue_session(
+        db, settings, user, user_agent=user_agent, ip_address=client_ip
+    )
+    await db.commit()
+    return session
+
+
+async def request_phone_otp(
+    redis: Redis,
+    adapters: AdapterRegistry,
+    *,
+    phone: str,
+    client_ip: str | None,
+) -> None:
+    clean_phone = phone.strip()
+    code = await _store_and_limit_otp(
+        redis, channel="phone", subject=clean_phone, client_ip=client_ip
+    )
+    await adapters.sms.send_sms(
+        clean_phone,
+        f"Your SJB Venue Hub OTP is {code}. Valid for 5 minutes.",
+    )
+
+
+async def verify_phone_otp(
+    db: AsyncSession,
+    redis: Redis,
+    settings: Settings,
+    *,
+    phone: str,
+    code: str,
+    name: str | None,
+    renter_type: RenterType,
+    user_agent: str | None,
+    client_ip: str | None,
+) -> TokenSessionResponse:
+    clean_phone = phone.strip()
+    demo_bypass = (
+        settings.app_env == AppEnv.LOCAL
+        and settings.auth_mode == AuthMode.DEV
+        and clean_phone in SEEDED_DEMO_PHONES
+        and code == "123456"
+    )
+    if not demo_bypass:
+        await _verify_stored_otp(redis, channel="phone", subject=clean_phone, code=code)
+    else:
+        await redis.delete(_otp_key("phone", clean_phone))
+
+    user = await repository.get_user_by_phone(db, clean_phone)
+    if user is None:
+        user = await repository.create_user_with_profile(
+            db,
+            name=name or "Renter",
+            phone=clean_phone,
+            role_type=UserRoleType.RENTER.value,
+            renter_type=renter_type.value,
+            auth_providers=[AuthProvider.PHONE_OTP.value],
+            is_verified=True,
+        )
+    else:
+        _ensure_not_blocked(user)
+        _ensure_renter_account(user)
+        user.is_verified = True
+        _add_auth_provider(user, AuthProvider.PHONE_OTP)
+
+    session = await _issue_session(
+        db, settings, user, user_agent=user_agent, ip_address=client_ip
+    )
+    await db.commit()
+    return session
+
+
+async def set_password(
+    db: AsyncSession,
+    *,
+    user: User,
+    new_password: str,
+) -> None:
+    validate_password_strength(new_password)
+    user.password_hash = hash_password(new_password)
+    _add_auth_provider(user, AuthProvider.PASSWORD)
+    await db.commit()
+
+
+async def login_renter_password(
+    db: AsyncSession,
+    redis: Redis,
+    settings: Settings,
+    *,
+    identifier: str,
+    password: str,
+    user_agent: str | None,
+    client_ip: str | None,
+) -> TokenSessionResponse:
+    if client_ip:
+        await consume_rate_limit(
+            redis,
+            bucket_key=f"login:ip:{client_ip}",
+            capacity=20,
+            refill_per_second=20 / 60.0,
+        )
+    user = await repository.get_user_by_identifier(db, identifier)
+    if user is None or user.role_type != UserRoleType.RENTER.value:
+        raise AppError(
+            ErrorCode.UNAUTHENTICATED,
+            "Invalid email/phone or password.",
+            status_code=status.HTTP_401_UNAUTHORIZED,
+        )
+    _ensure_not_blocked(user)
+    if user.locked_until is not None and user.locked_until > utc_now():
+        raise AppError(
+            ErrorCode.RATE_LIMITED,
+            "Account temporarily locked due to repeated failed attempts.",
+            details={"locked_until": user.locked_until.isoformat()},
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        )
+    if not verify_password(password, user.password_hash):
+        user.failed_login_attempts += 1
+        if user.failed_login_attempts >= STAFF_MAX_FAILED_LOGINS:
+            user.locked_until = utc_now() + timedelta(minutes=STAFF_LOCKOUT_MINUTES)
+        await db.commit()
+        raise AppError(
+            ErrorCode.UNAUTHENTICATED,
+            "Invalid email/phone or password.",
+            status_code=status.HTTP_401_UNAUTHORIZED,
+        )
+
+    user.failed_login_attempts = 0
+    user.locked_until = None
+    session = await _issue_session(
+        db, settings, user, user_agent=user_agent, ip_address=client_ip
+    )
+    await db.commit()
+    return session
+
+
+async def refresh_session(
+    db: AsyncSession,
+    settings: Settings,
+    *,
+    raw_refresh_token: str,
+    user_agent: str | None,
+    client_ip: str | None,
+    request_id: str | None,
+) -> TokenSessionResponse:
+    token_hash = hash_token(raw_refresh_token)
+    token_row = await repository.get_refresh_token_by_hash(db, token_hash, for_update=True)
+    if token_row is None:
+        raise AppError(
+            ErrorCode.UNAUTHENTICATED,
+            "Invalid refresh token.",
+            status_code=status.HTTP_401_UNAUTHORIZED,
+        )
+
+    # Reuse detection: if an already-used token is presented again, revoke the entire token family!
+    if token_row.used_at is not None:
+        revoked_count = await repository.revoke_token_family(db, token_row.family_id)
+        await audit_service.log(
+            db,
+            token_row.user_id,
+            "auth.refresh_reuse_detected",
+            "refresh_token_family",
+            token_row.family_id,
+            after={"revoked_tokens": revoked_count},
+            ip=client_ip,
+            request_id=request_id,
+        )
+        await db.commit()
+        raise AppError(
+            ErrorCode.UNAUTHENTICATED,
+            "Refresh token reuse detected. Session family has been revoked.",
+            status_code=status.HTTP_401_UNAUTHORIZED,
+        )
+
+    if token_row.revoked_at is not None or token_row.expires_at <= utc_now():
+        raise AppError(
+            ErrorCode.UNAUTHENTICATED,
+            "Refresh token is expired or revoked.",
+            status_code=status.HTTP_401_UNAUTHORIZED,
+        )
+
+    user = await repository.get_user_by_id(db, token_row.user_id)
+    if user is None:
+        raise AppError(
+            ErrorCode.UNAUTHENTICATED,
+            "User account no longer active.",
+            status_code=status.HTTP_401_UNAUTHORIZED,
+        )
+    _ensure_not_blocked(user)
+
+    token_row.used_at = utc_now()
+    new_session = await _issue_session(
+        db,
+        settings,
+        user,
+        family_id=token_row.family_id,
+        user_agent=user_agent,
+        ip_address=client_ip,
+    )
+    new_row = await repository.get_refresh_token_by_hash(db, hash_token(new_session.refresh_token))
+    if new_row is not None:
+        token_row.replaced_by_id = new_row.id
+
+    await db.commit()
+    return new_session
+
+
+async def logout(
+    db: AsyncSession,
+    redis: Redis,
+    settings: Settings,
+    *,
+    user: User | None,
+    raw_refresh_token: str | None,
+    revoke_all: bool,
+) -> None:
+    if revoke_all and user is not None:
+        await repository.revoke_all_user_refresh_tokens(db, user.id)
+        await _mark_sessions_revoked(redis, user.id, settings.jwt_access_ttl_min)
+    elif raw_refresh_token:
+        row = await repository.get_refresh_token_by_hash(db, hash_token(raw_refresh_token))
+        if row is not None:
+            await repository.revoke_token_family(db, row.family_id)
+    await db.commit()
+
+
+async def staff_login(
+    db: AsyncSession,
+    redis: Redis,
+    *,
+    email: str,
+    password: str,
+    client_ip: str | None,
+) -> StaffLoginChallengeResponse:
+    clean_email = email.lower().strip()
+    if client_ip:
+        await consume_rate_limit(
+            redis,
+            bucket_key=f"staff_login:ip:{client_ip}",
+            capacity=15,
+            refill_per_second=15 / 60.0,
+        )
+    await consume_rate_limit(
+        redis,
+        bucket_key=f"staff_login:email:{clean_email}",
+        capacity=10,
+        refill_per_second=10 / 60.0,
+    )
+
+    user = await repository.get_user_by_email(db, clean_email)
+    if user is None or user.role_type != UserRoleType.STAFF.value:
+        raise AppError(
+            ErrorCode.UNAUTHENTICATED,
+            "Invalid staff credentials.",
+            status_code=status.HTTP_401_UNAUTHORIZED,
+        )
+    _ensure_not_blocked(user)
+
+    if user.locked_until is not None and user.locked_until > utc_now():
+        raise AppError(
+            ErrorCode.RATE_LIMITED,
+            "Staff account temporarily locked after failed login attempts.",
+            details={"locked_until": user.locked_until.isoformat()},
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        )
+
+    if not verify_password(password, user.password_hash):
+        user.failed_login_attempts += 1
+        if user.failed_login_attempts >= STAFF_MAX_FAILED_LOGINS:
+            user.locked_until = utc_now() + timedelta(minutes=STAFF_LOCKOUT_MINUTES)
+        await db.commit()
+        raise AppError(
+            ErrorCode.UNAUTHENTICATED,
+            "Invalid staff credentials.",
+            status_code=status.HTTP_401_UNAUTHORIZED,
+        )
+
+    user.failed_login_attempts = 0
+    user.locked_until = None
+    await db.commit()
+
+    totp = await repository.get_staff_totp(db, user.id)
+    totp_enrolled = bool(totp is not None and totp.is_enabled)
+    methods = ["totp", "email_otp"] if totp_enrolled else ["email_otp", "totp"]
+    temp_token = create_temp_2fa_token(user.id)
+    return StaffLoginChallengeResponse(
+        two_factor_required=True,
+        temp_token=temp_token,
+        totp_enrolled=totp_enrolled,
+        methods=methods,
+    )
+
+
+async def request_staff_2fa_email_code(
+    db: AsyncSession,
+    redis: Redis,
+    adapters: AdapterRegistry,
+    *,
+    temp_token: str,
+    client_ip: str | None,
+) -> None:
+    payload = decode_jwt(temp_token, expected_type="2fa_temp")
+    user_id = uuid.UUID(str(payload["sub"]))
+    user = await repository.get_user_by_id(db, user_id)
+    if user is None or user.role_type != UserRoleType.STAFF.value or not user.email:
+        raise AppError(
+            ErrorCode.UNAUTHENTICATED,
+            "Invalid staff 2FA session.",
+            status_code=status.HTTP_401_UNAUTHORIZED,
+        )
+    _ensure_not_blocked(user)
+
+    code = await _store_and_limit_otp(
+        redis, channel="staff_2fa", subject=str(user.id), client_ip=client_ip
+    )
+    await adapters.email.send_email(
+        to=user.email,
+        subject="SJB Venue Hub Staff 2FA Code",
+        body_text=f"Your staff two-factor authentication code is {code}. It expires in 5 minutes.",
+    )
+
+
+async def verify_staff_2fa(
+    db: AsyncSession,
+    redis: Redis,
+    settings: Settings,
+    *,
+    temp_token: str,
+    code: str,
+    user_agent: str | None,
+    client_ip: str | None,
+    request_id: str | None,
+) -> TokenSessionResponse:
+    payload = decode_jwt(temp_token, expected_type="2fa_temp")
+    user_id = uuid.UUID(str(payload["sub"]))
+    user = await repository.get_user_by_id(db, user_id)
+    if user is None or user.role_type != UserRoleType.STAFF.value:
+        raise AppError(
+            ErrorCode.UNAUTHENTICATED,
+            "Invalid staff 2FA session.",
+            status_code=status.HTTP_401_UNAUTHORIZED,
+        )
+    _ensure_not_blocked(user)
+    await consume_rate_limit(
+        redis,
+        bucket_key=f"staff_2fa_verify:user:{user.id}",
+        capacity=20,
+        refill_per_second=20 / 300.0,
+    )
+
+    clean_code = code.strip()
+    verified = False
+
+    # Local dev bypass allowed strictly when APP_ENV == local
+    if settings.app_env == AppEnv.LOCAL and clean_code == "000000":
+        verified = True
+
+    if not verified:
+        totp = await repository.get_staff_totp(db, user.id)
+        if totp is not None and totp.is_enabled:
+            secret = decrypt_secret(totp.encrypted_secret)
+            if verify_totp_code(secret, clean_code):
+                totp.last_used_at = utc_now()
+                verified = True
+            else:
+                # Check one-time recovery codes
+                code_hash = hash_token(clean_code.upper())
+                if code_hash in (totp.recovery_codes_hashes or []):
+                    totp.recovery_codes_hashes = [
+                        h for h in totp.recovery_codes_hashes if h != code_hash
+                    ]
+                    totp.last_used_at = utc_now()
+                    verified = True
+
+    if not verified:
+        # Fallback to email 2FA code if requested
+        otp_raw = await redis.get(_otp_key("staff_2fa", str(user.id)))
+        if otp_raw is not None:
+            await _verify_stored_otp(
+                redis, channel="staff_2fa", subject=str(user.id), code=clean_code
+            )
+            verified = True
+
+    if not verified:
+        raise AppError(
+            ErrorCode.OTP_INVALID,
+            "Invalid two-factor verification code.",
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+
+    session = await _issue_session(
+        db, settings, user, user_agent=user_agent, ip_address=client_ip
+    )
+    await audit_service.log(
+        db,
+        user,
+        "staff.login",
+        "user",
+        user.id,
+        after={"email": user.email},
+        ip=client_ip,
+        request_id=request_id,
+    )
+    await db.commit()
+    return session
+
+
+async def enroll_staff_totp(
+    db: AsyncSession,
+    *,
+    user: User,
+) -> TotpEnrollResponse:
+    if user.role_type != UserRoleType.STAFF.value:
+        raise AppError(
+            ErrorCode.FORBIDDEN,
+            "Only staff accounts can enroll TOTP.",
+            status_code=status.HTTP_403_FORBIDDEN,
+        )
+    secret = generate_totp_secret()
+    encrypted = encrypt_secret(secret)
+    totp = await repository.get_staff_totp(db, user.id)
+    if totp is None:
+        totp = StaffTotp(
+            user_id=user.id,
+            encrypted_secret=encrypted,
+            is_enabled=False,
+            recovery_codes_hashes=[],
+        )
+        db.add(totp)
+    else:
+        totp.encrypted_secret = encrypted
+        totp.is_enabled = False
+        totp.confirmed_at = None
+
+    await db.commit()
+    uri = build_totp_provisioning_uri(secret, user.email or str(user.id))
+    return TotpEnrollResponse(
+        secret=secret,
+        provisioning_uri=uri,
+        qr_data_uri=generate_qr_data_uri(uri),
+    )
+
+
+async def confirm_staff_totp(
+    db: AsyncSession,
+    *,
+    user: User,
+    code: str,
+    ip: str | None = None,
+    request_id: str | None = None,
+) -> TotpConfirmResponse:
+    totp = await repository.get_staff_totp(db, user.id)
+    if totp is None:
+        raise AppError(
+            ErrorCode.NOT_FOUND,
+            "TOTP enrollment has not been started.",
+            status_code=status.HTTP_404_NOT_FOUND,
+        )
+    secret = decrypt_secret(totp.encrypted_secret)
+    if not verify_totp_code(secret, code):
+        raise AppError(
+            ErrorCode.OTP_INVALID,
+            "Invalid TOTP verification code.",
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+
+    raw_codes, hashed_codes = generate_recovery_codes(8)
+    totp.is_enabled = True
+    totp.confirmed_at = utc_now()
+    totp.recovery_codes_hashes = hashed_codes
+    await audit_service.log(
+        db,
+        user,
+        "staff.totp.enabled",
+        "staff_totp",
+        totp.id,
+        ip=ip,
+        request_id=request_id,
+    )
+    await db.commit()
+    return TotpConfirmResponse(enabled=True, recovery_codes=raw_codes)
+
+
+async def request_staff_password_reset(
+    db: AsyncSession,
+    redis: Redis,
+    adapters: AdapterRegistry,
+    *,
+    email: str,
+    client_ip: str | None,
+) -> None:
+    clean_email = email.lower().strip()
+    user = await repository.get_user_by_email(db, clean_email)
+    # Always rate-limit by email & IP, even if user doesn't exist, to prevent enumeration
+    code = await _store_and_limit_otp(
+        redis, channel="staff_reset", subject=clean_email, client_ip=client_ip
+    )
+    if user is not None and user.role_type == UserRoleType.STAFF.value and not user.is_blocked:
+        await adapters.email.send_email(
+            to=clean_email,
+            subject="SJB Venue Hub Staff Password Reset",
+            body_text=f"Your password reset OTP is {code}. It expires in 5 minutes.",
+        )
+
+
+async def confirm_staff_password_reset(
+    db: AsyncSession,
+    redis: Redis,
+    *,
+    email: str,
+    code: str,
+    new_password: str,
+    ip: str | None,
+    request_id: str | None,
+) -> None:
+    clean_email = email.lower().strip()
+    validate_password_strength(new_password)
+    await _verify_stored_otp(redis, channel="staff_reset", subject=clean_email, code=code)
+
+    user = await repository.get_user_by_email(db, clean_email)
+    if user is None or user.role_type != UserRoleType.STAFF.value:
+        raise AppError(
+            ErrorCode.NOT_FOUND,
+            "Staff account not found.",
+            status_code=status.HTTP_404_NOT_FOUND,
+        )
+    _ensure_not_blocked(user)
+
+    user.password_hash = hash_password(new_password)
+    user.failed_login_attempts = 0
+    user.locked_until = None
+    await repository.revoke_all_user_refresh_tokens(db, user.id)
+    await _mark_sessions_revoked(redis, user.id)
+    await audit_service.log(
+        db,
+        user,
+        "staff.password_reset",
+        "user",
+        user.id,
+        ip=ip,
+        request_id=request_id,
+    )
+    await db.commit()
+
+
+async def revoke_user_sessions(
+    db: AsyncSession,
+    redis: Redis,
+    *,
+    actor: User,
+    target_user_id: uuid.UUID,
+    ip: str | None,
+    request_id: str | None,
+) -> int:
+    target = await repository.get_user_by_id(db, target_user_id)
+    if target is None:
+        raise AppError(
+            ErrorCode.NOT_FOUND,
+            "Target user not found.",
+            status_code=status.HTTP_404_NOT_FOUND,
+        )
+    revoked_count = await repository.revoke_all_user_refresh_tokens(db, target.id)
+    await _mark_sessions_revoked(redis, target.id)
+    await audit_service.log(
+        db,
+        actor,
+        "admin.user.revoke_sessions",
+        "user",
+        target.id,
+        after={"revoked_refresh_tokens": revoked_count},
+        ip=ip,
+        request_id=request_id,
+    )
+    await db.commit()
+    return revoked_count
