@@ -82,6 +82,10 @@ class PaymentsInvoicesNotifier extends AsyncNotifier<List<StaffInvoiceRecord>>
   }
 }
 
+final pendingRefundPaymentIdsProvider = StateProvider<Set<String>>((ref) {
+  return <String>{};
+});
+
 final paymentsReconciliationDateProvider = StateProvider<DateTime>((ref) {
   final nowIst = DateTime.now().toUtc().add(const Duration(hours: 5, minutes: 30));
   return DateTime(nowIst.year, nowIst.month, nowIst.day);
