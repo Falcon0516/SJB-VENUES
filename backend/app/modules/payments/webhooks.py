@@ -25,7 +25,7 @@ from app.core.errors import AppError
 from app.core.events import DomainEvent, event_bus
 from app.core.logging import get_logger
 from app.core.models.bookings import Booking, BookingEvent
-from app.core.models.payments import Deposit
+from app.core.models.payments import Deposit, Payment
 from app.core.money import format_inr
 from app.core.time import format_ist_display, utc_now
 from app.modules.audit import service as audit_service
@@ -71,6 +71,31 @@ def _extract_event_id(
         return f"{event_name}:{entity_id}:{created_at}"
     body_digest = hashlib.sha256(raw_body).hexdigest()[:20]
     return f"{event_name}:{entity_id or 'body'}:{body_digest}"
+
+
+def _payment_captured_event(
+    *,
+    booking: Booking,
+    payment: Payment,
+    invoice_number: str,
+    rzp_pay_id: str,
+) -> DomainEvent:
+    """Build the canonical realtime payment.captured event for staff and renter views."""
+    return DomainEvent(
+        name="payment.captured",
+        payload={
+            "payment_id": str(payment.id),
+            "booking_id": str(booking.id),
+            "venue_id": str(booking.venue_id),
+            "reference": booking.reference,
+            "razorpay_payment_id": rzp_pay_id,
+            "method": payment.method,
+            "amount_paise": payment.amount_paise,
+            "invoice_number": invoice_number,
+        },
+        actor_id=booking.user_id,
+        publish_realtime=True,
+    )
 
 
 class WebhookService:
@@ -413,6 +438,14 @@ class WebhookService:
                         publish_realtime=True,
                     )
                 )
+                await event_bus.publish(
+                    _payment_captured_event(
+                        booking=booking,
+                        payment=payment,
+                        invoice_number=invoice.number,
+                        rzp_pay_id=rzp_pay_id,
+                    )
+                )
                 result["payment_status"] = payment.status
                 result["booking_status"] = booking.status
                 result["invoice_number"] = invoice.number
@@ -452,6 +485,14 @@ class WebhookService:
                     db, redis, settings, adapters, booking=booking, payment=payment
                 )
                 await db.commit()
+                await event_bus.publish(
+                    _payment_captured_event(
+                        booking=booking,
+                        payment=payment,
+                        invoice_number=invoice.number,
+                        rzp_pay_id=rzp_pay_id,
+                    )
+                )
                 result["payment_status"] = payment.status
                 result["booking_status"] = booking.status
                 result["invoice_number"] = invoice.number

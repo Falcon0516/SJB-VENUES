@@ -5,17 +5,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:staff_console/features/shell/data/staff_console_repository.dart';
 import 'package:staff_console/features/shell/domain/staff_console_models.dart';
 
-final paymentsTransactionsProvider =
-    AsyncNotifierProvider<PaymentsTransactionsNotifier, List<StaffPaymentRecord>>(
-  PaymentsTransactionsNotifier.new,
-);
-
-class PaymentsTransactionsNotifier
-    extends AsyncNotifier<List<StaffPaymentRecord>> {
+mixin _RealtimeLedgerRefreshMixin<T> on AsyncNotifier<T> {
   StreamSubscription<StaffRealtimeEvent>? _sub;
 
-  @override
-  Future<List<StaffPaymentRecord>> build() async {
+  void bindLedgerRealtime() {
     _sub ??= ref.watch(staffConsoleRepositoryProvider).realtimeEvents.listen(
       (event) {
         if (event.type == StaffRealtimeEventType.paymentCaptured ||
@@ -28,6 +21,20 @@ class PaymentsTransactionsNotifier
       _sub?.cancel();
       _sub = null;
     });
+  }
+}
+
+final paymentsTransactionsProvider =
+    AsyncNotifierProvider<PaymentsTransactionsNotifier, List<StaffPaymentRecord>>(
+  PaymentsTransactionsNotifier.new,
+);
+
+class PaymentsTransactionsNotifier
+    extends AsyncNotifier<List<StaffPaymentRecord>>
+    with _RealtimeLedgerRefreshMixin<List<StaffPaymentRecord>> {
+  @override
+  Future<List<StaffPaymentRecord>> build() async {
+    bindLedgerRealtime();
 
     final staffMe = ref.watch(authControllerProvider.select((a) => a.staffMe));
     final res = await ref
@@ -42,9 +49,12 @@ final paymentsDepositsProvider =
   PaymentsDepositsNotifier.new,
 );
 
-class PaymentsDepositsNotifier extends AsyncNotifier<List<StaffDepositRecord>> {
+class PaymentsDepositsNotifier extends AsyncNotifier<List<StaffDepositRecord>>
+    with _RealtimeLedgerRefreshMixin<List<StaffDepositRecord>> {
   @override
   Future<List<StaffDepositRecord>> build() async {
+    bindLedgerRealtime();
+
     final staffMe = ref.watch(authControllerProvider.select((a) => a.staffMe));
     final res = await ref
         .watch(staffConsoleRepositoryProvider)
@@ -58,9 +68,12 @@ final paymentsInvoicesProvider =
   PaymentsInvoicesNotifier.new,
 );
 
-class PaymentsInvoicesNotifier extends AsyncNotifier<List<StaffInvoiceRecord>> {
+class PaymentsInvoicesNotifier extends AsyncNotifier<List<StaffInvoiceRecord>>
+    with _RealtimeLedgerRefreshMixin<List<StaffInvoiceRecord>> {
   @override
   Future<List<StaffInvoiceRecord>> build() async {
+    bindLedgerRealtime();
+
     final staffMe = ref.watch(authControllerProvider.select((a) => a.staffMe));
     final res = await ref
         .watch(staffConsoleRepositoryProvider)
@@ -80,9 +93,12 @@ final paymentsReconciliationProvider =
 );
 
 class PaymentsReconciliationNotifier
-    extends AsyncNotifier<StaffReconciliationSummary> {
+    extends AsyncNotifier<StaffReconciliationSummary>
+    with _RealtimeLedgerRefreshMixin<StaffReconciliationSummary> {
   @override
   Future<StaffReconciliationSummary> build() async {
+    bindLedgerRealtime();
+
     final date = ref.watch(paymentsReconciliationDateProvider);
     final staffMe = ref.watch(authControllerProvider.select((a) => a.staffMe));
     final res = await ref
