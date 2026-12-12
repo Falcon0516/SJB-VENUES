@@ -20,6 +20,8 @@ from app.modules.auth.schemas import (
     EmailOtpRequest,
     EmailOtpVerifyRequest,
     FirebaseAuthRequest,
+    GoogleAuthConfigResponse,
+    GoogleAuthRequest,
     LogoutRequest,
     MeMediaCompleteRequest,
     MeMediaCompleteResponse,
@@ -80,6 +82,38 @@ async def firebase_auth_exchange(
         settings,
         adapters,
         id_token=payload.id_token,
+        renter_type=payload.renter_type,
+        name=payload.name,
+        user_agent=request.headers.get("User-Agent"),
+        client_ip=getattr(request.state, "client_ip", None),
+    )
+
+
+@router.get("/google/config", response_model=GoogleAuthConfigResponse)
+async def get_google_auth_config(
+    settings: Settings = Depends(get_settings),
+) -> GoogleAuthConfigResponse:
+    """Return whether direct Google OAuth is enabled and the public client ID."""
+    ids = settings.effective_google_client_ids
+    return GoogleAuthConfigResponse(
+        enabled=bool(ids),
+        client_id=ids[0] if ids else None,
+    )
+
+
+@router.post("/google", response_model=TokenSessionResponse)
+async def google_oauth_exchange(
+    payload: GoogleAuthRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> TokenSessionResponse:
+    """Verify a Google OAuth ID token or web access token and issue an app session."""
+    return await service.exchange_google_oauth_token(
+        db,
+        settings,
+        id_token=payload.id_token,
+        access_token=payload.access_token,
         renter_type=payload.renter_type,
         name=payload.name,
         user_agent=request.headers.get("User-Agent"),

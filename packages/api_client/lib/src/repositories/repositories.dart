@@ -17,6 +17,15 @@ abstract interface class AuthRepository {
     String? name,
   });
 
+  Future<Result<GoogleOAuthConfigDto, AppFailure>> getGoogleOAuthConfig();
+
+  Future<Result<TokenSessionDto, AppFailure>> exchangeGoogleToken({
+    String? idToken,
+    String? accessToken,
+    RenterType? renterType,
+    String? name,
+  });
+
   Future<Result<void, AppFailure>> requestEmailOtp(String email);
 
   Future<Result<TokenSessionDto, AppFailure>> verifyEmailOtp({

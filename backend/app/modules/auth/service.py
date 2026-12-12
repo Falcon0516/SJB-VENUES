@@ -8,7 +8,12 @@ from fastapi import status
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.adapters.auth_provider import DevAuthProvider
+from app.adapters.auth_provider import (
+    DevAuthProvider,
+    GoogleOAuthVerifier,
+    VerifiedExternalIdentity,
+    get_google_oauth_verifier,
+)
 from app.adapters.registry import AdapterRegistry
 from app.core.config import Settings, get_settings
 from app.core.database import new_uuid7
@@ -250,18 +255,16 @@ async def issue_dev_firebase_token(
     return adapters.auth.sign_dev_token(provider, identifier)
 
 
-async def exchange_firebase_token(
+async def _complete_external_identity_login(
     db: AsyncSession,
     settings: Settings,
-    adapters: AdapterRegistry,
     *,
-    id_token: str,
+    identity: VerifiedExternalIdentity,
     renter_type: RenterType | None,
     name: str | None,
     user_agent: str | None,
     client_ip: str | None,
 ) -> TokenSessionResponse:
-    identity = await adapters.auth.verify_id_token(id_token)
     user = await repository.get_user_by_firebase_uid(db, identity.uid)
     if user is None and identity.email:
         user = await repository.get_user_by_email(db, identity.email)
@@ -300,6 +303,75 @@ async def exchange_firebase_token(
     )
     await db.commit()
     return session
+
+
+async def exchange_firebase_token(
+    db: AsyncSession,
+    settings: Settings,
+    adapters: AdapterRegistry,
+    *,
+    id_token: str,
+    renter_type: RenterType | None,
+    name: str | None,
+    user_agent: str | None,
+    client_ip: str | None,
+) -> TokenSessionResponse:
+    identity = await adapters.auth.verify_id_token(id_token)
+    return await _complete_external_identity_login(
+        db,
+        settings,
+        identity=identity,
+        renter_type=renter_type,
+        name=name,
+        user_agent=user_agent,
+        client_ip=client_ip,
+    )
+
+
+async def exchange_google_oauth_token(
+    db: AsyncSession,
+    settings: Settings,
+    *,
+    id_token: str | None,
+    access_token: str | None,
+    renter_type: RenterType | None,
+    name: str | None,
+    user_agent: str | None,
+    client_ip: str | None,
+    verifier: GoogleOAuthVerifier | None = None,
+) -> TokenSessionResponse:
+    allowed_client_ids = settings.effective_google_client_ids
+    if not allowed_client_ids:
+        raise AppError(
+            ErrorCode.SERVICE_UNAVAILABLE,
+            "Google OAuth is not configured on the server.",
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+    active_verifier = verifier or get_google_oauth_verifier()
+    if id_token and id_token.strip():
+        identity = await active_verifier.verify_id_token(
+            id_token.strip(), allowed_client_ids
+        )
+    elif access_token and access_token.strip():
+        identity = await active_verifier.verify_access_token(
+            access_token.strip(), allowed_client_ids
+        )
+    else:
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR,
+            "Google sign-in token is required.",
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        )
+
+    return await _complete_external_identity_login(
+        db,
+        settings,
+        identity=identity,
+        renter_type=renter_type,
+        name=name,
+        user_agent=user_agent,
+        client_ip=client_ip,
+    )
 
 
 async def request_email_otp(
