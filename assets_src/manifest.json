@@ -15,17 +15,17 @@
       "is_cover": true,
       "caption": "Board Room \u2014 executive conference table in dark walnut and navy upholstery",
       "alt_text": "Board Room \u2014 executive conference table in dark walnut and navy upholstery",
-      "width": 2400,
-      "height": 1600,
+      "width": 1280,
+      "height": 800,
       "full": {
         "path": "venues/boardroom_01.webp",
-        "size_bytes": 278602,
-        "sha256": "de8759473e36f69c4815f5a28a98d1f9a4c214521ea63695db89183dbe365128"
+        "size_bytes": 180886,
+        "sha256": "a5912ad0b1d4f030cdf5b795e6f25ca7d6cccff5871f7918d1996041caec2391"
       },
       "card": {
         "path": "venues/boardroom_01@card.webp",
-        "size_bytes": 22972,
-        "sha256": "ae87e7d9d5a4b08cc1f4b73ba3a15b402a77bf791870ddd36900f40c25a3bd85"
+        "size_bytes": 44622,
+        "sha256": "a88d704bed5cf3447c50481d22c6b8a1efc4e9f53d3d5704ef2bdf18aa3eb5ec"
       }
     },
     {
@@ -40,13 +40,13 @@
       "height": 1600,
       "full": {
         "path": "venues/boardroom_02.webp",
-        "size_bytes": 201968,
-        "sha256": "69dc18c39776060324e843df06f0cb1963ab3bc1f31b01c2afde0eb187993a47"
+        "size_bytes": 173694,
+        "sha256": "3a12bf3c3ce98afac77104aa81a26e08f0682dcb9c1975a7b0abc4a36f48437d"
       },
       "card": {
         "path": "venues/boardroom_02@card.webp",
-        "size_bytes": 21032,
-        "sha256": "15c3d04b3b7c866af67ac865080c7b19a591f2b56b6649b094ca552817fc1142"
+        "size_bytes": 23956,
+        "sha256": "401a2452c43f15f0801699ea8db44482eb1d3d3f390cc7ace4c6791344124095"
       }
     },
     {
@@ -61,13 +61,13 @@
       "height": 1600,
       "full": {
         "path": "venues/boardroom_03.webp",
-        "size_bytes": 143356,
-        "sha256": "3d9b992d78fb60b2e9f85c339f7d30e92bc6ba666a72daebdfec9b629503a8cb"
+        "size_bytes": 133072,
+        "sha256": "1e4ab19e155e8af0356268c8562b819b3478fa9aa35a3e880195967b1417dc78"
       },
       "card": {
         "path": "venues/boardroom_03@card.webp",
-        "size_bytes": 12864,
-        "sha256": "201a8f669a26c7507cfac37b6927dd67de901c0ee5573d445a47bc5158ccf4b4"
+        "size_bytes": 14660,
+        "sha256": "99f7dcd7bd094b632c9d5f50c392764cb9ffb5b3c0e4106615608d8f0167cfa8"
       }
     },
     {
@@ -78,17 +78,17 @@
       "is_cover": true,
       "caption": "CSC Seminar Hall \u2014 tiered lecture theatre with dual projection screens",
       "alt_text": "CSC Seminar Hall \u2014 tiered lecture theatre with dual projection screens",
-      "width": 2400,
-      "height": 1600,
+      "width": 1280,
+      "height": 800,
       "full": {
         "path": "venues/csc_seminar_01.webp",
-        "size_bytes": 319138,
-        "sha256": "ab1f763444f696019e74edd50a2c3f0c00a93eb43be7eaae6febc0b46f8338a6"
+        "size_bytes": 104230,
+        "sha256": "297625bf279070a08989afb2ff7283aaed4159b74112a8600ffd81f3d25fbba7"
       },
       "card": {
         "path": "venues/csc_seminar_01@card.webp",
-        "size_bytes": 26980,
-        "sha256": "24b16be391286b2218e682f0634d1a22572f89f8d43b419078d837851a2443a0"
+        "size_bytes": 30354,
+        "sha256": "43d2628cf8abb13e244252ae273f599359c6ad5f95aff3bb62b2dd0a8383a5be"
       }
     },
     {
@@ -103,13 +103,13 @@
       "height": 1600,
       "full": {
         "path": "venues/csc_seminar_02.webp",
-        "size_bytes": 219514,
-        "sha256": "1965d812b4d3576b5bd041bb2f2fac6c651489361b0f37bffb37aa3c664bc1b8"
+        "size_bytes": 194550,
+        "sha256": "08363bdce8dc1142e28d5b2842968047ef32545544edbc9f33d9a858b8fb4faf"
       },
       "card": {
         "path": "venues/csc_seminar_02@card.webp",
-        "size_bytes": 17264,
-        "sha256": "adb792fe70bec92e3d4c2f07acb983aa660b943dd615a90891183892670ebf4a"
+        "size_bytes": 19842,
+        "sha256": "0f6d127135193bf0fecb8417cf91f7ef8f4051d013fa079ef6d15e5f10cd4c36"
       }
     },
     {
@@ -124,13 +124,13 @@
       "height": 1600,
       "full": {
         "path": "venues/csc_seminar_03.webp",
-        "size_bytes": 285962,
-        "sha256": "fc3c73eb9f62eab6307580d1c07fe331cdfa8aeace2229c9dd8536d36af936a1"
+        "size_bytes": 261938,
+        "sha256": "50031ebf622ab2e6249d78ea9a0ba75c10cecc2064b1e632c57666d1f7409550"
       },
       "card": {
         "path": "venues/csc_seminar_03@card.webp",
-        "size_bytes": 30782,
-        "sha256": "d348cbc38fc76baa5652d94cfa935e13f2ead186a68b0eb3e32fd2faa62c17c4"
+        "size_bytes": 34504,
+        "sha256": "a0229c12fad068c6128e103133f3490c8e223ac11957933080b0ffdfc7454170"
       }
     },
     {
@@ -141,17 +141,17 @@
       "is_cover": true,
       "caption": "Department Seminar Hall \u2014 intimate academic room with warm oak wall panels",
       "alt_text": "Department Seminar Hall \u2014 intimate academic room with warm oak wall panels",
-      "width": 2400,
-      "height": 1600,
+      "width": 1280,
+      "height": 800,
       "full": {
         "path": "venues/dept_seminar_01.webp",
-        "size_bytes": 175616,
-        "sha256": "8a809990dec47efcb016df3c90bfbdc071941780b3f088d29e0e33f626978c49"
+        "size_bytes": 80538,
+        "sha256": "70cc097c7384942043ca327f5485de54fdd9952954cf42f6d22ddf684709ce50"
       },
       "card": {
         "path": "venues/dept_seminar_01@card.webp",
-        "size_bytes": 16366,
-        "sha256": "8b28543adc903b3142ac32484ba9d7a07a10c6164a8a9d7060357725aaa8293c"
+        "size_bytes": 21198,
+        "sha256": "d55a93b1dd1d40283464aab1ae983bf5cec71119d2d309ce98247f94f7cf41cb"
       }
     },
     {
@@ -166,13 +166,13 @@
       "height": 1600,
       "full": {
         "path": "venues/dept_seminar_02.webp",
-        "size_bytes": 121612,
-        "sha256": "8ae04d4b4034463031f3446fbfac331a4e63ea103226aa2eb589728bf04c9b1d"
+        "size_bytes": 109680,
+        "sha256": "27644efc26223bfd2ee5ade24ca8f9c544c25c25ebf8b1fc048ec5ea81b7f9a5"
       },
       "card": {
         "path": "venues/dept_seminar_02@card.webp",
-        "size_bytes": 9716,
-        "sha256": "9bb936958ba7f3962e68ac14150f2ad6d7aef349013c0ca409e43ef5054a3bd0"
+        "size_bytes": 11134,
+        "sha256": "b9e3a4634072820e13639bebbd70d98b443c2eb06fc45dafc73093c35462c54c"
       }
     },
     {
@@ -187,13 +187,13 @@
       "height": 1600,
       "full": {
         "path": "venues/dept_seminar_03.webp",
-        "size_bytes": 245028,
-        "sha256": "cc46f8917dd2a8682b9a3882bb7b458b291ca6ade93a699a6fd038cc2ae03524"
+        "size_bytes": 222106,
+        "sha256": "b672a388b021bc3c12cb4d77c82d07cc571158f1207d89f1ee7132bd8eb4d091"
       },
       "card": {
         "path": "venues/dept_seminar_03@card.webp",
-        "size_bytes": 23996,
-        "sha256": "22b131b4fac9c436087f380bb20aa20900a14a76d5746f25804c9054c0b2ac66"
+        "size_bytes": 27418,
+        "sha256": "b7891971964e19e3139f6057b0084339466aca87202ea54049e3cda96e1a2161"
       }
     },
     {
@@ -204,17 +204,17 @@
       "is_cover": true,
       "caption": "SJBIT Gallery \u2014 sunlit exhibition colonnade and curved presentation plinth",
       "alt_text": "SJBIT Gallery \u2014 sunlit exhibition colonnade and curved presentation plinth",
-      "width": 2400,
-      "height": 1600,
+      "width": 1280,
+      "height": 800,
       "full": {
         "path": "venues/gallery_01.webp",
-        "size_bytes": 277112,
-        "sha256": "1e2875ba6a6d2003d459a554f278dff2001cacb68fc8b291c4f0c4ea5962c478"
+        "size_bytes": 83218,
+        "sha256": "ea8c3d79027ee3a817af9f22572feb16a1dc1954df9bfbd3b65d6bf0e4a2184c"
       },
       "card": {
         "path": "venues/gallery_01@card.webp",
-        "size_bytes": 18574,
-        "sha256": "32a415b325d8fb49e335d03759c666a4c8ab022af53f6d13df815cd577eb3850"
+        "size_bytes": 21710,
+        "sha256": "2db568248bffad47a10b8f466a202cde7fac43bd28d4ac59263b7ef0128c5812"
       }
     },
     {
@@ -229,13 +229,13 @@
       "height": 1600,
       "full": {
         "path": "venues/gallery_02.webp",
-        "size_bytes": 199946,
-        "sha256": "99223c6a96b2c602b650daf43b951092af5d21299c3e801406f60e6253b96e54"
+        "size_bytes": 166120,
+        "sha256": "161518488bc021fd21e337a72a0fd99eaa120f9818545e16e80c00a5d727032a"
       },
       "card": {
         "path": "venues/gallery_02@card.webp",
-        "size_bytes": 8378,
-        "sha256": "6e0af6962c0f09e545c5a0d73cbf8a1b23996a0a7b34a07486d191f31661052f"
+        "size_bytes": 9812,
+        "sha256": "6344114381f07cb575efed4b0341bd0ce793a9461c0b9cb6ce742a7c584ec864"
       }
     },
     {
@@ -250,13 +250,13 @@
       "height": 1600,
       "full": {
         "path": "venues/gallery_03.webp",
-        "size_bytes": 330696,
-        "sha256": "b246f76ba7f053ecefaf15fece5a2eca088e246243dacccbe09a3f6e70704d28"
+        "size_bytes": 304588,
+        "sha256": "5ea16914521260bea4fcdd676491e2df1790de1b155dd11aaf31a1dd6c2a544f"
       },
       "card": {
         "path": "venues/gallery_03@card.webp",
-        "size_bytes": 23036,
-        "sha256": "3194646bbd5b9c999b41d9ec23f5ed60e3f56670597f58be98ab5ac53bfad4bc"
+        "size_bytes": 26756,
+        "sha256": "e784a5ccee976a7731d3651001f54784854f58d3ed1da0045dece328409dc8f4"
       }
     },
     {
@@ -267,17 +267,17 @@
       "is_cover": true,
       "caption": "Main Auditorium \u2014 grand tiered seating and brass-trimmed proscenium stage",
       "alt_text": "Main Auditorium \u2014 grand tiered seating and brass-trimmed proscenium stage",
-      "width": 2400,
-      "height": 1600,
+      "width": 1280,
+      "height": 800,
       "full": {
         "path": "venues/main_auditorium_01.webp",
-        "size_bytes": 339976,
-        "sha256": "fe08c226d0ab776ce41e27edbb951452a6fd28e1ce38b1c18407d7629ebe7df9"
+        "size_bytes": 149138,
+        "sha256": "56367dcf2fb3918fc8125de2455cc8266bdcca8713659fefef88257efb51d85b"
       },
       "card": {
         "path": "venues/main_auditorium_01@card.webp",
-        "size_bytes": 29680,
-        "sha256": "8a7e8591e1c18e7a8a507e5a826d8d212a9b163e5f8dc31e9cc1d452a7d030d2"
+        "size_bytes": 46382,
+        "sha256": "59af4129c5bc690a6d1620623dd6a360b23c4bf8c119f23c857a79f145aa9f57"
       }
     },
     {
@@ -292,13 +292,13 @@
       "height": 1600,
       "full": {
         "path": "venues/main_auditorium_02.webp",
-        "size_bytes": 194218,
-        "sha256": "a97ddb331f9f24ee1f01726022e49a02c194e3e54e2a251d7a0590e2abd2c7dd"
+        "size_bytes": 163956,
+        "sha256": "37952259fdb13f2511679a80cb6afd8e3e689c109c13a3229b211ff4abe97285"
       },
       "card": {
         "path": "venues/main_auditorium_02@card.webp",
-        "size_bytes": 13506,
-        "sha256": "26776fb42e0f2001b1642d3d778dac7692f475e6cb47c6506469f93a70fcf699"
+        "size_bytes": 15694,
+        "sha256": "eb6936cc2461f996d16f37d89dfc9f0a2c2eebc17ba3441f17c3ab4ea63280b9"
       }
     },
     {
@@ -313,13 +313,13 @@
       "height": 1600,
       "full": {
         "path": "venues/main_auditorium_03.webp",
-        "size_bytes": 214088,
-        "sha256": "989fa98916dec021a6df9734e2807b412362dab77ab1f1d4d256064f836ac4f9"
+        "size_bytes": 188968,
+        "sha256": "6b1d7615d20eee64990460c2e75262e2e47b7007f06b495b67f6db68f36fcd65"
       },
       "card": {
         "path": "venues/main_auditorium_03@card.webp",
-        "size_bytes": 14024,
-        "sha256": "3926ff5ec1a21ddd5c98c354873fc6e5ffed19c130acc429af34d92c047c3627"
+        "size_bytes": 16338,
+        "sha256": "225b04c6207b7c0aed5d821060eed6c4af596fa24946e1d246a7ed41abafe80b"
       }
     },
     {
@@ -330,17 +330,17 @@
       "is_cover": true,
       "caption": "Indoor Stadium \u2014 multi-sport hardwood arena with gallery seating",
       "alt_text": "Indoor Stadium \u2014 multi-sport hardwood arena with gallery seating",
-      "width": 2400,
-      "height": 1600,
+      "width": 1280,
+      "height": 800,
       "full": {
         "path": "venues/stadium_01.webp",
-        "size_bytes": 413216,
-        "sha256": "e41bf93790315bc55232d88de9f64cd061fd42e2c087e081bb294d576ca3bc46"
+        "size_bytes": 131654,
+        "sha256": "1772b1c73c66cee8aeb28c6bc31c0c88ff9988ac0490fa2f7000e92522b159c0"
       },
       "card": {
         "path": "venues/stadium_01@card.webp",
-        "size_bytes": 29044,
-        "sha256": "4f3015dabb094ae632795adac886412c33a35d515be51a54940448d31b2b5b5b"
+        "size_bytes": 34308,
+        "sha256": "901383a5264bd6e5f96ea87fc1f0a347a563d188b70b2ccfcba76d7acc57f707"
       }
     },
     {
@@ -355,13 +355,13 @@
       "height": 1600,
       "full": {
         "path": "venues/stadium_02.webp",
-        "size_bytes": 297594,
-        "sha256": "583b8bfe68201f1cdb2eb7a6e6192d2b94bf42da85b84993be4a05c95079ebec"
+        "size_bytes": 293826,
+        "sha256": "be7978f426d933daac19b8a49e0cf39da091921e300d29ff8cfa1fde8110a583"
       },
       "card": {
         "path": "venues/stadium_02@card.webp",
-        "size_bytes": 22416,
-        "sha256": "c0b382dc6a8fe5eb9cb6c82454ec9f7c18d49407259fcd2c5a6f738a3933c772"
+        "size_bytes": 26650,
+        "sha256": "36f6d9439752e9dd0ae5b1233113bb43b4add42da9cc3b7c98f98e61738128e6"
       }
     },
     {
@@ -376,13 +376,13 @@
       "height": 1600,
       "full": {
         "path": "venues/stadium_03.webp",
-        "size_bytes": 475208,
-        "sha256": "c2a1a920752cd0185b10cbc3ce0eca45d385ebc38321e6fc9c82241560ff8046"
+        "size_bytes": 470702,
+        "sha256": "d8fa3bfa166467232f48303fc043289ab34c0e5f7638fa204b1918cf7e834782"
       },
       "card": {
         "path": "venues/stadium_03@card.webp",
-        "size_bytes": 43136,
-        "sha256": "fa34e4d7761bb58aab41c6b022051aefe2f1298bfde5024eff9273a22fc26a6c"
+        "size_bytes": 50436,
+        "sha256": "2028fd7170737656bf1898d5045f8822993df67b49305dbe5773ddf8e9fc9742"
       }
     }
   ],
@@ -392,17 +392,17 @@
       "addon_slug": "ac-boost",
       "caption": "Extended pre-cooling and high-capacity air-conditioning boost",
       "alt_text": "Extended pre-cooling and high-capacity air-conditioning boost",
-      "width": 1200,
-      "height": 1200,
+      "width": 1024,
+      "height": 1024,
       "full": {
         "path": "addons/ac_boost.webp",
-        "size_bytes": 20814,
-        "sha256": "f82f3bb46374a026822e09513ee29dbf61d95f4d1409b6392880d3b60ae26ec8"
+        "size_bytes": 83016,
+        "sha256": "992295a0d8e8def7b45da4807cf8f5c12477733311054a1837caff11f5cc4693"
       },
       "card": {
         "path": "addons/ac_boost@card.webp",
-        "size_bytes": 7696,
-        "sha256": "0b3af9e76f06b54dca048ea6c228d628f271d5b46b442f1b418c1fa837633466"
+        "size_bytes": 21026,
+        "sha256": "3097a0ef234c09d5a8626ca48d26a3f40961796fd3abc54fd9476d31f26ae34a"
       }
     },
     {
@@ -410,17 +410,17 @@
       "addon_slug": "chairs",
       "caption": "Stackable upholstered banquet and auditorium chairs",
       "alt_text": "Stackable upholstered banquet and auditorium chairs",
-      "width": 1200,
-      "height": 1200,
+      "width": 1024,
+      "height": 1024,
       "full": {
         "path": "addons/chairs.webp",
-        "size_bytes": 51162,
-        "sha256": "4b3d90d822a3758dd59ddb6fc3a34bbe21521062ecb2a392abf00269312828b5"
+        "size_bytes": 80282,
+        "sha256": "6dddfd76c9c4e2f027ede4c377dc4145e3d18c835ab8f492ee600afcd1b8652d"
       },
       "card": {
         "path": "addons/chairs@card.webp",
-        "size_bytes": 13376,
-        "sha256": "03282d9175fcda357a8e940ff6554d635352f3705fab92de05de019ab0d334f2"
+        "size_bytes": 15546,
+        "sha256": "3faacc38f05b12653ee039ec8a1dbcd6dd30fc5cb2084aab7c0651608acfc637"
       }
     },
     {
@@ -428,17 +428,17 @@
       "addon_slug": "lighting",
       "caption": "Programmable warm and cool stage lighting rig",
       "alt_text": "Programmable warm and cool stage lighting rig",
-      "width": 1200,
-      "height": 1200,
+      "width": 1024,
+      "height": 1024,
       "full": {
         "path": "addons/lighting.webp",
-        "size_bytes": 29066,
-        "sha256": "1aa10df5cfe2e0664ba136f8676dca72fc16b1c477924101c929acdf149ac224"
+        "size_bytes": 65758,
+        "sha256": "addf587a86bf8aef3f0c7eba6444d41384e6e27d3c725af271c941b6c79a6052"
       },
       "card": {
         "path": "addons/lighting@card.webp",
-        "size_bytes": 11066,
-        "sha256": "5736632bae7228ff0c33b2d0399a9f8d081b51170b2a2c7948c59d11c2c3057f"
+        "size_bytes": 17518,
+        "sha256": "ba880ed656b50cae8ef8587b691959314c59796e59a1ded203d06f170eee38e5"
       }
     },
     {
@@ -446,17 +446,17 @@
       "addon_slug": "live-stream",
       "caption": "Multi-camera live streaming desk and operator kit",
       "alt_text": "Multi-camera live streaming desk and operator kit",
-      "width": 1200,
-      "height": 1200,
+      "width": 1024,
+      "height": 1024,
       "full": {
         "path": "addons/live_stream.webp",
-        "size_bytes": 37724,
-        "sha256": "c6a686b453b032bbffe0e58fd1659eb00f3a832d7bbe30b84001d0c31cdf94cb"
+        "size_bytes": 60082,
+        "sha256": "b24a283a4f471e3b6569d15f042b2e4861072870e4bdb2265f3580abfc4f9cfe"
       },
       "card": {
         "path": "addons/live_stream@card.webp",
-        "size_bytes": 13590,
-        "sha256": "e8fa65fbb14352be820710e8852e6947ed7aa79454878b5460fea6e1d052a01f"
+        "size_bytes": 19018,
+        "sha256": "c3d63986efdad8897d6f3f6d7e9594fc4e458191ee9c2125b76db2cd3a7411bf"
       }
     },
     {
@@ -464,17 +464,17 @@
       "addon_slug": "podium",
       "caption": "Hardwood lectern podium with dual gooseneck microphones",
       "alt_text": "Hardwood lectern podium with dual gooseneck microphones",
-      "width": 1200,
-      "height": 1200,
+      "width": 1024,
+      "height": 1024,
       "full": {
         "path": "addons/podium.webp",
-        "size_bytes": 28982,
-        "sha256": "8039a632623ca7adde2092fc022497777e6db50cf6897fc07a67af897ddc61cb"
+        "size_bytes": 52874,
+        "sha256": "7ea36e1524d06ded24c4af66bf00f4c47c57b9e21916e3dba2b45627ba5f145a"
       },
       "card": {
         "path": "addons/podium@card.webp",
-        "size_bytes": 8470,
-        "sha256": "68530325d5600069fe18da3d350d3c94237312fd2ca082e312684c85995927a1"
+        "size_bytes": 11812,
+        "sha256": "35ee2b7c669d3f98eded13a393094cd7109c1fe562b11280eeff6cc40ff74330"
       }
     },
     {
@@ -482,17 +482,17 @@
       "addon_slug": "power-backup",
       "caption": "Dedicated diesel generator power backup assurance",
       "alt_text": "Dedicated diesel generator power backup assurance",
-      "width": 1200,
-      "height": 1200,
+      "width": 1024,
+      "height": 1024,
       "full": {
         "path": "addons/power_backup.webp",
-        "size_bytes": 30570,
-        "sha256": "2b334ccdff9ddf4b6dc07f65d9fc71f7ddc888497d88921b8a219e2cde455bf5"
+        "size_bytes": 69714,
+        "sha256": "6453fffa8700f5b344cadf3e889ee76c01dc1243160d637289b1ab4040840607"
       },
       "card": {
         "path": "addons/power_backup@card.webp",
-        "size_bytes": 11172,
-        "sha256": "c5247db449e13fd44f75f1505e36691fb23d9546aa136abcc0c61cd438c9d9fc"
+        "size_bytes": 17012,
+        "sha256": "ccd8b5a90aea9b654e47dca4ccddb052ef35dc08aa0e7f0718671df1ba027dd3"
       }
     },
     {
@@ -500,17 +500,17 @@
       "addon_slug": "projector",
       "caption": "High-lumen laser LCD projector and motorized screen",
       "alt_text": "High-lumen laser LCD projector and motorized screen",
-      "width": 1200,
-      "height": 1200,
+      "width": 1024,
+      "height": 1024,
       "full": {
         "path": "addons/projector.webp",
-        "size_bytes": 22714,
-        "sha256": "6a5bb36172e56064d7807693c8cc910654bfc4af902ca77e9b8d1820c2ebd6eb"
+        "size_bytes": 60008,
+        "sha256": "288501323bbbfb55aae72391408d71dd11f53acc5db5af47500f4c9c8b398fe6"
       },
       "card": {
         "path": "addons/projector@card.webp",
-        "size_bytes": 8004,
-        "sha256": "f5c62d4a36b82621971478e2ba8dc3ccfef3afa100a47186cdb5873f2580a2ff"
+        "size_bytes": 14134,
+        "sha256": "d9ae6b87f61a6e63b24e05abe0aacfd1d17e492da5508c27005b8e63ed8b717f"
       }
     },
     {
@@ -518,17 +518,17 @@
       "addon_slug": "registration-desk",
       "caption": "Linen-draped guest check-in and registration desk",
       "alt_text": "Linen-draped guest check-in and registration desk",
-      "width": 1200,
-      "height": 1200,
+      "width": 1024,
+      "height": 1024,
       "full": {
         "path": "addons/registration_desk.webp",
-        "size_bytes": 14928,
-        "sha256": "674c0ea88c55465197a7c55067a7be361a85d5e63469678dc39e7a1ac74d84cb"
+        "size_bytes": 39200,
+        "sha256": "974f7ad71a8f180c2671e0d00b39a848b4336fc8e713939497bcdb13f286463a"
       },
       "card": {
         "path": "addons/registration_desk@card.webp",
-        "size_bytes": 5262,
-        "sha256": "9ffdc8e4082a8b4c4a1b21489646a651777776cf8afea8166d7ebe4c6e635ca1"
+        "size_bytes": 10004,
+        "sha256": "03833c17f1e0f625945a51ed87505c8cb554babae9d6e7f3902172874b4258d2"
       }
     },
     {
@@ -536,17 +536,17 @@
       "addon_slug": "speakers",
       "caption": "Line-array portable PA speaker pair on stands",
       "alt_text": "Line-array portable PA speaker pair on stands",
-      "width": 1200,
-      "height": 1200,
+      "width": 1024,
+      "height": 1024,
       "full": {
         "path": "addons/speakers.webp",
-        "size_bytes": 80494,
-        "sha256": "f6f81c60bdadc80add083c790dd36026ba12d52b69225e25f12aa3b5112f1cf8"
+        "size_bytes": 57270,
+        "sha256": "e2681c9ab36a9b66a279abf6c609166ed5ec8294454b5ac03d7fcba5b643708f"
       },
       "card": {
         "path": "addons/speakers@card.webp",
-        "size_bytes": 19720,
-        "sha256": "0c939648a2855b99097c1370c62dc0c88dcd25c487967a7ed0922e7bbe3531ac"
+        "size_bytes": 6842,
+        "sha256": "64c132ba9371d88ee4e683a04000b961f9be6c9c70d2b8570eea11a5140edbed"
       }
     },
     {
@@ -554,17 +554,17 @@
       "addon_slug": "stage-extension",
       "caption": "Modular carpeted stage extension deck",
       "alt_text": "Modular carpeted stage extension deck",
-      "width": 1200,
-      "height": 1200,
+      "width": 1024,
+      "height": 1024,
       "full": {
         "path": "addons/stage_extension.webp",
-        "size_bytes": 29076,
-        "sha256": "672620b84c9e74c37e4699f5f9973eccc685abc0b0c7d8b96a9a0389f4176254"
+        "size_bytes": 52446,
+        "sha256": "901e4b2085a7dabf2856d492dc1c98fd7c0537abeacb7d4cbfc26740969c8419"
       },
       "card": {
         "path": "addons/stage_extension@card.webp",
-        "size_bytes": 8028,
-        "sha256": "8f50c1682d808928e99393418706d20c47e62c2a54d6db203362e4e511240389"
+        "size_bytes": 12626,
+        "sha256": "321b0a41c8680566dc3bbd14d10dff0254d320e3b267f8f2444107e7688a320d"
       }
     },
     {
@@ -572,17 +572,17 @@
       "addon_slug": "tables",
       "caption": "Folding conference and catering utility tables",
       "alt_text": "Folding conference and catering utility tables",
-      "width": 1200,
-      "height": 1200,
+      "width": 1024,
+      "height": 1024,
       "full": {
         "path": "addons/tables.webp",
-        "size_bytes": 18936,
-        "sha256": "4c2c3149344de1566632b111f46725e32a9ba06c2354150f3b7abbf0efe403ab"
+        "size_bytes": 29212,
+        "sha256": "23f085e7984ebb038a9f64f71e73a47739938a9d5a3097c499ae15a3eddd0abd"
       },
       "card": {
         "path": "addons/tables@card.webp",
-        "size_bytes": 6128,
-        "sha256": "8e4ba338501d143b915067da823039b47e46890ab40c0d8d923538def9756bd8"
+        "size_bytes": 6996,
+        "sha256": "c26b2e43de58874d71380a56b5865705c7bbd9b07f0f627f76dfc7a462a22efc"
       }
     },
     {
@@ -590,17 +590,17 @@
       "addon_slug": "wireless-mic",
       "caption": "Dual-channel UHF handheld and lapel wireless microphones",
       "alt_text": "Dual-channel UHF handheld and lapel wireless microphones",
-      "width": 1200,
-      "height": 1200,
+      "width": 1024,
+      "height": 1024,
       "full": {
         "path": "addons/wireless_mic.webp",
-        "size_bytes": 25774,
-        "sha256": "ac578feef1f8123046ff5fffe23f7703249aaf143b2dda8ea63a93dc480496a6"
+        "size_bytes": 81342,
+        "sha256": "b7dc032bc25595bd6bac84ac5660dc565b3b205b222ff456feb57bf3183d4e8a"
       },
       "card": {
         "path": "addons/wireless_mic@card.webp",
-        "size_bytes": 9018,
-        "sha256": "53c5f8eabdea47b4cdd7df898f12c7485cce0196a5f4930a953d18a074f604b4"
+        "size_bytes": 17638,
+        "sha256": "d8470406ba24023a5c87d792fd3b91f1b95ca7b982ab66199c52ef1c5999fe1d"
       }
     }
   ]

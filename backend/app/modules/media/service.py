@@ -280,7 +280,11 @@ async def complete_generic_media(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
         ) from exc
 
-    min_side = 128 if payload.purpose in {"logo", "profile_photo", "addon_photo"} else 640
+    min_side = (
+        128
+        if payload.purpose in {"logo", "signature", "profile_photo", "addon_photo"}
+        else 640
+    )
     processed = await process_image_to_storage(
         raw_bytes,
         prefix_key=f"media/{payload.purpose}/{new_uuid7()}",

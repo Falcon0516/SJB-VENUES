@@ -82,6 +82,20 @@ class AppTypography extends ThemeExtension<AppTypography> {
   static const String serifFontFamily = 'Fraunces';
   static const String sansFontFamily = 'Inter';
   static const String fontPackage = 'design_system';
+  static const String packagedSansFontFamily = 'packages/design_system/Inter';
+  static const String packagedSerifFontFamily = 'packages/design_system/Fraunces';
+
+  static List<FontVariation> frauncesVariations(
+    double size, {
+    double weight = 500,
+  }) {
+    return [
+      FontVariation.weight(weight),
+      FontVariation('opsz', size.clamp(9, 144).toDouble()),
+      const FontVariation('SOFT', 45),
+      const FontVariation('WONK', 0),
+    ];
+  }
 
   static TextStyle _fraunces({
     required double size,
@@ -94,12 +108,9 @@ class AppTypography extends ThemeExtension<AppTypography> {
       fontSize: size,
       height: lineHeight / size,
       fontWeight: FontWeight.w500,
-      fontVariations: [
-        const FontVariation.weight(500),
-        FontVariation.opticalSize(size.clamp(9, 144)),
-      ],
+      fontVariations: frauncesVariations(size),
       color: color,
-      letterSpacing: -0.2,
+      letterSpacing: size >= 28 ? -size * 0.025 : -size * 0.02,
     );
   }
 
@@ -194,6 +205,8 @@ extension AppTextStyleX on TextStyle {
       );
 
   TextStyle withColor(Color color) => copyWith(color: color);
+
+  TextStyle get bold => copyWith(fontWeight: FontWeight.w700);
 
   TextStyle get semibold => copyWith(fontWeight: FontWeight.w600);
 

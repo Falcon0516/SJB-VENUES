@@ -42,7 +42,7 @@ class RenterProfileData {
       RenterProfileData(
         name: (json['name'] as String?) ?? 'Meera Kulkarni',
         email: (json['email'] as String?) ?? 'meera.kulkarni@rotarykengeri.org',
-        phone: (json['phone'] as String?) ?? '+919845012345',
+        phone: (json['phone'] as String?) ?? '',
         renterType: RenterType.fromWire(
           (json['renter_type'] as String?) ?? 'external_organisation',
         ),
@@ -250,6 +250,8 @@ class ProfileState {
     this.documents = const <VaultDocumentRecord>[],
     this.payments = const <PaymentHistoryEntry>[],
     this.policies = const <CmsPolicyDocument>[],
+    this.avatarPreviewBytes,
+    this.bannerPreviewBytes,
     this.isLoading = false,
     this.isSaving = false,
     this.isDeleting = false,
@@ -262,6 +264,8 @@ class ProfileState {
   final List<VaultDocumentRecord> documents;
   final List<PaymentHistoryEntry> payments;
   final List<CmsPolicyDocument> policies;
+  final Uint8List? avatarPreviewBytes;
+  final Uint8List? bannerPreviewBytes;
   final bool isLoading;
   final bool isSaving;
   final bool isDeleting;
@@ -274,6 +278,9 @@ class ProfileState {
     List<VaultDocumentRecord>? documents,
     List<PaymentHistoryEntry>? payments,
     List<CmsPolicyDocument>? policies,
+    Uint8List? avatarPreviewBytes,
+    Uint8List? bannerPreviewBytes,
+    bool clearBannerPreviewBytes = false,
     bool? isLoading,
     bool? isSaving,
     bool? isDeleting,
@@ -287,6 +294,10 @@ class ProfileState {
       documents: documents ?? this.documents,
       payments: payments ?? this.payments,
       policies: policies ?? this.policies,
+      avatarPreviewBytes: avatarPreviewBytes ?? this.avatarPreviewBytes,
+      bannerPreviewBytes: clearBannerPreviewBytes
+          ? null
+          : (bannerPreviewBytes ?? this.bannerPreviewBytes),
       isLoading: isLoading ?? this.isLoading,
       isSaving: isSaving ?? this.isSaving,
       isDeleting: isDeleting ?? this.isDeleting,

@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:api_client/src/models/models.dart';
 import 'package:core/core.dart';
 
@@ -99,6 +101,13 @@ abstract interface class BookingsRepository {
     required String purpose,
     required Map<String, int> addonQuantities,
     required String idempotencyKey,
+    List<String>? documentIds,
+    String? layout,
+    String? eventType,
+    String? billingName,
+    String? billingGstin,
+    String? billingStateCode,
+    String? organiserNotes,
   });
 
   Future<Result<CancelEstimateDto, AppFailure>> estimateCancellation(String id);
@@ -146,5 +155,62 @@ abstract interface class MediaRepository {
     required String contentType,
     required int byteSize,
     required bool isPrivateDocument,
+    String? purpose,
+  });
+}
+
+abstract interface class ProfileRepository {
+  Future<Result<UserProfileDto, AppFailure>> getProfile();
+
+  Future<Result<UserProfileDto, AppFailure>> updateProfile({
+    String? name,
+    String? email,
+    String? phone,
+    RenterType? renterType,
+    String? organisationName,
+    String? profession,
+    String? organisationDescription,
+    String? gstin,
+    String? billingStateCode,
+    String? billingStateName,
+    String? billingAddress,
+    String? photoUrl,
+    String? bannerUrl,
+    String? locale,
+    Map<String, dynamic>? extra,
+  });
+
+  Future<Result<UploadedUserMediaDto, AppFailure>> uploadProfileMedia({
+    required Uint8List bytes,
+    required String fileName,
+    required String contentType,
+    String purpose = 'profile_photo',
+    void Function(double progress)? onProgress,
+  });
+
+  Future<Result<DocumentRecordDto, AppFailure>> uploadDocument({
+    required Uint8List bytes,
+    required String fileName,
+    required String contentType,
+    DocumentKind kind = DocumentKind.other,
+    String? bookingId,
+    void Function(double progress)? onProgress,
+  });
+
+  Future<Result<List<DocumentRecordDto>, AppFailure>> listDocuments();
+
+  Future<Result<void, AppFailure>> deleteDocument(String documentId);
+
+  String documentDownloadUrl(String documentId);
+
+  String bookingInvoicePdfUrl(String bookingId, {String? kind});
+
+  Future<Result<Uint8List, AppFailure>> downloadDocumentBytes(
+    String documentId,
+  );
+
+  Future<Result<Uint8List, AppFailure>> downloadBookingInvoicePdf(
+    String bookingId, {
+    String? kind,
   });
 }

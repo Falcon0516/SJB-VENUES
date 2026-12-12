@@ -29,6 +29,13 @@ class ApiConfig {
   final Duration receiveTimeout;
   final bool enableDebugLogs;
   final int maxRetries;
+
+  /// Origin base URL with `/api/v1` and trailing slashes stripped.
+  String get originBaseUrl => normalizeOriginBaseUrl(baseUrl);
+
+  /// Normalizes relative or leaked localhost asset/proxy URLs against [originBaseUrl].
+  String normalizeAssetUrl(String url) =>
+      normalizeRemoteUrl(url, originBaseUrl: originBaseUrl);
 }
 
 /// Generates a unique `Idempotency-Key` UUID v4 per submit attempt.

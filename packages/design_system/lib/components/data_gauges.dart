@@ -44,22 +44,41 @@ class CircularGauge extends StatelessWidget {
     required this.percentage,
     this.size = 56,
     this.label,
+    this.textColor,
+    this.trackColor,
+    this.activeColor,
     super.key,
   });
 
   final int percentage;
   final double size;
   final String? label;
+  final Color? textColor;
+  final Color? trackColor;
+  final Color? activeColor;
 
   @override
   Widget build(BuildContext context) {
+    final c = context.colors;
+    final onDark = context.isOnDarkSurface;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        MatchGauge(percentage: percentage, size: size),
+        MatchGauge(
+          percentage: percentage,
+          size: size,
+          textColor: textColor,
+          trackColor: trackColor,
+          activeColor: activeColor,
+        ),
         if (label != null) ...[
           SizedBox(height: context.space.xxs),
-          Text(label!, style: context.text.caption),
+          Text(
+            label!,
+            style: context.text.caption.withColor(
+              textColor ?? (onDark ? c.onNavyMuted : c.inkMuted),
+            ),
+          ),
         ],
       ],
     );

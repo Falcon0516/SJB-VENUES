@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:api_client/api_client.dart';
 import 'package:core/core.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:staff_console/features/shell/data/http_staff_console_repository.dart';
 import 'package:staff_console/features/shell/domain/staff_console_models.dart';
@@ -174,6 +175,45 @@ abstract interface class StaffConsoleRepository {
 
   Future<Result<StaffReconciliationSummary, AppFailure>> getReconciliation(
     DateTime dateIst, {
+    required StaffMeDto? staffMe,
+  });
+
+  Future<Result<StaffBookingDocument, AppFailure>> verifyDocument({
+    required String bookingId,
+    required String documentId,
+    required bool verified,
+    required StaffMeDto? staffMe,
+    String? note,
+  });
+
+  Future<Result<Uint8List, AppFailure>> downloadDocumentBytes({
+    required String documentId,
+    required StaffMeDto? staffMe,
+    String? fallbackUrl,
+  });
+
+  Future<Result<void, AppFailure>> refundPayment({
+    required String paymentId,
+    required int amountPaise,
+    required String reason,
+    required StaffMeDto? staffMe,
+  });
+
+  Future<Result<void, AppFailure>> releaseDeposit({
+    required String depositId,
+    required int deductionPaise,
+    required StaffMeDto? staffMe,
+    String? notes,
+  });
+
+  Future<Result<void, AppFailure>> reissueInvoice({
+    required String invoiceId,
+    required String reason,
+    required StaffMeDto? staffMe,
+  });
+
+  Future<Result<Uint8List, AppFailure>> downloadInvoicePdfBytes({
+    required String invoiceId,
     required StaffMeDto? staffMe,
   });
 
@@ -2598,5 +2638,224 @@ class FakeStaffConsoleRepository implements StaffConsoleRepository {
       );
     }
     return const Result.ok(null);
+  }
+
+  @override
+  Future<Result<StaffBookingDocument, AppFailure>> verifyDocument({
+    required String bookingId,
+    required String documentId,
+    required bool verified,
+    required StaffMeDto? staffMe,
+    String? note,
+  }) async {
+    if (simulatedOffline) return const Result.err(OfflineFailure());
+    if (!_hasPermission(staffMe, PermissionCode.bookingsApprove) &&
+        !_hasPermission(staffMe, PermissionCode.usersManage)) {
+      return const Result.err(ForbiddenFailure());
+    }
+    await _ensureSeeded();
+    final existing = _bookings[bookingId];
+    if (existing != null) {
+      StaffBookingDocument? matched;
+      final nextDocs = <StaffBookingDocument>[];
+      for (final d in existing.documents) {
+        if (d.id == documentId) {
+          matched = StaffBookingDocument(
+            id: d.id,
+            kind: d.kind,
+            filename: d.filename,
+            mime: d.mime,
+            sizeBytes: d.sizeBytes,
+            status: verified ? DocumentStatus.verified : DocumentStatus.rejected,
+            previewUrl: d.previewUrl,
+            summaryNote: (note?.trim().isNotEmpty ?? false)
+                ? note!.trim()
+                : d.summaryNote,
+          );
+          nextDocs.add(matched);
+        } else {
+          nextDocs.add(d);
+        }
+      }
+      if (matched != null) {
+        _bookings[bookingId] = StaffConsoleBooking(
+          id: existing.id,
+          referenceCode: existing.referenceCode,
+          venueId: existing.venueId,
+          venueName: existing.venueName,
+          venueCapacity: existing.venueCapacity,
+          venueThumbUrl: existing.venueThumbUrl,
+          eventName: existing.eventName,
+          eventType: existing.eventType,
+          purpose: existing.purpose,
+          layoutLabel: existing.layoutLabel,
+          renterId: existing.renterId,
+          renterName: existing.renterName,
+          organisationName: existing.organisationName,
+          renterCategory: existing.renterCategory,
+          renterVerified: existing.renterVerified,
+          renterEmail: existing.renterEmail,
+          renterPhone: existing.renterPhone,
+          renterGstin: existing.renterGstin,
+          startsAtUtc: existing.startsAtUtc,
+          endsAtUtc: existing.endsAtUtc,
+          attendees: existing.attendees,
+          totalPayablePaise: existing.totalPayablePaise,
+          status: existing.status,
+          version: existing.version,
+          needsPrincipal: existing.needsPrincipal,
+          escalationReasons: existing.escalationReasons,
+          approvalProgress: existing.approvalProgress,
+          checks: existing.checks,
+          quote: existing.quote,
+          addons: existing.addons,
+          documents: nextDocs,
+          renterHistory: existing.renterHistory,
+          timeline: existing.timeline,
+          notes: existing.notes,
+          callLogs: existing.callLogs,
+          createdAtUtc: existing.createdAtUtc,
+          slaTargetHours: existing.slaTargetHours,
+          paymentDeadlineHours: existing.paymentDeadlineHours,
+          paymentDeadlineUtc: existing.paymentDeadlineUtc,
+          conditions: existing.conditions,
+          rejectionReason: existing.rejectionReason,
+          decidedByName: existing.decidedByName,
+          decidedByRole: existing.decidedByRole,
+          decidedAtUtc: existing.decidedAtUtc,
+          isNewRealtime: existing.isNewRealtime,
+        );
+        return Result.ok(matched);
+      }
+    }
+    return Result.ok(
+      StaffBookingDocument(
+        id: documentId,
+        kind: DocumentKind.other,
+        filename: 'document.pdf',
+        mime: 'application/pdf',
+        sizeBytes: 1024,
+        status: verified ? DocumentStatus.verified : DocumentStatus.rejected,
+        previewUrl: '',
+        summaryNote: note,
+      ),
+    );
+  }
+
+  @override
+  Future<Result<Uint8List, AppFailure>> downloadDocumentBytes({
+    required String documentId,
+    required StaffMeDto? staffMe,
+    String? fallbackUrl,
+  }) async {
+    if (simulatedOffline) return const Result.err(OfflineFailure());
+    return Result.ok(
+      Uint8List.fromList(
+        '%PDF-1.4\n% SJB Venue Hub Document ($documentId)\n'.codeUnits,
+      ),
+    );
+  }
+
+  @override
+  Future<Result<void, AppFailure>> refundPayment({
+    required String paymentId,
+    required int amountPaise,
+    required String reason,
+    required StaffMeDto? staffMe,
+  }) async {
+    if (simulatedOffline) return const Result.err(OfflineFailure());
+    if (!_hasPermission(staffMe, PermissionCode.paymentsRefund)) {
+      return const Result.err(ForbiddenFailure());
+    }
+    if (reason.trim().length < 3 || amountPaise <= 0) {
+      return const Result.err(
+        ValidationFailure(message: 'Enter a valid refund amount and reason.'),
+      );
+    }
+    await _ensureSeeded();
+    final idx = _payments.indexWhere((p) => p.id == paymentId);
+    if (idx >= 0) {
+      final p = _payments[idx];
+      _payments[idx] = StaffPaymentRecord(
+        id: p.id,
+        bookingId: p.bookingId,
+        bookingReference: p.bookingReference,
+        venueName: p.venueName,
+        renterName: p.renterName,
+        amountPaise: p.amountPaise,
+        status: PaymentStatus.refunded,
+        method: p.method,
+        createdAtUtc: p.createdAtUtc,
+        capturedAtUtc: p.capturedAtUtc,
+        providerOrderId: p.providerOrderId,
+      );
+    }
+    return const Result.ok(null);
+  }
+
+  @override
+  Future<Result<void, AppFailure>> releaseDeposit({
+    required String depositId,
+    required int deductionPaise,
+    required StaffMeDto? staffMe,
+    String? notes,
+  }) async {
+    if (simulatedOffline) return const Result.err(OfflineFailure());
+    if (!_hasPermission(staffMe, PermissionCode.depositsRelease)) {
+      return const Result.err(ForbiddenFailure());
+    }
+    await _ensureSeeded();
+    final idx = _deposits.indexWhere((d) => d.id == depositId);
+    if (idx >= 0) {
+      final d = _deposits[idx];
+      final released = (d.amountPaise - deductionPaise).clamp(0, d.amountPaise);
+      _deposits[idx] = StaffDepositRecord(
+        id: d.id,
+        bookingId: d.bookingId,
+        bookingReference: d.bookingReference,
+        venueName: d.venueName,
+        renterName: d.renterName,
+        amountPaise: d.amountPaise,
+        status: DepositStatus.released,
+        eventEndsAtUtc: d.eventEndsAtUtc,
+        eligibleAtUtc: d.eligibleAtUtc,
+        isDue: false,
+        releasedAmountPaise: released,
+      );
+    }
+    return const Result.ok(null);
+  }
+
+  @override
+  Future<Result<void, AppFailure>> reissueInvoice({
+    required String invoiceId,
+    required String reason,
+    required StaffMeDto? staffMe,
+  }) async {
+    if (simulatedOffline) return const Result.err(OfflineFailure());
+    if (!_hasPermission(staffMe, PermissionCode.invoicesReissue)) {
+      return const Result.err(ForbiddenFailure());
+    }
+    if (reason.trim().length < 5) {
+      return const Result.err(
+        ValidationFailure(message: 'Provide a reason for invoice reissue.'),
+      );
+    }
+    return const Result.ok(null);
+  }
+
+  @override
+  Future<Result<Uint8List, AppFailure>> downloadInvoicePdfBytes({
+    required String invoiceId,
+    required StaffMeDto? staffMe,
+  }) async {
+    if (simulatedOffline) return const Result.err(OfflineFailure());
+    await _ensureSeeded();
+    return Result.ok(
+      Uint8List.fromList(
+        '%PDF-1.4\n% SJB Institute of Technology Tax Invoice ($invoiceId)\n'
+            .codeUnits,
+      ),
+    );
   }
 }

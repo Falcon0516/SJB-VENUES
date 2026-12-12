@@ -298,9 +298,10 @@ async def list_public_venues(
     cursor: str | None = None,
     limit: int = 20,
 ) -> CursorPage[VenueSummaryRead]:
+    normalized_cat = repository.normalize_venue_category(category)
     cache_key = (
         f"{VENUES_LIST_CACHE_PREFIX}{capacity}:{selected_date}:{available_only}:{pricing_mode}:"
-        f"{','.join(sorted(facilities or []))}:{min_price_paise}:{max_price_paise}:{category}:{q}:{sort}:{cursor}:{limit}"
+        f"{','.join(sorted(facilities or []))}:{min_price_paise}:{max_price_paise}:{normalized_cat}:{q}:{sort}:{cursor}:{limit}"
     )
     cached = await redis.get(cache_key)
     if cached is not None:
@@ -309,7 +310,7 @@ async def list_public_venues(
     venues = await repository.list_venues(
         db,
         active_only=True,
-        category=category,
+        category=normalized_cat,
         min_capacity=capacity,
         facility_slugs=facilities,
         search_query=q,
@@ -526,6 +527,7 @@ async def _serialize_venue_detail(
                 min_qty=a.min_qty,
                 max_qty=va.max_qty_override if va.max_qty_override is not None else a.max_qty,
                 stock=a.stock,
+                available_stock=a.stock,
                 is_included=va.is_included,
                 default_tags=list(a.default_tags),
             )

@@ -1,16 +1,20 @@
-"""Media pipeline API router."""
+"""Media pipeline API router and public media proxy."""
 
+import mimetypes
 import uuid
+from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Depends, Request, status
+from botocore.exceptions import ClientError
+from fastapi import APIRouter, Depends, Request, Response, status
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.registry import AdapterRegistry, get_adapters
 from app.core.config import Settings, get_settings
 from app.core.database import get_db
-from app.core.enums import PermissionCode
+from app.core.enums import ErrorCode, PermissionCode
+from app.core.errors import AppError
 from app.core.redis import get_redis
 from app.modules.media import service
 from app.modules.media.schemas import (
@@ -25,7 +29,78 @@ from app.modules.media.schemas import (
 )
 from app.modules.rbac.deps import StaffContext, require_any_permission, require_permission
 
+public_router = APIRouter(tags=["Public Media"])
 admin_router = APIRouter(prefix="/admin", tags=["Admin Media"])
+
+_MEDIA_MIME_BY_EXT: dict[str, str] = {
+    ".webp": "image/webp",
+    ".avif": "image/avif",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".svg": "image/svg+xml",
+    ".mp4": "video/mp4",
+    ".webm": "video/webm",
+}
+
+
+def _guess_public_media_mime(key: str) -> str:
+    ext = Path(key).suffix.lower()
+    if ext in _MEDIA_MIME_BY_EXT:
+        return _MEDIA_MIME_BY_EXT[ext]
+    guessed, _ = mimetypes.guess_type(key)
+    return guessed or "application/octet-stream"
+
+
+def _sanitize_public_media_key(raw_key: str) -> str:
+    clean_key = raw_key.lstrip("/")
+    if not clean_key or "\\" in clean_key or "\x00" in clean_key:
+        raise AppError(
+            ErrorCode.NOT_FOUND,
+            "Media object not found.",
+            status_code=status.HTTP_404_NOT_FOUND,
+        )
+    parts = clean_key.split("/")
+    if any(part in {"", ".", ".."} for part in parts):
+        raise AppError(
+            ErrorCode.NOT_FOUND,
+            "Media object not found.",
+            status_code=status.HTTP_404_NOT_FOUND,
+        )
+    return clean_key
+
+
+@public_router.api_route("/public-media/{key:path}", methods=["GET", "HEAD"])
+async def proxy_public_media(
+    key: str,
+    adapters: AdapterRegistry = Depends(get_adapters),
+    settings: Settings = Depends(get_settings),
+) -> Response:
+    """Stream public object-storage media over the API host without requiring direct MinIO port access."""
+    clean_key = _sanitize_public_media_key(key)
+    try:
+        data = await adapters.storage.get_bytes(bucket=settings.s3_bucket, key=clean_key)
+    except KeyError as exc:
+        raise AppError(
+            ErrorCode.NOT_FOUND,
+            "Media object not found.",
+            status_code=status.HTTP_404_NOT_FOUND,
+        ) from exc
+    except ClientError as exc:
+        code = str(exc.response.get("Error", {}).get("Code", ""))
+        if code in {"NoSuchKey", "NoSuchBucket", "404", "NotFound"}:
+            raise AppError(
+                ErrorCode.NOT_FOUND,
+                "Media object not found.",
+                status_code=status.HTTP_404_NOT_FOUND,
+            ) from exc
+        raise
+    return Response(
+        content=data,
+        media_type=_guess_public_media_mime(clean_key),
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
 
 
 @admin_router.post("/media/presign", response_model=MediaPresignResponse)
@@ -37,6 +112,7 @@ async def presign_media_upload(
             PermissionCode.CATALOG_EDIT,
             PermissionCode.CONTENT_EDIT,
             PermissionCode.BRANDING_EDIT,
+            PermissionCode.CONFIG_TAX_INVOICE,
         )
     ),
     adapters: AdapterRegistry = Depends(get_adapters),
@@ -54,6 +130,7 @@ async def complete_generic_media_upload(
             PermissionCode.CATALOG_EDIT,
             PermissionCode.CONTENT_EDIT,
             PermissionCode.BRANDING_EDIT,
+            PermissionCode.CONFIG_TAX_INVOICE,
         )
     ),
     adapters: AdapterRegistry = Depends(get_adapters),

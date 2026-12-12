@@ -16,6 +16,7 @@ class DynamicFormRenderer extends StatefulWidget {
     this.onSubmit,
     this.submitLabel = 'Continue',
     this.onPickImage,
+    this.onPickImageAsync,
     super.key,
   });
 
@@ -26,6 +27,7 @@ class DynamicFormRenderer extends StatefulWidget {
   final VoidCallback? onSubmit;
   final String submitLabel;
   final Future<String?> Function(String fieldKey)? onPickImage;
+  final Future<String?> Function(DynamicFormField field)? onPickImageAsync;
 
   @override
   State<DynamicFormRenderer> createState() => _DynamicFormRendererState();
@@ -282,16 +284,71 @@ class _DynamicFormRendererState extends State<DynamicFormRenderer> {
               Text(field.helpText!, style: t.caption),
             ],
             SizedBox(height: s.sm),
-            ResponsiveGrid(
-              expandedColumns: 2,
-              children: [
-                for (final opt in field.options)
-                  _OptionChoiceCard(
-                    option: opt,
-                    selected: value == opt.value,
-                    onTap: () => _updateAnswer(field.key, opt.value),
-                  ),
-              ],
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final availableWidth = constraints.maxWidth.isFinite
+                    ? constraints.maxWidth
+                    : MediaQuery.sizeOf(context).width;
+                if (availableWidth < 540) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (var i = 0; i < field.options.length; i++) ...[
+                        _OptionChoiceCard(
+                          option: field.options[i],
+                          selected: value == field.options[i].value,
+                          onTap: () => _updateAnswer(
+                            field.key,
+                            field.options[i].value,
+                          ),
+                        ),
+                        if (i < field.options.length - 1)
+                          SizedBox(height: s.sm),
+                      ],
+                    ],
+                  );
+                }
+
+                final rows = <List<DynamicFieldOption>>[];
+                for (var i = 0; i < field.options.length; i += 2) {
+                  rows.add(
+                    field.options.sublist(
+                      i,
+                      (i + 2) > field.options.length
+                          ? field.options.length
+                          : i + 2,
+                    ),
+                  );
+                }
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var r = 0; r < rows.length; r++) ...[
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          for (var col = 0; col < 2; col++) ...[
+                            Expanded(
+                              child: col < rows[r].length
+                                  ? _OptionChoiceCard(
+                                      option: rows[r][col],
+                                      selected: value == rows[r][col].value,
+                                      onTap: () => _updateAnswer(
+                                        field.key,
+                                        rows[r][col].value,
+                                      ),
+                                    )
+                                  : const SizedBox.shrink(),
+                            ),
+                            if (col == 0) SizedBox(width: s.md),
+                          ],
+                        ],
+                      ),
+                      if (r < rows.length - 1) SizedBox(height: s.md),
+                    ],
+                  ],
+                );
+              },
             ),
             if (error != null) ...[
               SizedBox(height: s.xs),
@@ -343,38 +400,16 @@ class _DynamicFormRendererState extends State<DynamicFormRenderer> {
           errorText: error,
           onChanged: (v) => _updateAnswer(field.key, v.round()),
         ),
-      DynamicFieldType.imageUpload => Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(field.label, style: t.caption.semibold.withColor(c.ink)),
-            SizedBox(height: s.xs),
-            Row(
-              children: [
-                AppSecondaryButton(
-                  label: value == null ? 'Upload image' : 'Replace image',
-                  leadingIcon: AppIcons.upload,
-                  onPressed: () async {
-                    if (widget.onPickImage != null) {
-                      final url = await widget.onPickImage!(field.key);
-                      if (url != null) _updateAnswer(field.key, url);
-                    } else {
-                      _updateAnswer(field.key, 'uploaded://${field.key}.webp');
-                    }
-                  },
-                ),
-                if (value != null) ...[
-                  SizedBox(width: s.sm),
-                  Expanded(
-                    child: Text(
-                      value.toString(),
-                      style: t.caption,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ],
+      DynamicFieldType.imageUpload => _ImageUploadField(
+          field: field,
+          value: value?.toString(),
+          errorText: error,
+          onPick: widget.onPickImageAsync != null
+              ? () => widget.onPickImageAsync!(field)
+              : widget.onPickImage != null
+                  ? () => widget.onPickImage!(field.key)
+                  : null,
+          onChanged: (nextUrl) => _updateAnswer(field.key, nextUrl),
         ),
     };
   }
@@ -428,43 +463,333 @@ class _OptionChoiceCard extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         borderRadius: r.mdBorder,
-        child: Padding(
-          padding: EdgeInsets.all(s.md),
-          child: Row(
-            children: [
-              if (icon != null) ...[
-                AppIcon(
-                  icon,
-                  size: 20,
-                  color: selected ? c.brass500 : c.inkMuted,
-                ),
-                SizedBox(width: s.sm),
-              ],
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      option.label,
-                      style: context.text.body.semibold.withColor(
-                        selected ? c.onNavy : c.ink,
-                      ),
-                    ),
-                    if (option.description != null)
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: s.minTouchTarget),
+          child: Padding(
+            padding: EdgeInsets.all(s.md),
+            child: Row(
+              children: [
+                if (icon != null) ...[
+                  AppIcon(
+                    icon,
+                    size: 20,
+                    color: selected ? c.brass500 : c.inkMuted,
+                  ),
+                  SizedBox(width: s.sm),
+                ],
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
                       Text(
-                        option.description!,
-                        style: context.text.caption.withColor(
-                          selected ? c.onNavyMuted : c.inkMuted,
+                        option.label,
+                        softWrap: true,
+                        style: context.text.body.semibold.withColor(
+                          selected ? c.onNavy : c.ink,
                         ),
                       ),
-                  ],
+                      if (option.description != null) ...[
+                        SizedBox(height: s.xxs),
+                        Text(
+                          option.description!,
+                          softWrap: true,
+                          style: context.text.caption.withColor(
+                            selected ? c.onNavyMuted : c.inkMuted,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
-              ),
-              if (selected) AppIcon(AppIcons.check, size: 16, color: c.brass500),
-            ],
+                if (selected) ...[
+                  SizedBox(width: s.xs),
+                  AppIcon(AppIcons.check, size: 16, color: c.brass500),
+                ],
+              ],
+            ),
           ),
         ),
       ),
+    );
+  }
+}
+
+class _ImageUploadField extends StatefulWidget {
+  const _ImageUploadField({
+    required this.field,
+    required this.value,
+    required this.onPick,
+    required this.onChanged,
+    this.errorText,
+  });
+
+  final DynamicFieldSchema field;
+  final String? value;
+  final Future<String?> Function()? onPick;
+  final ValueChanged<String?> onChanged;
+  final String? errorText;
+
+  @override
+  State<_ImageUploadField> createState() => _ImageUploadFieldState();
+}
+
+class _ImageUploadFieldState extends State<_ImageUploadField> {
+  bool _isUploading = false;
+  String? _pickerMessage;
+
+  String? get _effectiveUrl {
+    final trimmed = widget.value?.trim();
+    if (trimmed == null || trimmed.isEmpty) return null;
+    return trimmed;
+  }
+
+  Future<void> _handlePick() async {
+    if (_isUploading) return;
+    final pick = widget.onPick;
+    if (pick == null) {
+      setState(() {
+        _pickerMessage = 'Image upload is not wired for this field.';
+      });
+      return;
+    }
+
+    setState(() {
+      _isUploading = true;
+      _pickerMessage = null;
+    });
+    try {
+      final url = await pick();
+      if (!mounted) return;
+      final clean = url?.trim();
+      if (clean != null && clean.isNotEmpty) {
+        widget.onChanged(clean);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isUploading = false);
+      }
+    }
+  }
+
+  String _displayName(String url) {
+    final parsed = Uri.tryParse(url);
+    if (parsed != null && parsed.pathSegments.isNotEmpty) {
+      final last = parsed.pathSegments.last.trim();
+      if (last.isNotEmpty) return last;
+    }
+    return url;
+  }
+
+  Widget _thumbFallback(BuildContext context) {
+    final c = context.colors;
+    return ColoredBox(
+      color: c.ivory100,
+      child: Center(
+        child: AppIcon(AppIcons.image, size: 22, color: c.inkMuted),
+      ),
+    );
+  }
+
+  Widget _buildThumbnail(BuildContext context, String url) {
+    if (url.startsWith('http://') || url.startsWith('https://')) {
+      return Image.network(
+        url,
+        fit: BoxFit.cover,
+        errorBuilder: (_, __, ___) => _thumbFallback(context),
+      );
+    }
+    if (url.startsWith('asset://')) {
+      final raw = url.substring('asset://'.length);
+      if (raw.startsWith('packages/design_system/')) {
+        return Image.asset(
+          raw.substring('packages/design_system/'.length),
+          package: 'design_system',
+          fit: BoxFit.cover,
+          errorBuilder: (_, __, ___) => _thumbFallback(context),
+        );
+      }
+      return Image.asset(
+        raw,
+        fit: BoxFit.cover,
+        errorBuilder: (_, __, ___) => _thumbFallback(context),
+      );
+    }
+    if (url.startsWith('data:image/')) {
+      final data = Uri.tryParse(url)?.data;
+      if (data != null) {
+        return Image.memory(
+          data.contentAsBytes(),
+          fit: BoxFit.cover,
+          errorBuilder: (_, __, ___) => _thumbFallback(context),
+        );
+      }
+    }
+    return _thumbFallback(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.text;
+    final s = context.space;
+    final r = context.radii;
+    final url = _effectiveUrl;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Flexible(
+              child: Text(
+                widget.field.label,
+                style: t.caption.semibold.withColor(c.ink),
+              ),
+            ),
+            if (widget.field.required)
+              Text(' *', style: t.caption.semibold.withColor(c.brass500)),
+          ],
+        ),
+        SizedBox(height: s.xs),
+        if (url == null)
+          Container(
+            padding: EdgeInsets.all(s.md),
+            decoration: BoxDecoration(
+              color: c.ivory100,
+              borderRadius: r.mdBorder,
+              border: Border.all(
+                color: widget.errorText != null ? c.danger : c.line,
+              ),
+            ),
+            child: Wrap(
+              spacing: s.md,
+              runSpacing: s.sm,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              alignment: WrapAlignment.spaceBetween,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        color: c.surface,
+                        borderRadius: r.smBorder,
+                        border: Border.all(color: c.line),
+                      ),
+                      child: Center(
+                        child: AppIcon(
+                          AppIcons.image,
+                          size: 20,
+                          color: c.inkMuted,
+                        ),
+                      ),
+                    ),
+                    SizedBox(width: s.sm),
+                    Flexible(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'No image selected',
+                            style: t.body.medium.withColor(c.ink),
+                          ),
+                          if (widget.field.helpText != null &&
+                              widget.field.helpText!.isNotEmpty)
+                            Text(
+                              widget.field.helpText!,
+                              style: t.caption.withColor(c.inkMuted),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                AppSecondaryButton(
+                  label: _isUploading ? 'Uploading...' : 'Upload image',
+                  leadingIcon: AppIcons.upload,
+                  isLoading: _isUploading,
+                  onPressed: _handlePick,
+                ),
+              ],
+            ),
+          )
+        else
+          Container(
+            padding: EdgeInsets.all(s.sm),
+            decoration: BoxDecoration(
+              color: c.surface,
+              borderRadius: r.mdBorder,
+              border: Border.all(
+                color: widget.errorText != null ? c.danger : c.line,
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    ClipRRect(
+                      borderRadius: r.smBorder,
+                      child: SizedBox(
+                        width: 56,
+                        height: 56,
+                        child: _buildThumbnail(context, url),
+                      ),
+                    ),
+                    SizedBox(width: s.sm),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'Image attached',
+                            style: t.body.semibold.withColor(c.ink),
+                          ),
+                          SizedBox(height: s.xxs),
+                          Text(
+                            _displayName(url),
+                            style: t.caption.withColor(c.inkMuted),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ),
+                    ),
+                    AppIconButton(
+                      icon: AppIcons.trash,
+                      tooltip: 'Remove image',
+                      color: c.danger,
+                      onPressed:
+                          _isUploading ? null : () => widget.onChanged(null),
+                    ),
+                  ],
+                ),
+                SizedBox(height: s.xs),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: AppSecondaryButton(
+                    label: _isUploading ? 'Uploading...' : 'Replace image',
+                    leadingIcon: AppIcons.upload,
+                    isLoading: _isUploading,
+                    onPressed: _handlePick,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        if (widget.errorText != null && widget.errorText!.isNotEmpty) ...[
+          SizedBox(height: s.xxs),
+          Text(widget.errorText!, style: t.caption.withColor(c.danger)),
+        ] else if (_pickerMessage != null) ...[
+          SizedBox(height: s.xxs),
+          Text(_pickerMessage!, style: t.caption.withColor(c.warning)),
+        ],
+      ],
     );
   }
 }

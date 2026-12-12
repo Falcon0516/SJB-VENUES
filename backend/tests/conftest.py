@@ -319,6 +319,9 @@ def test_settings(test_db_url: str) -> Settings:
         test_database_url=test_db_url,
         redis_url=_get_test_redis_url(),
         secret_key="test-secret-key-for-automated-pytest-suite-minimum-32-bytes",
+        public_base_url="http://localhost:8000",
+        s3_public_endpoint="http://localhost:9000",
+        cdn_base_url="http://localhost:9000/public-media",
     )
 
 

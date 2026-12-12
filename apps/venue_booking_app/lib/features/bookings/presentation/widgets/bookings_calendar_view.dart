@@ -3,6 +3,8 @@ import 'package:core/core.dart';
 import 'package:design_system/design_system.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:venue_booking_app/features/booking_flow/presentation/widgets/booking_flow_assets.dart';
+import 'package:venue_booking_app/features/splash/presentation/widgets/atrium_asset_video.dart';
 
 /// Month calendar view for Bookings with status-coloured dots per day
 /// and tap-to-filter event cards below.
@@ -210,10 +212,14 @@ class _BookingsCalendarViewState extends State<BookingsCalendarView> {
           title: DateFormat('EEE, d MMM yyyy').format(activeDay),
           showTopRule: false,
           child: dayEvents.isEmpty
-              ? const EmptyStateView(
+              ? EmptyStateView(
                   title: 'No bookings on this date',
                   message: 'Tap another highlighted date on the calendar above.',
                   icon: AppIcons.calendar,
+                  illustration: AtriumEmptyIllustration(
+                    objectAssetPath: A08Assets.objectCard('calendar_block'),
+                    height: 112,
+                  ),
                 )
               : Column(
                   children: [

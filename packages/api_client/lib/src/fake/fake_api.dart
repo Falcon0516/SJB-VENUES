@@ -1,5 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
+import 'package:api_client/src/http/http_common.dart';
 import 'package:api_client/src/models/models.dart';
 import 'package:api_client/src/repositories/repositories.dart';
 import 'package:core/core.dart';
@@ -17,7 +20,8 @@ class FakeApi
         CustomiserRepository,
         FormsRepository,
         StaffRepository,
-        MediaRepository {
+        MediaRepository,
+        ProfileRepository {
   FakeApi({
     AppClock clock = const SystemAppClock(),
     this.simulatedDelay = Duration.zero,
@@ -30,9 +34,11 @@ class FakeApi
 
   late final List<VenueDetailDto> _venues;
   late final List<BookingDetailDto> _bookings;
+  late final List<DocumentRecordDto> _documents;
   final Map<String, BookingDetailDto> _idempotentBookings = {};
   late StaffMeDto _currentStaffMe;
   late AuthUserDto _currentRenter;
+  late UserProfileDto _currentProfile;
 
   Future<void> _pause() async {
     if (simulatedDelay > Duration.zero) {
@@ -54,6 +60,48 @@ class FakeApi
       profession: 'Programme Convenor',
       billingStateCode: '29',
     );
+
+    _currentProfile = UserProfileDto(
+      id: _currentRenter.id,
+      name: _currentRenter.name,
+      email: _currentRenter.email,
+      phone: _currentRenter.phone,
+      renterType: _currentRenter.renterType ?? RenterType.externalOrganisation,
+      organisationName: _currentRenter.organisationName,
+      profession: _currentRenter.profession,
+      organisationDescription:
+          'Community service and civic leadership chapter serving West Bengaluru.',
+      gstin: _currentRenter.gstin,
+      billingStateCode: _currentRenter.billingStateCode,
+      billingStateName: 'Karnataka',
+      photoUrl: 'asset://assets/decor/objects/pass_card@card.webp',
+      locale: _currentRenter.locale,
+      isVerified: _currentRenter.isVerified,
+    );
+
+    final seededDocAt = _clock.nowUtc().subtract(const Duration(days: 6));
+    _documents = [
+      DocumentRecordDto(
+        id: 'vault-doc-1',
+        kind: DocumentKind.orgLetter,
+        fileName: 'rotary_kengeri_letterhead.pdf',
+        contentType: 'application/pdf',
+        byteSize: 184320,
+        status: DocumentStatus.verified,
+        createdAtUtc: seededDocAt,
+        downloadUrl: 'http://localhost:8000/api/v1/me/documents/vault-doc-1/download',
+      ),
+      DocumentRecordDto(
+        id: 'vault-doc-2',
+        kind: DocumentKind.idProof,
+        fileName: 'convenor_photo_id.pdf',
+        contentType: 'application/pdf',
+        byteSize: 96256,
+        status: DocumentStatus.verified,
+        createdAtUtc: seededDocAt,
+        downloadUrl: 'http://localhost:8000/api/v1/me/documents/vault-doc-2/download',
+      ),
+    ];
 
     _currentStaffMe = const StaffMeDto(
       user: AuthUserDto(
@@ -92,93 +140,149 @@ class FakeApi
     const commonAddons = [
       AddonDto(
         id: 'addon-chairs',
+        slug: 'chairs',
         name: 'Extra banquet chairs',
         description: 'Cushioned stacking chairs arranged per floorplan.',
         unit: AddonUnit.piece,
         unitPricePaise: 2500,
+        basePricePaise: 2500,
         maxQuantity: 400,
+        stock: 500,
+        availableStock: 500,
+        defaultTags: ['seating', 'conference', 'auditorium'],
         iconKey: 'chair',
+        imageUrl: 'asset://assets/addons/chairs@card.webp',
       ),
       AddonDto(
         id: 'addon-tables',
+        slug: 'tables',
         name: 'Banquet & registration tables',
         description: '6-foot covered tables for registration or dining.',
         unit: AddonUnit.piece,
         unitPricePaise: 15000,
+        basePricePaise: 15000,
         maxQuantity: 60,
+        stock: 100,
+        availableStock: 100,
+        defaultTags: ['seating', 'exhibition', 'registration'],
         iconKey: 'table',
+        imageUrl: 'asset://assets/addons/tables@card.webp',
       ),
       AddonDto(
         id: 'addon-wireless-mic',
+        slug: 'wireless-mic',
         name: 'Wireless handheld microphone',
         description: 'UHF diversity microphone with spare batteries.',
         unit: AddonUnit.event,
         unitPricePaise: 50000,
+        basePricePaise: 50000,
         maxQuantity: 8,
+        stock: 12,
+        availableStock: 12,
+        defaultTags: ['audio', 'stage'],
         iconKey: 'wireless_mic',
+        imageUrl: 'asset://assets/addons/wireless_mic@card.webp',
       ),
       AddonDto(
         id: 'addon-podium',
+        slug: 'podium',
         name: 'Orator podium with gooseneck mic',
         description: 'Timber lectern with institution seal option.',
         unit: AddonUnit.event,
         unitPricePaise: 80000,
+        basePricePaise: 80000,
         maxQuantity: 2,
+        stock: 3,
+        availableStock: 3,
+        defaultTags: ['stage', 'conference'],
         iconKey: 'podium_addon',
+        imageUrl: 'asset://assets/addons/podium@card.webp',
       ),
       AddonDto(
         id: 'addon-lighting',
+        slug: 'lighting',
         name: 'Additional stage lighting rig',
         description: 'Warm wash + profile spotlights with technician.',
         unit: AddonUnit.event,
         unitPricePaise: 350000,
+        basePricePaise: 350000,
         maxQuantity: 1,
+        stock: 2,
+        availableStock: 2,
+        defaultTags: ['stage', 'cultural'],
         iconKey: 'spotlight',
+        imageUrl: 'asset://assets/addons/lighting@card.webp',
       ),
       AddonDto(
         id: 'addon-projector',
+        slug: 'projector',
         name: '4K Laser LCD Projector',
         description: 'High-lumen auditorium projection with HDMI/SDI.',
         unit: AddonUnit.event,
         unitPricePaise: 250000,
+        basePricePaise: 250000,
         maxQuantity: 2,
+        stock: 4,
+        availableStock: 4,
+        defaultTags: ['visual', 'seminar'],
         iconKey: 'projector',
+        imageUrl: 'asset://assets/addons/projector@card.webp',
       ),
       AddonDto(
         id: 'addon-livestream',
+        slug: 'live-stream',
         name: 'Live streaming crew (2 cameras)',
         description: 'Multi-camera capture + YouTube/Zoom uplink.',
         unit: AddonUnit.event,
         unitPricePaise: 750000,
+        basePricePaise: 750000,
         maxQuantity: 1,
+        stock: 1,
+        availableStock: 1,
+        defaultTags: ['av', 'broadcast'],
         iconKey: 'live_streaming',
+        imageUrl: 'asset://assets/addons/live_stream@card.webp',
       ),
       AddonDto(
         id: 'addon-stage-ext',
+        slug: 'stage-extension',
         name: 'Modular stage extension',
         description: '8×12 ft carpeted riser sections.',
         unit: AddonUnit.event,
         unitPricePaise: 400000,
+        basePricePaise: 400000,
         maxQuantity: 2,
+        stock: 2,
+        availableStock: 2,
+        defaultTags: ['stage', 'auditorium'],
         iconKey: 'stage_platform',
+        imageUrl: 'asset://assets/addons/stage_extension@card.webp',
       ),
       AddonDto(
         id: 'addon-ac-boost',
+        slug: 'ac-boost',
         name: 'Extended central AC cooling',
         description: 'Pre-cooling 2 hours prior and extra chiller load.',
         unit: AddonUnit.hour,
         unitPricePaise: 120000,
+        basePricePaise: 120000,
         maxQuantity: 12,
+        defaultTags: ['comfort'],
         iconKey: 'ac_unit',
+        imageUrl: 'asset://assets/addons/ac_boost@card.webp',
       ),
       AddonDto(
         id: 'addon-power',
+        slug: 'power-backup',
         name: 'Dedicated DG power backup',
         description: 'Standby diesel generator with operator on site.',
         unit: AddonUnit.event,
         unitPricePaise: 300000,
+        basePricePaise: 300000,
         maxQuantity: 1,
+        defaultTags: ['power'],
         iconKey: 'generator',
+        imageUrl: 'asset://assets/addons/power_backup@card.webp',
       ),
     ];
 
@@ -191,17 +295,8 @@ class FakeApi
       FacilityDto(id: 'fac-power', name: 'UPS + DG Power Backup', iconKey: 'power_backup'),
     ];
 
-    VenueMediaDto mediaFor(String id, String caption) => VenueMediaDto(
-          id: 'media-$id',
-          kind: MediaKind.photo,
-          thumbUrl: 'asset://packages/design_system/assets/brand/arch_light_on_wall@card.webp',
-          cardUrl: 'asset://packages/design_system/assets/brand/arch_light_on_wall@card.webp',
-          heroUrl: 'asset://packages/design_system/assets/brand/arch_light_on_wall.webp',
-          fullUrl: 'asset://packages/design_system/assets/brand/arch_light_on_wall.webp',
-          blurhash: r'L57$o^~q00IU-;x[?bs:00?bM{of',
-          caption: caption,
-          isCover: true,
-        );
+    VenueMediaDto mediaFor(String slug, int index, String caption) =>
+        fallbackCoverMediaForSlug(slug, index: index, caption: caption);
 
     _venues = [
       VenueDetailDto(
@@ -220,7 +315,7 @@ class FakeApi
           rating: 4.9,
           reviewCount: 42,
           availableOnSelectedDate: true,
-          coverMedia: mediaFor('aud', 'Main Auditorium tiered seating'),
+          coverMedia: mediaFor('main-auditorium', 1, 'Main Auditorium tiered seating'),
           tags: const ['auditorium', 'flagship', 'stage'],
         ),
         description:
@@ -233,7 +328,11 @@ class FakeApi
         operatingHoursLabel: 'Mon–Sat · 08:00 am to 08:00 pm IST',
         cleaningFeePaise: 200000,
         weekendSurchargePercent: 15,
-        media: [mediaFor('aud-1', 'Main Auditorium stage view')],
+        media: [
+          mediaFor('main-auditorium', 1, 'Main Auditorium stage view'),
+          mediaFor('main-auditorium', 2, 'Acoustic timber panelling and balcony view'),
+          mediaFor('main-auditorium', 3, 'Foyer atrium and delegate arrival concourse'),
+        ],
         facilities: auditoriumFacilities,
         addons: commonAddons,
         needsPrincipalAlways: true,
@@ -254,7 +353,7 @@ class FakeApi
           rating: 4.8,
           reviewCount: 27,
           availableOnSelectedDate: true,
-          coverMedia: mediaFor('gal', 'Daylit exhibition gallery'),
+          coverMedia: mediaFor('sjbit-gallery', 1, 'Daylit exhibition gallery'),
           tags: const ['gallery', 'exhibition'],
         ),
         description:
@@ -266,7 +365,11 @@ class FakeApi
         operatingHoursLabel: 'Mon–Sat · 08:00 am to 08:00 pm IST',
         cleaningFeePaise: 100000,
         weekendSurchargePercent: 15,
-        media: [mediaFor('gal-1', 'SJBIT Gallery daylight colonnade')],
+        media: [
+          mediaFor('sjbit-gallery', 1, 'SJBIT Gallery daylight colonnade'),
+          mediaFor('sjbit-gallery', 2, 'Seminar seating layout with acoustic glass'),
+          mediaFor('sjbit-gallery', 3, 'Reception lounge and curated display alcoves'),
+        ],
         facilities: auditoriumFacilities.take(4).toList(),
         addons: commonAddons.take(6).toList(),
       ),
@@ -286,7 +389,7 @@ class FakeApi
           rating: 4.7,
           reviewCount: 19,
           availableOnSelectedDate: true,
-          coverMedia: mediaFor('csc', 'CSC Seminar Hall'),
+          coverMedia: mediaFor('csc-seminar-hall', 1, 'CSC Seminar Hall'),
           tags: const ['seminar_hall', 'projector'],
         ),
         description:
@@ -297,7 +400,11 @@ class FakeApi
         operatingHoursLabel: 'Mon–Sat · 08:00 am to 08:00 pm IST',
         cleaningFeePaise: 80000,
         weekendSurchargePercent: 10,
-        media: [mediaFor('csc-1', 'CSC Seminar Hall interior')],
+        media: [
+          mediaFor('csc-seminar-hall', 1, 'CSC Seminar Hall interior'),
+          mediaFor('csc-seminar-hall', 2, 'Presenter podium and AV console'),
+          mediaFor('csc-seminar-hall', 3, 'Collaborative workshop seating'),
+        ],
         facilities: auditoriumFacilities.take(5).toList(),
         addons: commonAddons.take(6).toList(),
       ),
@@ -317,7 +424,7 @@ class FakeApi
           rating: 4.8,
           reviewCount: 31,
           availableOnSelectedDate: true,
-          coverMedia: mediaFor('dep', 'Department Seminar Hall'),
+          coverMedia: mediaFor('department-seminar-hall', 1, 'Department Seminar Hall'),
           tags: const ['seminar_hall', 'instant'],
         ),
         description:
@@ -326,7 +433,11 @@ class FakeApi
         operatingHoursLabel: 'Mon–Sat · 08:00 am to 08:00 pm IST',
         cleaningFeePaise: 50000,
         weekendSurchargePercent: 10,
-        media: [mediaFor('dep-1', 'Department Seminar Hall')],
+        media: [
+          mediaFor('department-seminar-hall', 1, 'Department Seminar Hall'),
+          mediaFor('department-seminar-hall', 2, 'Smart display wall and seating'),
+          mediaFor('department-seminar-hall', 3, 'Front podium and guest seating row'),
+        ],
         facilities: auditoriumFacilities.take(4).toList(),
         addons: commonAddons.take(4).toList(),
       ),
@@ -346,7 +457,7 @@ class FakeApi
           rating: 4.6,
           reviewCount: 14,
           availableOnSelectedDate: false,
-          coverMedia: mediaFor('spt', 'Indoor wooden court stadium'),
+          coverMedia: mediaFor('indoor-stadium', 1, 'Indoor wooden court stadium'),
           tags: const ['sports', 'tournaments'],
         ),
         description:
@@ -357,7 +468,11 @@ class FakeApi
         operatingHoursLabel: 'Mon–Sat · 06:00 am to 08:00 pm IST',
         cleaningFeePaise: 180000,
         weekendSurchargePercent: 15,
-        media: [mediaFor('spt-1', 'Indoor Stadium court')],
+        media: [
+          mediaFor('indoor-stadium', 1, 'Indoor Stadium court'),
+          mediaFor('indoor-stadium', 2, 'High-bay daylighting and scoreboard truss'),
+          mediaFor('indoor-stadium', 3, 'Spectator concourse and tournament setup'),
+        ],
         facilities: auditoriumFacilities.take(4).toList(),
         addons: commonAddons,
       ),
@@ -377,7 +492,7 @@ class FakeApi
           rating: 4.9,
           reviewCount: 22,
           availableOnSelectedDate: true,
-          coverMedia: mediaFor('brd', 'Executive Board Room'),
+          coverMedia: mediaFor('board-room', 1, 'Executive Board Room'),
           tags: const ['conference', 'instant'],
         ),
         description:
@@ -386,7 +501,11 @@ class FakeApi
         operatingHoursLabel: 'Mon–Sat · 08:00 am to 08:00 pm IST',
         cleaningFeePaise: 40000,
         weekendSurchargePercent: 0,
-        media: [mediaFor('brd-1', 'Executive Board Room')],
+        media: [
+          mediaFor('board-room', 1, 'Executive Board Room'),
+          mediaFor('board-room', 2, 'Integrated video conferencing bar'),
+          mediaFor('board-room', 3, 'Private side credenza and quiet atrium aspect'),
+        ],
         facilities: auditoriumFacilities.take(4).toList(),
         addons: commonAddons.take(4).toList(),
       ),
@@ -579,6 +698,7 @@ class FakeApi
     required bool needsPrincipal,
     required DateTime createdAt,
     String? escalationReason,
+    String? purpose,
   }) {
     final v = _venues[venueIndex].summary;
     return BookingDetailDto(
@@ -600,7 +720,7 @@ class FakeApi
         createdAtUtc: createdAt,
         venueThumbUrl: v.coverMedia.cardUrl,
       ),
-      purpose: 'Institutional gathering hosted by $org at ${v.name}.',
+      purpose: purpose ?? 'Institutional gathering hosted by $org at ${v.name}.',
       quote: PriceQuoteDto(
         lines: [
           PriceQuoteLineDto(
@@ -985,7 +1105,8 @@ class FakeApi
           if (category != null &&
               category.isNotEmpty &&
               category.toLowerCase() != 'all' &&
-              v.category.toLowerCase() != category.toLowerCase()) {
+              v.category.toLowerCase().replaceAll(' ', '_') !=
+                  category.toLowerCase().replaceAll(' ', '_')) {
             return false;
           }
           if (minCapacity != null && v.capacity < minCapacity) return false;
@@ -1203,6 +1324,13 @@ class FakeApi
     required String purpose,
     required Map<String, int> addonQuantities,
     required String idempotencyKey,
+    List<String>? documentIds,
+    String? layout,
+    String? eventType,
+    String? billingName,
+    String? billingGstin,
+    String? billingStateCode,
+    String? organiserNotes,
   }) async {
     await _pause();
     final cached = _idempotentBookings[idempotencyKey];
@@ -1231,7 +1359,9 @@ class FakeApi
       venueIndex: vIndex,
       eventName: eventName,
       renterName: _currentRenter.name,
-      org: _currentRenter.organisationName ?? 'External',
+      org: (billingName != null && billingName.trim().isNotEmpty)
+          ? billingName.trim()
+          : (_currentRenter.organisationName ?? 'External'),
       startsAt: startsAtUtc,
       endsAt: endsAtUtc,
       attendees: attendees,
@@ -1241,6 +1371,7 @@ class FakeApi
           : BookingStatus.requested,
       needsPrincipal: venue.needsPrincipalAlways || attendees > 500,
       createdAt: _clock.nowUtc(),
+      purpose: purpose,
     );
     _bookings.insert(0, detail);
     _idempotentBookings[idempotencyKey] = detail;
@@ -1609,15 +1740,171 @@ class FakeApi
     required String contentType,
     required int byteSize,
     required bool isPrivateDocument,
+    String? purpose,
   }) async {
     await _pause();
+    final resolvedPurpose =
+        (purpose != null && purpose.trim().isNotEmpty)
+            ? purpose.trim()
+            : (isPrivateDocument ? 'profile_photo' : 'venue_photo');
     return Result.ok(
       MediaUploadTicketDto(
-        uploadId: 'upl-${_clock.nowUtc().millisecondsSinceEpoch}',
+        uploadId: 'upl-$resolvedPurpose-${_clock.nowUtc().millisecondsSinceEpoch}',
         presignedPutUrl: 'http://localhost:9000/public-media/uploads/$fileName',
         publicUrl: 'http://localhost:9000/public-media/uploads/$fileName',
         headers: {'Content-Type': contentType},
       ),
+    );
+  }
+
+  // --- ProfileRepository ---
+  @override
+  Future<Result<UserProfileDto, AppFailure>> getProfile() async {
+    await _pause();
+    return Result.ok(_currentProfile);
+  }
+
+  @override
+  Future<Result<UserProfileDto, AppFailure>> updateProfile({
+    String? name,
+    String? email,
+    String? phone,
+    RenterType? renterType,
+    String? organisationName,
+    String? profession,
+    String? organisationDescription,
+    String? gstin,
+    String? billingStateCode,
+    String? billingStateName,
+    String? billingAddress,
+    String? photoUrl,
+    String? bannerUrl,
+    String? locale,
+    Map<String, dynamic>? extra,
+  }) async {
+    await _pause();
+    _currentProfile = UserProfileDto(
+      id: _currentProfile.id,
+      name: name ?? _currentProfile.name,
+      email: email ?? _currentProfile.email,
+      phone: phone ?? _currentProfile.phone,
+      renterType: renterType ?? _currentProfile.renterType,
+      organisationName: organisationName ?? _currentProfile.organisationName,
+      profession: profession ?? _currentProfile.profession,
+      organisationDescription:
+          organisationDescription ?? _currentProfile.organisationDescription,
+      gstin: gstin ?? _currentProfile.gstin,
+      billingStateCode: billingStateCode ?? _currentProfile.billingStateCode,
+      billingStateName: billingStateName ?? _currentProfile.billingStateName,
+      billingAddress: billingAddress ?? _currentProfile.billingAddress,
+      photoUrl: photoUrl ?? _currentProfile.photoUrl,
+      bannerUrl: bannerUrl ?? _currentProfile.bannerUrl,
+      locale: locale ?? _currentProfile.locale,
+      isVerified: _currentProfile.isVerified,
+      extra: extra ?? _currentProfile.extra,
+    );
+    return Result.ok(_currentProfile);
+  }
+
+  @override
+  Future<Result<UploadedUserMediaDto, AppFailure>> uploadProfileMedia({
+    required Uint8List bytes,
+    required String fileName,
+    required String contentType,
+    String purpose = 'profile_photo',
+    void Function(double progress)? onProgress,
+  }) async {
+    await _pause();
+    onProgress?.call(1);
+    final url = 'http://localhost:8000/api/v1/me/media/fake/$fileName';
+    return Result.ok(
+      UploadedUserMediaDto(
+        storageKey: 'me/${_currentProfile.id}/$purpose/$fileName',
+        publicUrl: url,
+        purpose: purpose,
+        mime: contentType,
+        byteSize: bytes.length,
+      ),
+    );
+  }
+
+  @override
+  Future<Result<DocumentRecordDto, AppFailure>> uploadDocument({
+    required Uint8List bytes,
+    required String fileName,
+    required String contentType,
+    DocumentKind kind = DocumentKind.other,
+    String? bookingId,
+    void Function(double progress)? onProgress,
+  }) async {
+    await _pause();
+    onProgress?.call(1);
+    final docId = 'vault-doc-${_clock.nowUtc().millisecondsSinceEpoch}';
+    final record = DocumentRecordDto(
+      id: docId,
+      kind: kind,
+      fileName: fileName,
+      contentType: contentType,
+      byteSize: bytes.length,
+      status: DocumentStatus.pending,
+      createdAtUtc: _clock.nowUtc(),
+      storageKey: 'private-docs/${_currentProfile.id}/$fileName',
+      downloadUrl: documentDownloadUrl(docId),
+      bookingId: bookingId,
+    );
+    _documents.insert(0, record);
+    return Result.ok(record);
+  }
+
+  @override
+  Future<Result<List<DocumentRecordDto>, AppFailure>> listDocuments() async {
+    await _pause();
+    return Result.ok(List<DocumentRecordDto>.unmodifiable(_documents));
+  }
+
+  @override
+  Future<Result<void, AppFailure>> deleteDocument(String documentId) async {
+    await _pause();
+    final idx = _documents.indexWhere((d) => d.id == documentId);
+    if (idx < 0) {
+      return const Result.err(NotFoundFailure(message: 'Document not found.'));
+    }
+    _documents.removeAt(idx);
+    return const Result.ok(null);
+  }
+
+  @override
+  String documentDownloadUrl(String documentId) =>
+      'http://localhost:8000/api/v1/me/documents/${Uri.encodeComponent(documentId)}/download';
+
+  @override
+  String bookingInvoicePdfUrl(String bookingId, {String? kind}) {
+    final base =
+        'http://localhost:8000/api/v1/bookings/${Uri.encodeComponent(bookingId)}/invoice/pdf';
+    if (kind != null && kind.trim().isNotEmpty) {
+      return '$base?kind=${Uri.encodeQueryComponent(kind.trim())}';
+    }
+    return base;
+  }
+
+  @override
+  Future<Result<Uint8List, AppFailure>> downloadDocumentBytes(
+    String documentId,
+  ) async {
+    await _pause();
+    return Result.ok(
+      Uint8List.fromList(utf8.encode('%PDF-1.4 Fake Document $documentId')),
+    );
+  }
+
+  @override
+  Future<Result<Uint8List, AppFailure>> downloadBookingInvoicePdf(
+    String bookingId, {
+    String? kind,
+  }) async {
+    await _pause();
+    return Result.ok(
+      Uint8List.fromList(utf8.encode('%PDF-1.4 Fake Invoice $bookingId')),
     );
   }
 }

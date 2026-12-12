@@ -26,26 +26,35 @@ class ProfileController extends Notifier<ProfileState> {
 
   Future<void> loadAll() async {
     state = state.copyWith(isLoading: true, clearError: true);
+    final profileRes = await _service.fetchRemoteProfile();
+    final docsRes = await _service.fetchRemoteVaultDocuments();
     final schemaRes = await _service.loadProfileFormSchema();
     final paymentsRes = await _service.loadPaymentHistory();
     final policies = await _service.loadHelpAndPolicies();
 
     state = state.copyWith(
-      profileFormSchema: schemaRes.getOrNull,
+      profile: profileRes.getOrNull ?? state.profile,
+      documents: docsRes.getOrNull ?? state.documents,
+      profileFormSchema: schemaRes.getOrNull ?? state.profileFormSchema,
       payments: paymentsRes.getOrNull ?? state.payments,
       policies: policies,
       isLoading: false,
-      isOffline: paymentsRes.errorOrNull is NetworkFailure,
+      isOffline: profileRes.errorOrNull is NetworkFailure ||
+          paymentsRes.errorOrNull is NetworkFailure,
     );
   }
 
   Future<void> saveProfile(RenterProfileData next) async {
     state = state.copyWith(profile: next, isSaving: true, clearError: true);
-    await _service.saveLocalProfile(next);
-    state = state.copyWith(isSaving: false);
+    final res = await _service.saveRemoteProfile(next);
+    res.fold(
+      ok: (synced) => state = state.copyWith(profile: synced, isSaving: false),
+      err: (f) => state = state.copyWith(isSaving: false, error: f),
+    );
   }
 
   Future<void> setBannerStyle(ProfileBannerStyle style) async {
+    state = state.copyWith(clearBannerPreviewBytes: true);
     await saveProfile(
       state.profile.copyWith(bannerStyle: style, clearCustomBanner: true),
     );
@@ -56,14 +65,16 @@ class ProfileController extends Notifier<ProfileState> {
     String mime,
     Uint8List bytes,
   ) async {
+    state = state.copyWith(bannerPreviewBytes: bytes, isSaving: true);
     final res = await _service.uploadProfileImage(
       fileName: fileName,
       contentType: mime,
       bytes: bytes,
+      purpose: 'profile_banner',
     );
     await res.fold(
       ok: (url) => saveProfile(state.profile.copyWith(customBannerUrl: url)),
-      err: (f) async => state = state.copyWith(error: f),
+      err: (f) async => state = state.copyWith(isSaving: false, error: f),
     );
   }
 
@@ -72,6 +83,7 @@ class ProfileController extends Notifier<ProfileState> {
     String mime,
     Uint8List bytes,
   ) async {
+    state = state.copyWith(avatarPreviewBytes: bytes, isSaving: true);
     final res = await _service.uploadProfileImage(
       fileName: fileName,
       contentType: mime,
@@ -79,7 +91,7 @@ class ProfileController extends Notifier<ProfileState> {
     );
     await res.fold(
       ok: (url) => saveProfile(state.profile.copyWith(avatarUrl: url)),
-      err: (f) async => state = state.copyWith(error: f),
+      err: (f) async => state = state.copyWith(isSaving: false, error: f),
     );
   }
 
@@ -117,6 +129,7 @@ class ProfileController extends Notifier<ProfileState> {
     final next = state.documents.where((d) => d.id != docId).toList();
     state = state.copyWith(documents: next);
     await _service.saveVaultDocuments(next);
+    await _service.deleteRemoteVaultDocument(docId);
   }
 
   Future<void> signOut() async {

@@ -92,14 +92,17 @@ services:
     restart: unless-stopped
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
     env_file:
-      - ../.env.example
+      - ../.env
     environment:
       APP_ENV: ${APP_ENV:-local}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://100.91.58.36:8000}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://100.91.58.36:3000,http://100.91.58.36:8080,http://100.91.58.36:8081,http://100.91.58.36:5173,http://localhost:3000,http://localhost:8080,http://localhost:8081,http://localhost:5173,http://127.0.0.1:8080,http://10.0.2.2:8000}
       DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://sjb:sjb_dev_password@postgres:5432/sjb_venue_hub}
       TEST_DATABASE_URL: ${TEST_DATABASE_URL:-postgresql+asyncpg://sjb:sjb_dev_password@postgres:5432/sjb_venue_hub_test}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
       S3_ENDPOINT: ${S3_ENDPOINT:-http://minio:9000}
-      S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-http://localhost:9000}
+      S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-http://100.91.58.36:9000}
+      CDN_BASE_URL: ${CDN_BASE_URL:-http://100.91.58.36:9000/public-media}
       SMTP_HOST: ${SMTP_HOST:-mailpit}
       SMTP_PORT: ${SMTP_PORT:-1025}
     ports:
@@ -129,12 +132,16 @@ services:
     restart: unless-stopped
     command: python -m app.workers.worker
     env_file:
-      - ../.env.example
+      - ../.env
     environment:
       APP_ENV: ${APP_ENV:-local}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://100.91.58.36:8000}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://100.91.58.36:3000,http://100.91.58.36:8080,http://100.91.58.36:8081,http://100.91.58.36:5173,http://localhost:3000,http://localhost:8080,http://localhost:8081,http://localhost:5173,http://127.0.0.1:8080,http://10.0.2.2:8000}
       DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://sjb:sjb_dev_password@postgres:5432/sjb_venue_hub}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
       S3_ENDPOINT: ${S3_ENDPOINT:-http://minio:9000}
+      S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-http://100.91.58.36:9000}
+      CDN_BASE_URL: ${CDN_BASE_URL:-http://100.91.58.36:9000/public-media}
       SMTP_HOST: ${SMTP_HOST:-mailpit}
       SMTP_PORT: ${SMTP_PORT:-1025}
     volumes:

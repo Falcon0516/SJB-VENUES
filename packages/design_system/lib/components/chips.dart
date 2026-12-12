@@ -249,13 +249,33 @@ class StatusPill extends StatelessWidget {
     final s = context.space;
     final r = context.radii;
 
-    final (bg, fg, defaultIcon) = switch (tone) {
-      StatusTone.success => (c.successSoft, c.success, AppIcons.checkCircle),
-      StatusTone.warning => (c.warningSoft, c.warning, AppIcons.hourglass),
-      StatusTone.danger => (c.dangerSoft, c.danger, AppIcons.alert),
-      StatusTone.info => (c.infoSoft, c.info, AppIcons.info),
-      StatusTone.brass => (c.brass100, c.ink, AppIcons.clock),
-      StatusTone.neutral => (c.ivory100, c.inkMuted, AppIcons.info),
+    final (bg, fg, iconFg, defaultIcon) = switch (tone) {
+      StatusTone.success => (
+          c.successSoft,
+          c.successInk,
+          c.successInk,
+          AppIcons.checkCircle,
+        ),
+      StatusTone.warning => (
+          c.warningSoft,
+          c.warningInk,
+          c.warningInk,
+          AppIcons.hourglass,
+        ),
+      StatusTone.danger => (
+          c.dangerSoft,
+          c.dangerInk,
+          c.dangerInk,
+          AppIcons.alert,
+        ),
+      StatusTone.info => (c.infoSoft, c.info, c.info, AppIcons.info),
+      StatusTone.brass => (c.brass100, c.ink, c.brassInk, AppIcons.clock),
+      StatusTone.neutral => (
+          c.ivory100,
+          c.inkMuted,
+          c.inkMuted,
+          AppIcons.info,
+        ),
     };
 
     return Container(
@@ -267,7 +287,7 @@ class StatusPill extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          AppIcon(icon ?? defaultIcon, size: 12, color: fg),
+          AppIcon(icon ?? defaultIcon, size: 12, color: iconFg),
           SizedBox(width: s.xxs),
           Flexible(
             child: Text(

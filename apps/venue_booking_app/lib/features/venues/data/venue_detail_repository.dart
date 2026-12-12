@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:venue_booking_app/bootstrap/app_bootstrap.dart';
 import 'package:venue_booking_app/features/venues/domain/venue_detail_models.dart';
+import 'package:venue_booking_app/features/venues/domain/venue_media_resolver.dart';
 
 final venueDetailRepositoryProvider = Provider<VenueDetailRepository>((ref) {
   return VenueDetailRepository(
@@ -52,7 +53,7 @@ class VenueDetailRepository {
           return Result.ok(
             VenueDetailBundle(
               detail: cached,
-              extras: const VenueDetailExtras(),
+              extras: _enrichDefaultExtras(cached, const VenueDetailExtras()),
               fromOfflineCache: true,
             ),
           );
@@ -68,7 +69,40 @@ class VenueDetailRepository {
     if (!_env.useFakeApi) {
       extras = await _fetchLiveExtras(slug);
     }
-    return Result.ok(VenueDetailBundle(detail: detail, extras: extras));
+    return Result.ok(
+      VenueDetailBundle(
+        detail: detail,
+        extras: _enrichDefaultExtras(detail, extras),
+      ),
+    );
+  }
+
+  VenueDetailExtras _enrichDefaultExtras(
+    VenueDetailDto detail,
+    VenueDetailExtras extras,
+  ) {
+    final cap = detail.summary.capacity;
+    final layouts = extras.seatingLayouts.isNotEmpty
+        ? extras.seatingLayouts
+        : <String, int>{
+            'Theatre': cap,
+            'Classroom': (cap * 0.62).round().clamp(12, cap),
+            'Banquet': (cap * 0.45).round().clamp(10, cap),
+            'Cabaret': (cap * 0.36).round().clamp(8, cap),
+          };
+    final floorUrl = extras.floorplanUrl ??
+        'asset://${VenueMediaResolver.resolveLayoutAsset(detail.summary.category)}';
+    final floorCaption = extras.floorplanCaption ??
+        '${detail.summary.name} — Scaled architectural layout';
+    final videoUrl = extras.videoUrl ??
+        'asset://assets/videos/intro_walkthrough_atrium.mp4';
+    return VenueDetailExtras(
+      seatingLayouts: layouts,
+      videoUrl: videoUrl,
+      tour360Url: extras.tour360Url,
+      floorplanUrl: floorUrl,
+      floorplanCaption: floorCaption,
+    );
   }
 
   Future<VenueDetailExtras> _fetchLiveExtras(String slug) async {

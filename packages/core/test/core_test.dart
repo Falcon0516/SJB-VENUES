@@ -125,5 +125,51 @@ void main() {
       expect(r1.isSameIstDay, isTrue);
       expect(r1.inclusiveDaysSpan, 1);
     });
+
+    test('AppEnv strips /api/v1 and normalizes Tailscale / relative URLs', () {
+      const tailscaleEnv = AppEnv(
+        apiBaseUrl: 'http://100.91.58.36:8000/api/v1/',
+        environment: AppEnvMode.local,
+        authMode: AuthMode.dev,
+        useFakeApi: false,
+      );
+      expect(tailscaleEnv.originBaseUrl, 'http://100.91.58.36:8000');
+      expect(
+        tailscaleEnv.normalizeAssetUrl('/api/v1/me/documents/1/download'),
+        'http://100.91.58.36:8000/api/v1/me/documents/1/download',
+      );
+      expect(
+        tailscaleEnv.normalizeAssetUrl(
+          'http://localhost:8000/api/v1/media/venues/cover.webp',
+        ),
+        'http://100.91.58.36:8000/api/v1/media/venues/cover.webp',
+      );
+      expect(
+        tailscaleEnv.normalizeAssetUrl(
+          'http://localhost:9000/public-media/venues/cover.webp',
+        ),
+        'http://100.91.58.36:9000/public-media/venues/cover.webp',
+      );
+      expect(
+        tailscaleEnv.normalizeAssetUrl('http://minio:9000/public-media/a.webp'),
+        'http://100.91.58.36:9000/public-media/a.webp',
+      );
+      expect(
+        tailscaleEnv.normalizeAssetUrl('asset://assets/venues/boardroom_01@card.webp'),
+        'asset://assets/venues/boardroom_01@card.webp',
+      );
+
+      const prodEnv = AppEnv(
+        apiBaseUrl: 'https://venues.sjbit.edu.in/api/v1',
+        environment: AppEnvMode.production,
+        authMode: AuthMode.firebase,
+        useFakeApi: false,
+      );
+      expect(prodEnv.originBaseUrl, 'https://venues.sjbit.edu.in');
+      expect(
+        prodEnv.normalizeAssetUrl('http://localhost:8000/api/v1/bookings/1/invoice/pdf'),
+        'https://venues.sjbit.edu.in/api/v1/bookings/1/invoice/pdf',
+      );
+    });
   });
 }

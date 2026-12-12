@@ -96,7 +96,7 @@ class _OtpVerificationPageState extends ConsumerState<OtpVerificationPage> {
         : widget.identifier;
 
     return Scaffold(
-      backgroundColor: c.ivory50,
+      backgroundColor: c.surface,
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
@@ -141,11 +141,11 @@ class _OtpVerificationPageState extends ConsumerState<OtpVerificationPage> {
                           },
                           onResend: _resend,
                         ),
-                        if (env.isLocal) ...[
+                        if (env.useFakeApi && env.isLocal) ...[
                           SizedBox(height: s.sm),
                           Text(
                             'Local dev mode: use 123456',
-                            style: t.caption.withColor(c.inkMuted),
+                            style: t.caption.withColor(c.brassInk),
                           ),
                         ],
                         SizedBox(height: s.lg),

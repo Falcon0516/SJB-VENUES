@@ -358,7 +358,7 @@ class _DayTimelineSlotPickerState extends State<DayTimelineSlotPicker> {
               hatched: true,
             ),
             _TimelineLegendItem(
-              color: c.brass500,
+              color: c.brassInk,
               label: '30 min snap',
               icon: AppIcons.sliders,
             ),

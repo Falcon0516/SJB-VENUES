@@ -1,14 +1,18 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
+import 'package:api_client/api_client.dart';
 import 'package:core/core.dart';
 import 'package:design_system/design_system.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:venue_booking_app/features/booking_flow/models/booking_draft.dart';
+import 'package:venue_booking_app/features/bookings/data/booking_file_actions.dart';
 import 'package:venue_booking_app/features/profile/controllers/profile_controller.dart';
 import 'package:venue_booking_app/features/profile/models/profile_models.dart';
+import 'package:venue_booking_app/features/profile/presentation/widgets/document_preview_sheet.dart';
+import 'package:venue_booking_app/features/splash/presentation/widgets/atrium_asset_video.dart';
 
 /// Edit profile bottom sheet with inline validation for personal, organisation, and GST billing fields.
 class ProfileEditSheet extends ConsumerStatefulWidget {
@@ -195,6 +199,18 @@ class _ProfileEditSheetState extends ConsumerState<ProfileEditSheet> {
               ),
           ],
         ),
+        SizedBox(height: s.md),
+        MediaUploadPicker(
+          label: 'Upload custom banner image',
+          subtitle: 'Replaces banner material texture',
+          onFilesPicked: (files) async {
+            for (final f in files.take(1)) {
+              await ref
+                  .read(profileControllerProvider.notifier)
+                  .uploadBannerBytes(f.name, f.mime, f.bytes);
+            }
+          },
+        ),
         SizedBox(height: s.lg),
         AppPrimaryButton(
           label: 'Save changes',
@@ -216,49 +232,71 @@ class DocumentsVaultPage extends ConsumerWidget {
   final VoidCallback onBack;
 
   Future<void> _uploadNew(BuildContext context, WidgetRef ref) async {
+    final useFake = ref.read(appEnvProvider).useFakeApi;
+    var selectedKind = DocumentKind.orgLetter;
     await AppBottomSheet.show<void>(
       context,
       title: 'Add document to vault',
       subtitle: 'Private documents are stored securely for reuse across bookings.',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          MediaUploadPicker(
-            allowDocuments: true,
-            label: 'Upload PDF or ID image',
-            subtitle: 'Up to 15 MB',
-            onFilesPicked: (files) async {
-              Navigator.of(context).pop();
-              for (final f in files.take(1)) {
-                await ref
-                    .read(profileControllerProvider.notifier)
-                    .addVaultDocument(
-                      kind: DocumentKind.orgLetter,
-                      fileName: f.name,
-                      contentType: f.mime,
-                      bytes: f.bytes,
-                    );
-              }
-            },
-          ),
-          SizedBox(height: context.space.sm),
-          AppSecondaryButton(
-            label: 'Attach sample authorisation letter',
-            leadingIcon: AppIcons.file,
-            onPressed: () async {
-              Navigator.of(context).pop();
-              await ref
-                  .read(profileControllerProvider.notifier)
-                  .addVaultDocument(
-                    kind: DocumentKind.eventPermit,
-                    fileName: 'event_clearance_permit.pdf',
-                    contentType: 'application/pdf',
-                    bytes: Uint8List.fromList(utf8.encode('%PDF-1.4 Permit')),
-                  );
-            },
-          ),
-        ],
+      child: StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Wrap(
+                spacing: ctx.space.xs,
+                runSpacing: ctx.space.xs,
+                children: [
+                  for (final kind in DocumentKind.values)
+                    AppChoiceChip(
+                      label: kind.wireValue.replaceAll('_', ' ').toUpperCase(),
+                      selected: selectedKind == kind,
+                      onSelected: () => setSheetState(() => selectedKind = kind),
+                    ),
+                ],
+              ),
+              SizedBox(height: ctx.space.md),
+              MediaUploadPicker(
+                allowDocuments: true,
+                label: 'Upload PDF, camera photo, or gallery image',
+                subtitle: 'Up to 15 MB',
+                onFilesPicked: (files) async {
+                  Navigator.of(context).pop();
+                  for (final f in files.take(1)) {
+                    await ref
+                        .read(profileControllerProvider.notifier)
+                        .addVaultDocument(
+                          kind: selectedKind,
+                          fileName: f.name,
+                          contentType: f.mime,
+                          bytes: f.bytes,
+                        );
+                  }
+                },
+              ),
+              if (useFake) ...[
+                SizedBox(height: ctx.space.sm),
+                AppSecondaryButton(
+                  label: 'Attach sample authorisation letter',
+                  leadingIcon: AppIcons.file,
+                  onPressed: () async {
+                    Navigator.of(context).pop();
+                    await ref
+                        .read(profileControllerProvider.notifier)
+                        .addVaultDocument(
+                          kind: DocumentKind.eventPermit,
+                          fileName: 'event_clearance_permit.pdf',
+                          contentType: 'application/pdf',
+                          bytes:
+                              Uint8List.fromList(utf8.encode('%PDF-1.4 Permit')),
+                        );
+                  },
+                ),
+              ],
+            ],
+          );
+        },
       ),
     );
   }
@@ -301,47 +339,78 @@ class DocumentsVaultPage extends ConsumerWidget {
                 ),
                 SizedBox(height: s.lg),
                 if (state.documents.isEmpty)
-                  EmptyStateView(
-                    title: 'No documents saved yet',
-                    message:
-                        'Upload your organisation authorisation letter or ID once to reuse across requests.',
-                    icon: AppIcons.folder,
-                    actionLabel: 'Upload document',
-                    onAction: () => _uploadNew(context, ref),
+                  Column(
+                    children: [
+                      const AtriumEmptyIllustration(
+                        objectAssetPath:
+                            'assets/decor/objects/folder_ribbon@card.webp',
+                      ),
+                      SizedBox(height: s.md),
+                      EmptyStateView(
+                        title: 'No documents saved yet',
+                        message:
+                            'Upload your organisation authorisation letter or ID once to reuse across requests.',
+                        icon: AppIcons.folder,
+                        actionLabel: 'Upload document',
+                        onAction: () => _uploadNew(context, ref),
+                      ),
+                    ],
                   )
                 else
                   for (final doc in state.documents) ...[
-                    Container(
-                      padding: EdgeInsets.all(s.md),
-                      decoration: BoxDecoration(
-                        color: c.surface,
+                    Material(
+                      color: c.surface,
+                      borderRadius: r.mdBorder,
+                      child: InkWell(
+                        onTap: () => DocumentPreviewSheet.show(
+                          context,
+                          document: doc,
+                        ),
                         borderRadius: r.mdBorder,
-                        border: Border.all(color: c.line),
-                      ),
-                      child: Row(
-                        children: [
-                          AppIcon(AppIcons.file, size: 22, color: c.navy900),
-                          SizedBox(width: s.md),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(doc.fileName, style: t.bodyLarge.semibold),
-                                Text(
-                                  '${doc.kind.wireValue.replaceAll('_', ' ').toUpperCase()} · ${(doc.byteSize / 1024).toStringAsFixed(1)} KB',
-                                  style: t.caption.tabular,
+                        child: Container(
+                          padding: EdgeInsets.all(s.md),
+                          decoration: BoxDecoration(
+                            borderRadius: r.mdBorder,
+                            border: Border.all(color: c.line),
+                          ),
+                          child: Row(
+                            children: [
+                              AppIcon(
+                                AppIcons.file,
+                                size: 22,
+                                color: c.isDark ? c.brass500 : c.navy900,
+                              ),
+                              SizedBox(width: s.md),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(doc.fileName, style: t.bodyLarge.semibold),
+                                    Text(
+                                      '${doc.kind.wireValue.replaceAll('_', ' ').toUpperCase()} · ${(doc.byteSize / 1024).toStringAsFixed(1)} KB',
+                                      style: t.caption.tabular,
+                                    ),
+                                  ],
                                 ),
-                              ],
-                            ),
+                              ),
+                              AppIconButton(
+                                icon: AppIcons.eye,
+                                tooltip: 'Inspect document',
+                                onPressed: () => DocumentPreviewSheet.show(
+                                  context,
+                                  document: doc,
+                                ),
+                              ),
+                              AppIconButton(
+                                icon: AppIcons.trash,
+                                tooltip: 'Delete document',
+                                color: c.danger,
+                                onPressed: () =>
+                                    controller.removeVaultDocument(doc.id),
+                              ),
+                            ],
                           ),
-                          AppIconButton(
-                            icon: AppIcons.trash,
-                            tooltip: 'Delete document',
-                            color: c.danger,
-                            onPressed: () =>
-                                controller.removeVaultDocument(doc.id),
-                          ),
-                        ],
+                        ),
                       ),
                     ),
                     SizedBox(height: s.sm),
@@ -461,19 +530,15 @@ class PaymentsHistoryPage extends ConsumerWidget {
                             children: [
                               if (p.invoiceNumber != null)
                                 AppSecondaryButton(
-                                  label: 'Invoice ${p.invoiceNumber}',
+                                  label: 'Save PDF ${p.invoiceNumber}',
                                   leadingIcon: AppIcons.download,
-                                  onPressed: () {
-                                    Clipboard.setData(
-                                      ClipboardData(text: p.invoiceNumber!),
-                                    );
-                                    AppToast.show(
-                                      context,
-                                      message:
-                                          'Invoice ${p.invoiceNumber} copied.',
-                                      tone: AppToastTone.success,
-                                    );
-                                  },
+                                  onPressed: () =>
+                                      BookingFileActions.downloadAndSaveInvoicePdf(
+                                    context,
+                                    ref,
+                                    bookingId: p.bookingId,
+                                    invoiceNumber: p.invoiceNumber!,
+                                  ),
                                 ),
                               AppTextButton(
                                 label: 'View booking',

@@ -139,7 +139,7 @@ class LoginPage extends ConsumerWidget {
               leadingIcon: AppIcons.explore,
               onPressed: () => context.go('/explore'),
             ),
-            if (env.isLocal)
+            if (env.useFakeApi && env.isLocal)
               AppTextButton(
                 label: 'Use demo account',
                 onPressed: actionState.isBusy
@@ -167,7 +167,7 @@ class LoginPage extends ConsumerWidget {
 
     if (isExpanded) {
       return Scaffold(
-        backgroundColor: c.ivory50,
+        backgroundColor: c.surface,
         body: Row(
           children: [
             const Expanded(
@@ -192,7 +192,7 @@ class LoginPage extends ConsumerWidget {
     }
 
     return Scaffold(
-      backgroundColor: c.ivory50,
+      backgroundColor: c.surface,
       body: Column(
         children: [
           // Calm 25% top photograph strip

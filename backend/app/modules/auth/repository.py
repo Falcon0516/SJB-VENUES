@@ -137,3 +137,29 @@ async def revoke_all_user_refresh_tokens(db: AsyncSession, user_id: uuid.UUID) -
 async def get_staff_totp(db: AsyncSession, user_id: uuid.UUID) -> StaffTotp | None:
     res = await db.execute(select(StaffTotp).where(StaffTotp.user_id == user_id))
     return res.scalar_one_or_none()
+
+
+async def get_profile_by_user_id(db: AsyncSession, user_id: uuid.UUID) -> Profile | None:
+    res = await db.execute(select(Profile).where(Profile.user_id == user_id))
+    return res.scalar_one_or_none()
+
+
+async def get_or_create_profile(db: AsyncSession, user_id: uuid.UUID) -> Profile:
+    profile = await get_profile_by_user_id(db, user_id)
+    if profile is None:
+        profile = Profile(user_id=user_id, extra={})
+        db.add(profile)
+        await db.flush()
+    return profile
+
+
+async def get_user_by_phone_excluding(
+    db: AsyncSession, phone: str, *, exclude_user_id: uuid.UUID
+) -> User | None:
+    stmt = select(User).where(
+        User.phone == phone.strip(),
+        User.id != exclude_user_id,
+        User.archived_at.is_(None),
+    )
+    res = await db.execute(stmt)
+    return res.scalar_one_or_none()

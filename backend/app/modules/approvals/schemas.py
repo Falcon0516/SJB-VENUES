@@ -312,6 +312,7 @@ class StaffBookingDocumentRead(BaseModel):
     size: int
     status: str
     preview_url: str
+    presigned_url: str | None = None
 
 
 class RenterSummaryRead(BaseModel):

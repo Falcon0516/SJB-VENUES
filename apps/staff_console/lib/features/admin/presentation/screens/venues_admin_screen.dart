@@ -2,12 +2,14 @@ import 'package:core/core.dart';
 import 'package:design_system/design_system.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:media_kit/media_kit.dart';
 import 'package:staff_console/bootstrap/app_bootstrap.dart';
 import 'package:staff_console/features/admin/domain/admin_models.dart';
 import 'package:staff_console/features/admin/presentation/admin_providers.dart';
 import 'package:staff_console/features/admin/presentation/widgets/admin_shared_widgets.dart';
 import 'package:staff_console/features/admin/presentation/widgets/venue_booking_mode_panel.dart';
 import 'package:staff_console/features/admin/presentation/widgets/venue_media_manager_panel.dart';
+import 'package:staff_console/features/shell/presentation/staff_ui_helpers.dart';
 
 /// Admin Panel — Venues Manager (prompt 14 §2.1).
 class VenuesAdminScreen extends ConsumerWidget {
@@ -494,6 +496,8 @@ class _VenuesAdminBodyState extends ConsumerState<_VenuesAdminBody> {
                     onChanged: _updateDraft,
                   ),
                 4 => VenueMediaManagerPanel(
+                    venueId: venue.id,
+                    venueName: venue.name,
                     media: venue.media,
                     canEdit: widget.canEdit,
                     onChanged: (nextMedia) =>
@@ -571,10 +575,7 @@ class _VenuesAdminBodyState extends ConsumerState<_VenuesAdminBody> {
               hourlyRatePaise: venue.hourlyRatePaise,
               isInstantBook: venue.bookingMode == BookingMode.instant,
               availableOnSelectedDate: true,
-              image: Image(
-                image: AppDecorAssets.archLightOnWall.cardImage(),
-                fit: BoxFit.cover,
-              ),
+              image: _venueCoverImage(venue),
             ),
             SizedBox(height: context.space.md),
             SummaryCard(
@@ -643,10 +644,7 @@ class _VenueListCard extends StatelessWidget {
               child: SizedBox(
                 width: 56,
                 height: 56,
-                child: Image(
-                  image: AppDecorAssets.archLightOnWall.cardImage(),
-                  fit: BoxFit.cover,
-                ),
+                child: _venueCoverImage(venue),
               ),
             ),
             SizedBox(width: s.sm),
@@ -981,40 +979,65 @@ class _HoursRulesTab extends StatelessWidget {
               SizedBox(height: s.sm),
               for (var i = 0; i < venue.operatingDays.length; i++)
                 Padding(
-                  padding: EdgeInsets.symmetric(vertical: s.xs),
-                  child: Row(
-                    children: [
-                      SizedBox(
-                        width: 110,
-                        child: Text(
-                          venue.operatingDays[i].dayLabel,
-                          style: context.text.body.semibold,
-                        ),
+                  padding: EdgeInsets.only(bottom: s.xs),
+                  child: InkWell(
+                    onTap: !canEdit
+                        ? null
+                        : () => _editOperatingDay(context, i),
+                    borderRadius: context.radii.smBorder,
+                    child: Container(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: s.sm,
+                        vertical: s.xs,
                       ),
-                      Switch(
-                        value: venue.operatingDays[i].isOpen,
-                        onChanged: !canEdit
-                            ? null
-                            : (open) {
-                                final days = [...venue.operatingDays];
-                                days[i] = days[i].copyWith(isOpen: open);
-                                onChanged(venue.copyWith(operatingDays: days));
-                              },
+                      decoration: BoxDecoration(
+                        color: c.surface,
+                        borderRadius: context.radii.smBorder,
+                        border: Border.all(color: c.line),
                       ),
-                      SizedBox(width: s.sm),
-                      Expanded(
-                        child: Text(
-                          venue.operatingDays[i].isOpen
-                              ? '${venue.operatingDays[i].openTime} – ${venue.operatingDays[i].closeTime} IST'
-                              : 'Closed for external events',
-                          style: context.text.body.tabular.withColor(
-                            venue.operatingDays[i].isOpen
-                                ? c.ink
-                                : c.inkMuted,
+                      child: Row(
+                        children: [
+                          SizedBox(
+                            width: 110,
+                            child: Text(
+                              venue.operatingDays[i].dayLabel,
+                              style: context.text.body.semibold,
+                            ),
                           ),
-                        ),
+                          Switch(
+                            value: venue.operatingDays[i].isOpen,
+                            onChanged: !canEdit
+                                ? null
+                                : (open) {
+                                    final days = [...venue.operatingDays];
+                                    days[i] = days[i].copyWith(isOpen: open);
+                                    onChanged(
+                                      venue.copyWith(operatingDays: days),
+                                    );
+                                  },
+                          ),
+                          SizedBox(width: s.sm),
+                          Expanded(
+                            child: Text(
+                              venue.operatingDays[i].isOpen
+                                  ? '${venue.operatingDays[i].openTime} – ${venue.operatingDays[i].closeTime} IST'
+                                  : 'Closed for external events',
+                              style: context.text.body.tabular.withColor(
+                                venue.operatingDays[i].isOpen
+                                    ? c.ink
+                                    : c.inkMuted,
+                              ),
+                            ),
+                          ),
+                          if (canEdit)
+                            AppIcon(
+                              AppIcons.edit,
+                              size: 16,
+                              color: c.inkMuted,
+                            ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
                 ),
             ],
@@ -1032,6 +1055,89 @@ class _HoursRulesTab extends StatelessWidget {
       ],
     );
   }
+
+  Future<void> _editOperatingDay(BuildContext context, int index) async {
+    final day = venue.operatingDays[index];
+    final openCtrl = TextEditingController(text: day.openTime);
+    final closeCtrl = TextEditingController(text: day.closeTime);
+    var isOpen = day.isOpen;
+
+    final saved = await AppDialog.show<VenueOperatingDayConfig>(
+      context,
+      icon: AppIcons.clock,
+      title: '${day.dayLabel} operating hours',
+      body: StatefulBuilder(
+        builder: (ctx, setModal) => Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ToggleWithDescription(
+              title: 'Open for external events',
+              description: 'Disable to mark ${day.dayLabel} closed.',
+              value: isOpen,
+              onChanged: (v) => setModal(() => isOpen = v),
+            ),
+            if (isOpen) ...[
+              SizedBox(height: ctx.space.sm),
+              AppTextField(controller: openCtrl, label: 'Opening time (IST)'),
+              SizedBox(height: ctx.space.sm),
+              AppTextField(controller: closeCtrl, label: 'Closing time (IST)'),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        AppSecondaryButton(
+          label: 'Cancel',
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+        AppPrimaryButton(
+          label: 'Apply hours',
+          onPressed: () => Navigator.of(context).pop(
+            day.copyWith(
+              isOpen: isOpen,
+              openTime: openCtrl.text.trim().isEmpty
+                  ? day.openTime
+                  : openCtrl.text.trim(),
+              closeTime: closeCtrl.text.trim().isEmpty
+                  ? day.closeTime
+                  : closeCtrl.text.trim(),
+            ),
+          ),
+        ),
+      ],
+    );
+    openCtrl.dispose();
+    closeCtrl.dispose();
+    if (saved != null) {
+      final days = [...venue.operatingDays];
+      days[index] = saved;
+      onChanged(venue.copyWith(operatingDays: days));
+    }
+  }
+}
+
+Widget _venueCoverImage(AdminVenueItem venue) {
+  final cover = venue.media
+      .where((m) => m.isCover && m.cardUrl.isNotEmpty)
+      .firstOrNull
+      ?.cardUrl;
+  if (cover != null &&
+      (cover.startsWith('http://') ||
+          cover.startsWith('https://') ||
+          cover.startsWith('asset://assets/'))) {
+    return SjbNetworkImage(url: cover);
+  }
+  return Image.asset(
+    staffVenueCardAsset(
+      venue.slug.isNotEmpty ? venue.slug : venue.id,
+      venueName: venue.name,
+    ),
+    fit: BoxFit.cover,
+    errorBuilder: (_, __, ___) => Image(
+      image: AppDecorAssets.colonnadeShadow.cardImage(),
+      fit: BoxFit.cover,
+    ),
+  );
 }
 
 class _VenueAddonsTab extends StatelessWidget {

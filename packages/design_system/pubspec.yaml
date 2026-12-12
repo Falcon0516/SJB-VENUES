@@ -35,6 +35,8 @@ flutter:
     - assets/decor/overlays/
     - assets/icons/
     - assets/splash/
+    - assets/splash/frames_portrait/
+    - assets/splash/frames_landscape/
   fonts:
     - family: Fraunces
       fonts:

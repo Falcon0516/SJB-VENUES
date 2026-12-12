@@ -1,7 +1,15 @@
 import 'package:api_client/api_client.dart';
 import 'package:core/core.dart';
+import 'package:dio/dio.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:staff_console/features/reports_executive/domain/reports_models.dart';
+
+typedef ExportedReportFile = ({
+  Uint8List bytes,
+  String fileName,
+  String mimeType,
+});
 
 abstract interface class ReportsExecutiveRepository {
   Future<Result<ExecutiveOverviewData, AppFailure>> getExecutiveOverview({
@@ -19,6 +27,14 @@ abstract interface class ReportsExecutiveRepository {
   });
 
   Future<Result<String, AppFailure>> exportReport({
+    required CanonicalReportType type,
+    required String format, // pdf | xlsx
+    DateTime? fromUtc,
+    DateTime? toUtc,
+    String? venueId,
+  });
+
+  Future<Result<ExportedReportFile, AppFailure>> exportReportBytes({
     required CanonicalReportType type,
     required String format, // pdf | xlsx
     DateTime? fromUtc,
@@ -78,50 +94,220 @@ class ReportsExecutiveApiRepository implements ReportsExecutiveRepository {
     if (_useFakeApi) return Result.ok(_fakeExecutiveOverview());
     return _guard(() async {
       final client = _ref.read(dioProvider);
+      final query = <String, dynamic>{
+        if (fromUtc != null) 'from': fromUtc.toUtc().toIso8601String(),
+        if (toUtc != null) 'to': toUtc.toUtc().toIso8601String(),
+        if (venueId != null && venueId.isNotEmpty) 'venue': venueId,
+      };
       final resp = await client.get<dynamic>(
         '/staff/reports/executive_summary',
-        queryParameters: <String, dynamic>{
-          if (fromUtc != null) 'from': fromUtc.toUtc().toIso8601String(),
-          if (toUtc != null) 'to': toUtc.toUtc().toIso8601String(),
-          if (venueId != null && venueId.isNotEmpty) 'venue': venueId,
-        },
+        queryParameters: query,
       );
-      final data =
-          ((resp.data as Map?)?['data'] as Map?)?.cast<String, dynamic>() ??
-              const <String, dynamic>{};
-      if (data.isEmpty) return _fakeExecutiveOverview();
-      return _parseExecutive(data);
+      final root = _unwrapMap(resp.data);
+      final data = _unwrapData(root);
+
+      Future<Map<String, dynamic>?> safeFetch(String path) async {
+        try {
+          final r = await client.get<dynamic>(path, queryParameters: query);
+          return _unwrapData(_unwrapMap(r.data));
+        } on Exception {
+          return null;
+        }
+      }
+
+      final secondary = await Future.wait([
+        safeFetch('/staff/reports/utilisation'),
+        safeFetch('/staff/reports/revenue'),
+        safeFetch('/staff/reports/approval_turnaround'),
+      ]);
+
+      return _parseExecutive(
+        data,
+        utilData: secondary[0],
+        revData: secondary[1],
+        turnaroundData: secondary[2],
+      );
     });
   }
 
-  ExecutiveOverviewData _parseExecutive(Map<String, dynamic> data) {
-    final fallback = _fakeExecutiveOverview();
-    final summary = (data['summary_text'] as String?) ??
+  Map<String, dynamic> _unwrapMap(dynamic raw) {
+    if (raw is Map<String, dynamic>) return raw;
+    if (raw is Map) {
+      return raw.map((k, v) => MapEntry(k.toString(), v));
+    }
+    return const <String, dynamic>{};
+  }
+
+  Map<String, dynamic> _unwrapData(Map<String, dynamic> root) {
+    final inner = root['data'];
+    if (inner is Map) return _unwrapMap(inner);
+    return root;
+  }
+
+  List<Map<String, dynamic>> _unwrapList(dynamic raw) {
+    if (raw is! List) return const [];
+    return [
+      for (final item in raw)
+        if (item is Map) _unwrapMap(item),
+    ];
+  }
+
+  ExecutiveOverviewData _parseExecutive(
+    Map<String, dynamic> data, {
+    Map<String, dynamic>? utilData,
+    Map<String, dynamic>? revData,
+    Map<String, dynamic>? turnaroundData,
+  }) {
+    final summary = (data['summary_paragraph'] as String?) ??
+        (data['summary_text'] as String?) ??
         (data['executive_summary'] as String?) ??
-        fallback.summaryParagraph;
+        'Executive telemetry loaded.';
+
     final rawKpis = (data['headline_numbers'] as List?) ??
         (data['kpis'] as List?) ??
         const [];
-    final kpis = rawKpis.isEmpty
-        ? fallback.kpis
-        : [
-            for (final k in rawKpis)
-              if (k is Map)
-                ExecutiveMetricTileData(
-                  label: (k['label'] as String?) ?? '',
-                  formattedValue: (k['formatted'] as String?) ??
-                      '${k['value'] ?? ''}',
-                  numericValue: (k['value'] as num?)?.toInt(),
-                ),
-          ];
+    final kpis = <ExecutiveMetricTileData>[
+      for (final k in rawKpis)
+        if (k is Map)
+          ExecutiveMetricTileData(
+            label: (k['label'] as String?) ?? '',
+            formattedValue: (k['formatted'] as String?) ?? '${k['value'] ?? ''}',
+            numericValue: (k['value'] as num?)?.toInt(),
+            isCurrency: k['is_currency'] == true,
+            deltaLabel: k['delta_label'] as String?,
+          ),
+    ];
+
+    if (kpis.isEmpty && data['numbers'] is Map) {
+      final n = _unwrapMap(data['numbers']);
+      final netPaise = (n['net_revenue_paise'] as num?)?.toInt() ?? 0;
+      final utilPct = (n['utilisation_percent'] as num?)?.toDouble() ?? 0.0;
+      final confirmed = (n['confirmed_bookings'] as num?)?.toInt() ?? 0;
+      final total = (n['total_bookings'] as num?)?.toInt() ?? 0;
+      final medianHrs =
+          (n['median_turnaround_hours'] as num?)?.toDouble() ?? 0.0;
+      final pendingPrincipal =
+          (n['pending_principal_approvals'] as num?)?.toInt() ?? 0;
+      kpis.addAll([
+        ExecutiveMetricTileData(
+          label: 'Net revenue',
+          formattedValue: formatInrFromPaise(netPaise),
+          numericValue: netPaise,
+          isCurrency: true,
+        ),
+        ExecutiveMetricTileData(
+          label: 'Hall utilisation',
+          formattedValue: '${utilPct.round()}%',
+          numericValue: utilPct.round(),
+        ),
+        ExecutiveMetricTileData(
+          label: 'Confirmed bookings',
+          formattedValue: '$confirmed',
+          numericValue: confirmed,
+          deltaLabel: '$total total in window',
+        ),
+        ExecutiveMetricTileData(
+          label: 'Median approval time',
+          formattedValue: '${medianHrs.toStringAsFixed(1)} hrs',
+        ),
+        ExecutiveMetricTileData(
+          label: 'Awaiting Principal',
+          formattedValue: '$pendingPrincipal',
+          numericValue: pendingPrincipal,
+        ),
+      ]);
+    }
+
+    final utilVenues = utilData == null
+        ? _unwrapList(data['utilisation_bars'])
+        : _unwrapList(utilData['venues']);
+    final utilisationBars = [
+      for (final v in utilVenues)
+        ReportChartBar(
+          label: _shortLabel(
+            (v['venue_name'] ?? v['label'] ?? '').toString(),
+          ),
+          value: ((v['utilisation_percent'] ?? v['value'] ?? 0) as num)
+              .toDouble(),
+          valueLabel:
+              '${((v['utilisation_percent'] ?? v['value'] ?? 0) as num).toDouble().round()}%',
+        ),
+    ];
+
+    final revSeries = revData == null
+        ? _unwrapList(data['revenue_bars'])
+        : (_unwrapList(revData['series']).isNotEmpty
+            ? _unwrapList(revData['series'])
+            : _unwrapList(revData['by_venue']));
+    final revenueBars = [
+      for (final item in revSeries)
+        ReportChartBar(
+          label: _shortLabel(
+            (item['period'] ?? item['venue_name'] ?? item['label'] ?? '')
+                .toString(),
+          ),
+          value: ((item['gross_paise'] ?? item['net_paise'] ?? item['value'] ?? 0)
+                  as num)
+              .toDouble(),
+          valueLabel: _compactInr(
+            ((item['gross_paise'] ?? item['net_paise'] ?? item['value'] ?? 0)
+                    as num)
+                .toInt(),
+          ),
+          secondaryValue: (item['refunds_paise'] as num?)?.toDouble(),
+          secondaryLabel: item['refunds_paise'] != null
+              ? _compactInr((item['refunds_paise'] as num).toInt())
+              : null,
+        ),
+    ];
+
+    final roleRows = turnaroundData == null
+        ? _unwrapList(data['turnaround_rows'])
+        : _unwrapList(turnaroundData['by_role']);
+    final turnaroundRows = [
+      for (final r in roleRows)
+        (
+          role: _titleCaseRole((r['role'] ?? '').toString()),
+          medianHours: r['median_hours'] is num
+              ? '${(r['median_hours'] as num).toStringAsFixed(1)} hrs'
+              : '${r['median_hours'] ?? '—'}',
+          p90Hours: r['p90_hours'] is num
+              ? '${(r['p90_hours'] as num).toStringAsFixed(1)} hrs'
+              : '${r['p90_hours'] ?? '—'}',
+        ),
+    ];
+
     return ExecutiveOverviewData(
       summaryParagraph: summary,
       kpis: kpis,
-      utilisationBars: fallback.utilisationBars,
-      revenueBars: fallback.revenueBars,
-      turnaroundRows: fallback.turnaroundRows,
+      utilisationBars: utilisationBars,
+      revenueBars: revenueBars,
+      turnaroundRows: turnaroundRows,
       generatedAtLabel: 'Live · IST',
     );
+  }
+
+  String _shortLabel(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.length <= 14) return trimmed;
+    return '${trimmed.substring(0, 13)}…';
+  }
+
+  String _titleCaseRole(String raw) {
+    final cleaned = raw.replaceAll('_', ' ').trim();
+    if (cleaned.isEmpty) return 'Staff';
+    return cleaned[0].toUpperCase() + cleaned.substring(1);
+  }
+
+  String _compactInr(int paise) {
+    final rupees = paise / 100.0;
+    if (rupees >= 100000) {
+      return '₹${(rupees / 100000).toStringAsFixed(2)}L';
+    }
+    if (rupees >= 1000) {
+      return '₹${(rupees / 1000).toStringAsFixed(1)}K';
+    }
+    return formatInrFromPaise(paise);
   }
 
   @override
@@ -135,7 +321,7 @@ class ReportsExecutiveApiRepository implements ReportsExecutiveRepository {
     if (_useFakeApi) return Result.ok(_fakeOperationalReport(type));
     return _guard(() async {
       final client = _ref.read(dioProvider);
-      await client.get<dynamic>(
+      final resp = await client.get<dynamic>(
         '/staff/reports/${type.wireValue}',
         queryParameters: <String, dynamic>{
           if (fromUtc != null) 'from': fromUtc.toUtc().toIso8601String(),
@@ -144,7 +330,351 @@ class ReportsExecutiveApiRepository implements ReportsExecutiveRepository {
           'group_by': groupBy,
         },
       );
-      return _fakeOperationalReport(type);
+      final data = _unwrapData(_unwrapMap(resp.data));
+      return _parseOperationalReport(type, data);
+    });
+  }
+
+  OperationalReportData _parseOperationalReport(
+    CanonicalReportType type,
+    Map<String, dynamic> data,
+  ) {
+    switch (type) {
+      case CanonicalReportType.executiveSummary:
+        final exec = _parseExecutive(data);
+        return OperationalReportData(
+          reportType: type,
+          title: 'Executive Summary',
+          subtitle: exec.summaryParagraph,
+          bars: exec.utilisationBars,
+          tableHeaders: const ['Metric', 'Value'],
+          tableRows: [
+            for (final k in exec.kpis) [k.label, k.formattedValue],
+          ],
+        );
+
+      case CanonicalReportType.utilisation:
+        final venues = _unwrapList(data['venues']);
+        final overall =
+            (data['overall_utilisation_percent'] as num?)?.toDouble() ?? 0.0;
+        return OperationalReportData(
+          reportType: type,
+          title: 'Venue Utilisation Report',
+          subtitle:
+              'Overall campus utilisation: ${overall.toStringAsFixed(1)}%',
+          bars: [
+            for (final v in venues)
+              ReportChartBar(
+                label: _shortLabel((v['venue_name'] ?? '').toString()),
+                value: ((v['utilisation_percent'] ?? 0) as num).toDouble(),
+                valueLabel:
+                    '${((v['utilisation_percent'] ?? 0) as num).toDouble().round()}%',
+              ),
+          ],
+          tableHeaders: const ['Venue', 'Bookings', 'Booked hrs', 'Utilisation'],
+          tableRows: [
+            for (final v in venues)
+              [
+                (v['venue_name'] ?? 'Venue').toString(),
+                '${v['booking_count'] ?? 0}',
+                '${((v['booked_hours'] ?? 0) as num).toDouble().toStringAsFixed(1)} hrs',
+                '${((v['utilisation_percent'] ?? 0) as num).toDouble().toStringAsFixed(1)}%',
+              ],
+          ],
+        );
+
+      case CanonicalReportType.revenue:
+        final items = _unwrapList(data['by_venue']).isNotEmpty
+            ? _unwrapList(data['by_venue'])
+            : _unwrapList(data['series']);
+        final netTotal = (data['net_paise'] as num?)?.toInt() ?? 0;
+        return OperationalReportData(
+          reportType: type,
+          title: 'Revenue, GST & Net Collections',
+          subtitle: 'Net collected: ${formatInrFromPaise(netTotal)}',
+          bars: [
+            for (final item in items)
+              ReportChartBar(
+                label: _shortLabel(
+                  (item['venue_name'] ?? item['period'] ?? '').toString(),
+                ),
+                value: ((item['gross_paise'] ?? 0) as num).toDouble(),
+                valueLabel:
+                    _compactInr(((item['gross_paise'] ?? 0) as num).toInt()),
+                secondaryValue:
+                    ((item['refunds_paise'] ?? 0) as num).toDouble(),
+                secondaryLabel:
+                    _compactInr(((item['refunds_paise'] ?? 0) as num).toInt()),
+              ),
+          ],
+          tableHeaders: const [
+            'Venue / Period',
+            'Count',
+            'Gross',
+            'Refunds',
+            'Net',
+          ],
+          tableRows: [
+            for (final item in items)
+              [
+                (item['venue_name'] ?? item['period'] ?? 'Item').toString(),
+                '${item['booking_count'] ?? item['payment_count'] ?? 0}',
+                formatInrFromPaise(
+                  ((item['gross_paise'] ?? 0) as num).toInt(),
+                ),
+                formatInrFromPaise(
+                  ((item['refunds_paise'] ?? 0) as num).toInt(),
+                ),
+                formatInrFromPaise(((item['net_paise'] ?? 0) as num).toInt()),
+              ],
+          ],
+        );
+
+      case CanonicalReportType.peakHours:
+        final byHour = _unwrapList(data['by_hour']);
+        final peakLabel = (data['peak_hour_label'] as String?) ?? 'Daytime';
+        final peakDay = (data['peak_weekday'] as String?) ?? 'Weekdays';
+        return OperationalReportData(
+          reportType: type,
+          title: 'Peak Hours & Weekday Heatmap',
+          subtitle: 'Peak window: $peakLabel · Busiest day: $peakDay',
+          bars: [
+            for (final h in byHour.take(10))
+              ReportChartBar(
+                label: (h['label'] ?? '${h['hour']}:00').toString(),
+                value: ((h['booking_count'] ?? 0) as num).toDouble(),
+                valueLabel: '${h['booking_count'] ?? 0}',
+              ),
+          ],
+          tableHeaders: const ['Hour window', 'Bookings', 'Booked hours'],
+          tableRows: [
+            for (final h in byHour)
+              [
+                (h['label'] ?? '${h['hour']}:00').toString(),
+                '${h['booking_count'] ?? 0}',
+                '${((h['booked_hours'] ?? 0) as num).toDouble().toStringAsFixed(1)} hrs',
+              ],
+          ],
+        );
+
+      case CanonicalReportType.approvalTurnaround:
+        final byRole = _unwrapList(data['by_role']);
+        final overallMed =
+            (data['overall_median_hours'] as num?)?.toDouble() ?? 0.0;
+        return OperationalReportData(
+          reportType: type,
+          title: 'Approval Turnaround Time',
+          subtitle:
+              'Overall median turnaround: ${overallMed.toStringAsFixed(1)} hrs',
+          bars: [
+            for (final r in byRole)
+              ReportChartBar(
+                label: _titleCaseRole((r['role'] ?? '').toString()),
+                value: ((r['median_hours'] ?? 0) as num).toDouble(),
+                valueLabel:
+                    '${((r['median_hours'] ?? 0) as num).toDouble().toStringAsFixed(1)}h',
+                secondaryValue: ((r['p90_hours'] ?? 0) as num).toDouble(),
+                secondaryLabel:
+                    '${((r['p90_hours'] ?? 0) as num).toDouble().toStringAsFixed(1)}h',
+              ),
+          ],
+          tableHeaders: const ['Role', 'Decided', 'Median hrs', 'P90 hrs', 'SLA breaches'],
+          tableRows: [
+            for (final r in byRole)
+              [
+                _titleCaseRole((r['role'] ?? '').toString()),
+                '${r['decided_count'] ?? 0}',
+                '${((r['median_hours'] ?? 0) as num).toDouble().toStringAsFixed(1)} hrs',
+                '${((r['p90_hours'] ?? 0) as num).toDouble().toStringAsFixed(1)} hrs',
+                '${r['sla_breach_count'] ?? 0}',
+              ],
+          ],
+        );
+
+      case CanonicalReportType.internalVsExternal:
+        final segments = _unwrapList(data['segments']);
+        return OperationalReportData(
+          reportType: type,
+          title: 'Internal vs External Share',
+          subtitle:
+              'Total bookings across segments: ${data['total_bookings'] ?? 0}',
+          bars: [
+            for (final seg in segments)
+              ReportChartBar(
+                label: _shortLabel((seg['segment'] ?? '').toString()),
+                value: ((seg['share_percent'] ?? 0) as num).toDouble(),
+                valueLabel:
+                    '${((seg['share_percent'] ?? 0) as num).toDouble().round()}%',
+              ),
+          ],
+          tableHeaders: const ['Segment', 'Bookings', 'Hours', 'Revenue', 'Share'],
+          tableRows: [
+            for (final seg in segments)
+              [
+                (seg['segment'] ?? '').toString(),
+                '${seg['booking_count'] ?? 0}',
+                '${((seg['booked_hours'] ?? 0) as num).toDouble().toStringAsFixed(1)} hrs',
+                formatInrFromPaise(
+                  ((seg['revenue_paise'] ?? 0) as num).toInt(),
+                ),
+                '${((seg['share_percent'] ?? 0) as num).toDouble().toStringAsFixed(1)}%',
+              ],
+          ],
+        );
+
+      case CanonicalReportType.topRenters:
+        final renters = _unwrapList(data['renters']);
+        return OperationalReportData(
+          reportType: type,
+          title: 'Top External Renters',
+          subtitle: 'Renters sorted by total settled collections.',
+          bars: [
+            for (final r in renters.take(6))
+              ReportChartBar(
+                label: _shortLabel(
+                  (r['organisation'] ?? r['name'] ?? '').toString(),
+                ),
+                value: ((r['total_paise'] ?? 0) as num).toDouble(),
+                valueLabel:
+                    _compactInr(((r['total_paise'] ?? 0) as num).toInt()),
+              ),
+          ],
+          tableHeaders: const ['Renter / Org', 'Bookings', 'Cancelled', 'Total'],
+          tableRows: [
+            for (final r in renters)
+              [
+                (r['organisation'] ?? r['name'] ?? 'Renter').toString(),
+                '${r['booking_count'] ?? 0}',
+                '${r['cancelled_count'] ?? 0}',
+                formatInrFromPaise(((r['total_paise'] ?? 0) as num).toInt()),
+              ],
+          ],
+        );
+
+      case CanonicalReportType.cancellationsAndRefunds:
+        final refundsByStatus = _unwrapList(data['refunds_by_status']);
+        final totalRefunded =
+            (data['total_refunded_paise'] as num?)?.toInt() ?? 0;
+        final cancelRate =
+            (data['cancellation_rate_percent'] as num?)?.toDouble() ?? 0.0;
+        return OperationalReportData(
+          reportType: type,
+          title: 'Cancellations & Credit Notes',
+          subtitle:
+              'Cancellation rate ${cancelRate.toStringAsFixed(1)}% · Refunded ${formatInrFromPaise(totalRefunded)}',
+          bars: [
+            for (final r in refundsByStatus)
+              ReportChartBar(
+                label: _titleCaseRole((r['status'] ?? '').toString()),
+                value: ((r['count'] ?? 0) as num).toDouble(),
+                valueLabel: '${r['count'] ?? 0}',
+              ),
+          ],
+          tableHeaders: const ['Refund status', 'Count', 'Amount'],
+          tableRows: [
+            for (final r in refundsByStatus)
+              [
+                _titleCaseRole((r['status'] ?? '').toString()),
+                '${r['count'] ?? 0}',
+                formatInrFromPaise(((r['amount_paise'] ?? 0) as num).toInt()),
+              ],
+          ],
+        );
+
+      case CanonicalReportType.deposits:
+        final held = (data['held_paise'] as num?)?.toInt() ?? 0;
+        final released = (data['released_paise'] as num?)?.toInt() ?? 0;
+        final deducted = (data['deducted_paise'] as num?)?.toInt() ?? 0;
+        final items = _unwrapList(data['items']);
+        return OperationalReportData(
+          reportType: type,
+          title: 'Security Deposits Ledger',
+          subtitle:
+              'Held ${formatInrFromPaise(held)} · Released ${formatInrFromPaise(released)} · Deducted ${formatInrFromPaise(deducted)}',
+          bars: [
+            ReportChartBar(
+              label: 'Held',
+              value: held.toDouble(),
+              valueLabel: _compactInr(held),
+            ),
+            ReportChartBar(
+              label: 'Released',
+              value: released.toDouble(),
+              valueLabel: _compactInr(released),
+            ),
+            ReportChartBar(
+              label: 'Deducted',
+              value: deducted.toDouble(),
+              valueLabel: _compactInr(deducted),
+            ),
+          ],
+          tableHeaders: const ['Booking ref', 'Venue', 'Renter', 'Amount', 'Status'],
+          tableRows: [
+            for (final it in items)
+              [
+                (it['booking_reference'] ?? '').toString(),
+                (it['venue_name'] ?? '').toString(),
+                (it['renter_name'] ?? '').toString(),
+                formatInrFromPaise(((it['amount_paise'] ?? 0) as num).toInt()),
+                _titleCaseRole((it['status'] ?? '').toString()),
+              ],
+          ],
+        );
+    }
+  }
+
+  @override
+  Future<Result<ExportedReportFile, AppFailure>> exportReportBytes({
+    required CanonicalReportType type,
+    required String format,
+    DateTime? fromUtc,
+    DateTime? toUtc,
+    String? venueId,
+  }) async {
+    final cleanFormat = format.toLowerCase() == 'xlsx' ? 'xlsx' : 'pdf';
+    final fileName = 'sjb_${type.wireValue}.$cleanFormat';
+    final mimeType = cleanFormat == 'pdf'
+        ? 'application/pdf'
+        : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+    if (_useFakeApi) {
+      final rep = _fakeOperationalReport(type);
+      final csvSummary = [
+        rep.title,
+        rep.tableHeaders.join(','),
+        for (final row in rep.tableRows) row.join(','),
+      ].join('\n');
+      return Result.ok((
+        bytes: Uint8List.fromList(csvSummary.codeUnits),
+        fileName: cleanFormat == 'xlsx'
+            ? 'sjb_${type.wireValue}.csv'
+            : fileName,
+        mimeType: cleanFormat == 'xlsx' ? 'text/csv' : mimeType,
+      ),);
+    }
+    return _guard(() async {
+      final client = _ref.read(dioProvider);
+      final resp = await client.get<List<int>>(
+        '/staff/reports/${type.wireValue}/export',
+        queryParameters: <String, dynamic>{
+          'format': cleanFormat,
+          if (fromUtc != null) 'from': fromUtc.toUtc().toIso8601String(),
+          if (toUtc != null) 'to': toUtc.toUtc().toIso8601String(),
+          if (venueId != null && venueId.isNotEmpty) 'venue': venueId,
+        },
+        options: Options(responseType: ResponseType.bytes),
+      );
+      final raw = resp.data;
+      if (raw == null || raw.isEmpty) {
+        throw const UnexpectedFailure(
+          message: 'Export returned empty report bytes.',
+        );
+      }
+      return (
+        bytes: Uint8List.fromList(raw),
+        fileName: fileName,
+        mimeType: mimeType,
+      );
     });
   }
 
@@ -156,24 +686,17 @@ class ReportsExecutiveApiRepository implements ReportsExecutiveRepository {
     DateTime? toUtc,
     String? venueId,
   }) async {
-    if (_useFakeApi) {
-      return Result.ok(
-        'Generated ${type.label} (${format.toUpperCase()}) export.',
-      );
-    }
-    return _guard(() async {
-      final client = _ref.read(dioProvider);
-      await client.get<dynamic>(
-        '/staff/reports/${type.wireValue}/export',
-        queryParameters: <String, dynamic>{
-          'format': format,
-          if (fromUtc != null) 'from': fromUtc.toUtc().toIso8601String(),
-          if (toUtc != null) 'to': toUtc.toUtc().toIso8601String(),
-          if (venueId != null && venueId.isNotEmpty) 'venue': venueId,
-        },
-      );
-      return 'Downloaded ${type.label} (${format.toUpperCase()}).';
-    });
+    final bytesRes = await exportReportBytes(
+      type: type,
+      format: format,
+      fromUtc: fromUtc,
+      toUtc: toUtc,
+      venueId: venueId,
+    );
+    return bytesRes.fold(
+      ok: (f) => Result.ok('Downloaded ${f.fileName} (${format.toUpperCase()}).'),
+      err: Result.err,
+    );
   }
 
   @override
@@ -183,18 +706,99 @@ class ReportsExecutiveApiRepository implements ReportsExecutiveRepository {
     required DateTime startsAtUtc,
     required DateTime endsAtUtc,
   }) async {
-    // Deterministic realistic preview of overlapping external bookings
-    return Result.ok([
-      if (venueId == 'ven-main-auditorium')
-        PriorityImpactBooking(
-          bookingId: 'bk-overlap-1',
-          referenceCode: 'VH-2026-0418',
-          renterName: 'Rotary Club of Kengeri',
-          dateTimeLabel: formatDateTimeRangeIst(startsAtUtc, endsAtUtc),
-          status: BookingStatus.approved,
-          refundPercent: 100,
-        ),
-    ]);
+    if (_useFakeApi) {
+      return Result.ok([
+        if (venueId == 'ven-main-auditorium')
+          PriorityImpactBooking(
+            bookingId: 'bk-overlap-1',
+            referenceCode: 'VH-2026-0418',
+            renterName: 'Rotary Club of Kengeri',
+            dateTimeLabel: formatDateTimeRangeIst(startsAtUtc, endsAtUtc),
+            status: BookingStatus.approved,
+            refundPercent: 100,
+          ),
+      ]);
+    }
+    return _guard(() async {
+      final client = _ref.read(dioProvider);
+      try {
+        final resp = await client.post<dynamic>(
+          '/staff/priority-reservations/preview',
+          data: <String, dynamic>{
+            'venue_id': venueId,
+            'starts_at': startsAtUtc.toUtc().toIso8601String(),
+            'ends_at': endsAtUtc.toUtc().toIso8601String(),
+          },
+        );
+        final root = _unwrapMap(resp.data);
+        final rawList = _unwrapList(
+          root['affected_bookings'] ??
+              root['impacted_bookings'] ??
+              root['items'] ??
+              root['data'],
+        );
+        return [
+          for (final a in rawList)
+            PriorityImpactBooking(
+              bookingId: (a['booking_id'] ?? a['id'] ?? '').toString(),
+              referenceCode: (a['reference'] ?? a['reference_code'] ?? '')
+                  .toString(),
+              renterName: (a['renter_name'] ?? 'Renter').toString(),
+              dateTimeLabel: formatDateTimeRangeIst(
+                _parseUtcOrFallback(a['starts_at'], startsAtUtc),
+                _parseUtcOrFallback(a['ends_at'], endsAtUtc),
+              ),
+              status: BookingStatus.fromWire(
+                (a['status'] as String?) ?? 'approved',
+              ),
+              refundPercent: (a['refund_percent'] as num?)?.toInt() ?? 100,
+            ),
+        ];
+      } on DioException catch (err) {
+        final code = err.response?.statusCode;
+        if (code != 404 && code != 405) rethrow;
+        // Fallback: inspect live /staff/calendar overlaps when /preview isn't exposed.
+        final calResp = await client.get<dynamic>(
+          '/staff/calendar',
+          queryParameters: <String, dynamic>{
+            'from': startsAtUtc.toUtc().toIso8601String(),
+            'to': endsAtUtc.toUtc().toIso8601String(),
+            'venues': venueId,
+          },
+        );
+        final calMap = _unwrapMap(calResp.data);
+        final events = _unwrapList(calMap['events'] ?? calMap['items']);
+        final impacts = <PriorityImpactBooking>[];
+        for (final ev in events) {
+          final bookingId = (ev['booking_id'] ?? '').toString();
+          final statusRaw = (ev['status'] as String?) ?? 'approved';
+          if (bookingId.isEmpty || statusRaw == 'cancelled') continue;
+          final evStart = _parseUtcOrFallback(ev['starts_at'], startsAtUtc);
+          final evEnd = _parseUtcOrFallback(ev['ends_at'], endsAtUtc);
+          if (evStart.isBefore(endsAtUtc) && evEnd.isAfter(startsAtUtc)) {
+            impacts.add(
+              PriorityImpactBooking(
+                bookingId: bookingId,
+                referenceCode: (ev['reference'] ?? ev['title'] ?? bookingId)
+                    .toString(),
+                renterName: (ev['renter_name'] ?? 'External renter').toString(),
+                dateTimeLabel: formatDateTimeRangeIst(evStart, evEnd),
+                status: BookingStatus.fromWire(statusRaw),
+                refundPercent: 100,
+              ),
+            );
+          }
+        }
+        return impacts;
+      }
+    });
+  }
+
+  DateTime _parseUtcOrFallback(dynamic raw, DateTime fallback) {
+    if (raw is String && raw.isNotEmpty) {
+      return DateTime.tryParse(raw)?.toUtc() ?? fallback;
+    }
+    return fallback;
   }
 
   @override

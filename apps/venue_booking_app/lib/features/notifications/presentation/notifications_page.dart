@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:venue_booking_app/features/booking_flow/presentation/widgets/booking_flow_assets.dart';
 import 'package:venue_booking_app/features/notifications/controllers/notifications_controller.dart';
 import 'package:venue_booking_app/features/notifications/models/notification_models.dart';
+import 'package:venue_booking_app/features/splash/presentation/widgets/atrium_asset_video.dart';
 
 /// Renter notifications inbox grouped by IST day with unread dots, deep links
 /// into booking details/payments, filter chips, and Mark All Read.
@@ -159,17 +160,10 @@ class NotificationsPage extends ConsumerWidget {
                                 ? 'You have read all your venue updates and reminders.'
                                 : 'Approval updates, payment reminders, and QR pass alerts will appear here.',
                             icon: AppIcons.bell,
-                            illustration: ArchFrame(
-                              showBrassBorder: true,
-                              child: SizedBox(
-                                width: 96,
-                                height: 112,
-                                child: A08DecorAssetImage(
-                                  assetPath:
-                                      A08Assets.objectCard('brass_desk_bell'),
-                                  fallbackIcon: AppIcons.bell,
-                                ),
-                              ),
+                            illustration: AtriumEmptyIllustration(
+                              objectAssetPath:
+                                  A08Assets.objectCard('brass_desk_bell'),
+                              height: 120,
                             ),
                           )
                         else

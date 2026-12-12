@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:design_system/brand/brand_mark.dart';
 import 'package:design_system/motion/draw_rule.dart';
 import 'package:design_system/theme/app_theme.dart';
-import 'package:design_system/tokens/assets.dart';
 import 'package:design_system/tokens/typography.dart';
 import 'package:flutter/material.dart';
 
@@ -21,8 +20,8 @@ class SplashController extends ChangeNotifier {
   bool get completed => _completed;
 
   Duration get totalDuration => isRepeatLaunch
-      ? const Duration(milliseconds: 1500)
-      : const Duration(milliseconds: 6200);
+      ? const Duration(milliseconds: 900)
+      : const Duration(milliseconds: 2800);
 
   void skip() {
     if (_skipped || _completed) return;
@@ -38,20 +37,17 @@ class SplashController extends ChangeNotifier {
   }
 }
 
-/// Code-driven 60 fps keyframe splash timeline (file 04 §3.2):
-/// 0.00-0.60 s: Static first frame k1 with subtle dolly (1.00 -> 1.06)
-/// 0.60-1.60 s: Cross-dissolve k1 -> k2
-/// 1.60-2.80 s: Cut-dissolve to k3 with warm rising light reveal
-/// 2.80-3.80 s: Horizontal pan across k4 (+4%)
-/// 3.80-4.60 s: k5 gentle push-out
-/// 4.60-5.20 s: Fade to k6 navy end plate
-/// 5.20-5.80 s: Fraunces wordmark fades in, brass rule draws, welcome line fades in
-/// 5.80-6.20 s: Hold & notify completion
+/// Code-driven architectural splash sequence (`2800 ms` first launch, `900 ms` repeat launch)
+/// with optional `backdropMotionBuilder` or bundled `framePaths`, hairline framing,
+/// kinetic `Fraunces` lockup, and animated brass rule draw over deep `#0F2238` atrium tones.
 class SplashSequence extends StatefulWidget {
   const SplashSequence({
     required this.onComplete,
     this.controller,
     this.frames,
+    this.framePaths,
+    this.framePackage,
+    this.backdropMotionBuilder,
     this.tagline = 'Spaces for every occasion',
     this.skipLabel = 'Skip',
     this.enableSkip = true,
@@ -61,8 +57,19 @@ class SplashSequence extends StatefulWidget {
   final VoidCallback onComplete;
   final SplashController? controller;
 
-  /// Optional 6 keyframe [ImageProvider]s (`k1..k6`); defaults to bundled navy architectural plates.
+  /// Legacy optional keyframe list retained for API compatibility.
   final List<ImageProvider>? frames;
+
+  /// Optional ordered frame asset paths rendered cleanly at animation progress.
+  final List<String>? framePaths;
+
+  /// Optional package prefix when [framePaths] omit `packages/<pkg>/`.
+  final String? framePackage;
+
+  /// Optional builder for custom backdrop motion synchronized to splash progress (`0.0..1.0`).
+  final Widget? Function(BuildContext context, double progress)?
+      backdropMotionBuilder;
+
   final String tagline;
   final String skipLabel;
   final bool enableSkip;
@@ -78,15 +85,7 @@ class _SplashSequenceState extends State<SplashSequence>
   Timer? _skipTimer;
   bool _ownsController = false;
   bool _canSkip = false;
-  bool _precacheStarted = false;
-
-  List<ImageProvider> get _plates {
-    final provided = widget.frames;
-    if (provided != null && provided.length >= 6) return provided;
-    return [
-      for (final asset in AppDecorAssets.defaultSplashPlates) asset.fullImage(),
-    ];
-  }
+  final Set<int> _precachedFrames = <int>{};
 
   @override
   void initState() {
@@ -106,7 +105,7 @@ class _SplashSequenceState extends State<SplashSequence>
     if (_controller.isRepeatLaunch) {
       _canSkip = true;
     } else {
-      _skipTimer = Timer(const Duration(milliseconds: 800), () {
+      _skipTimer = Timer(const Duration(milliseconds: 450), () {
         if (mounted) setState(() => _canSkip = true);
       });
     }
@@ -116,10 +115,37 @@ class _SplashSequenceState extends State<SplashSequence>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (!_precacheStarted) {
-      _precacheStarted = true;
-      for (final img in _plates) {
-        precacheImage(img, context);
+    _precacheFrameWindow(0);
+  }
+
+  ImageProvider _resolveFrameProvider(String path) {
+    if (path.startsWith('packages/')) {
+      final parts = path.split('/');
+      if (parts.length >= 3) {
+        final pkg = parts[1];
+        final rest = parts.sublist(2).join('/');
+        return AssetImage(rest, package: pkg);
+      }
+      return AssetImage(path);
+    }
+    return AssetImage(path, package: widget.framePackage ?? 'design_system');
+  }
+
+  void _precacheFrameWindow(int startIndex) {
+    final paths = widget.framePaths;
+    if (paths == null || paths.isEmpty || !mounted) return;
+    final end = (startIndex + 6).clamp(0, paths.length);
+    for (var i = startIndex; i < end; i++) {
+      if (_precachedFrames.add(i)) {
+        if (_precachedFrames.length > 24) {
+          final oldest = _precachedFrames.first;
+          _precachedFrames.remove(oldest);
+        }
+        precacheImage(
+          _resolveFrameProvider(paths[i]),
+          context,
+          onError: (_, __) {},
+        );
       }
     }
   }
@@ -146,11 +172,9 @@ class _SplashSequenceState extends State<SplashSequence>
     final t = context.text;
     final s = context.space;
     final reduce = context.motionPrefs.reduceMotion;
-    final plates = _plates;
 
     if (reduce) {
       return _ReducedMotionSplash(
-        plate: plates.last,
         tagline: widget.tagline,
         skipLabel: widget.skipLabel,
         onSkip: widget.enableSkip ? _handleSkip : null,
@@ -161,21 +185,27 @@ class _SplashSequenceState extends State<SplashSequence>
       return RepaintBoundary(
         child: ColoredBox(
           color: c.navy900,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              Opacity(
-                opacity: 0.32,
-                child: Image(image: plates.last, fit: BoxFit.cover),
-              ),
-              Center(
-                child: Padding(
-                  padding: EdgeInsets.all(s.lg),
-                  child: AnimatedBuilder(
-                    animation: _anim,
-                    builder: (context, _) {
-                      final fade = const Interval(0, 0.35).transform(_anim.value);
-                      return Opacity(
+          child: AnimatedBuilder(
+            animation: _anim,
+            builder: (context, _) {
+              final v = _anim.value;
+              final fade = const Interval(0, 0.45, curve: Curves.easeOut)
+                  .transform(v);
+              final frameProgress =
+                  const Interval(0, 0.7, curve: Curves.easeOutCubic)
+                      .transform(v);
+              final customBackdrop = widget.backdropMotionBuilder?.call(context, v);
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  const _AtriumBackdrop(),
+                  if (customBackdrop != null) customBackdrop,
+                  const _AtriumScrim(),
+                  _ArchitecturalHairlineFrame(progress: frameProgress),
+                  Center(
+                    child: Padding(
+                      padding: EdgeInsets.all(s.lg),
+                      child: Opacity(
                         opacity: fade,
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
@@ -187,26 +217,29 @@ class _SplashSequenceState extends State<SplashSequence>
                             SizedBox(height: s.md),
                             Text(
                               'SJB Venue Hub',
+                              textAlign: TextAlign.center,
                               style: t.display.withColor(c.onNavy),
                             ),
                             SizedBox(height: s.xs),
                             DrawRule(
-                              width: 132,
+                              width: 136,
                               color: c.brass500,
+                              duration: const Duration(milliseconds: 360),
                             ),
                             SizedBox(height: s.sm),
                             Text(
                               widget.tagline,
+                              textAlign: TextAlign.center,
                               style: t.bodyLarge.withColor(c.onNavyMuted),
                             ),
                           ],
                         ),
-                      );
-                    },
+                      ),
+                    ),
                   ),
-                ),
-              ),
-            ],
+                ],
+              );
+            },
           ),
         ),
       );
@@ -219,143 +252,94 @@ class _SplashSequenceState extends State<SplashSequence>
           animation: _anim,
           builder: (context, _) {
             final v = _anim.value;
-            // Normalized timelines matching 0.0..6.2s
-            final k1Scale =
-                1.0 + 0.06 * const Interval(0, 0.258).transform(v);
-            final k2Opacity = const Interval(0.097, 0.14).transform(v);
-            final k3Opacity = const Interval(0.258, 0.30).transform(v);
-            final k3LightSweep = const Interval(0.258, 0.452).transform(v);
-            final k4Opacity = const Interval(0.452, 0.49).transform(v);
-            final k4Pan = const Interval(0.452, 0.613).transform(v);
-            final k5Opacity = const Interval(0.613, 0.65).transform(v);
-            final k5Scale =
-                1.05 - 0.05 * const Interval(0.613, 0.742).transform(v);
-            final k6Opacity = const Interval(0.742, 0.839).transform(v);
-            final wordmarkOpacity = const Interval(0.839, 0.90).transform(v);
-            final ruleProgress = const Interval(0.855, 0.923).transform(v);
-            final taglineOpacity = const Interval(0.905, 0.945).transform(v);
+            final frameProgress =
+                const Interval(0.05, 0.55, curve: Curves.easeOutCubic)
+                    .transform(v);
+            final markOpacity =
+                const Interval(0.14, 0.42, curve: Curves.easeOut).transform(v);
+            final markScale = 0.94 +
+                0.06 *
+                    const Interval(0.14, 0.48, curve: Curves.easeOutCubic)
+                        .transform(v);
+            final titleOpacity =
+                const Interval(0.28, 0.58, curve: Curves.easeOut).transform(v);
+            final titleSlideY = 14.0 *
+                (1 -
+                    const Interval(0.28, 0.62, curve: Curves.easeOutCubic)
+                        .transform(v));
+            final ruleProgress =
+                const Interval(0.46, 0.76, curve: Curves.easeInOutCubic)
+                    .transform(v);
+            final taglineOpacity =
+                const Interval(0.60, 0.84, curve: Curves.easeOut).transform(v);
+
+            final paths = widget.framePaths;
+            final customBackdrop = widget.backdropMotionBuilder?.call(context, v);
+            Widget? frameLayer;
+            if (customBackdrop != null) {
+              frameLayer = customBackdrop;
+            } else if (paths != null && paths.isNotEmpty) {
+              final idx = (v * (paths.length - 1)).round().clamp(0, paths.length - 1);
+              _precacheFrameWindow(idx + 1);
+              frameLayer = Image(
+                image: _resolveFrameProvider(paths[idx]),
+                fit: BoxFit.cover,
+                gaplessPlayback: true,
+                errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+              );
+            }
 
             return Stack(
               fit: StackFit.expand,
               children: [
-                Transform.scale(
-                  scale: k1Scale,
-                  child: Image(image: plates[0], fit: BoxFit.cover),
-                ),
-                if (k2Opacity > 0)
-                  Opacity(
-                    opacity: k2Opacity,
-                    child: Transform.scale(
-                      scale: k1Scale,
-                      child: Image(image: plates[1], fit: BoxFit.cover),
-                    ),
-                  ),
-                if (k3Opacity > 0)
-                  Opacity(
-                    opacity: k3Opacity,
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        Image(image: plates[2], fit: BoxFit.cover),
-                        DecoratedBox(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.bottomCenter,
-                              end: Alignment.topCenter,
-                              colors: [
-                                c.brass500.withValues(
-                                  alpha: 0.24 * (1 - k3LightSweep),
-                                ),
-                                c.navy900.withValues(alpha: 0.15),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                if (k4Opacity > 0)
-                  Opacity(
-                    opacity: k4Opacity,
-                    child: Transform.translate(
-                      offset: Offset(-18 * k4Pan, 0),
-                      child: Transform.scale(
-                        scale: 1.05,
-                        child: Image(image: plates[3], fit: BoxFit.cover),
-                      ),
-                    ),
-                  ),
-                if (k5Opacity > 0)
-                  Opacity(
-                    opacity: k5Opacity,
-                    child: Transform.scale(
-                      scale: k5Scale,
-                      child: Image(image: plates[4], fit: BoxFit.cover),
-                    ),
-                  ),
-                if (k6Opacity > 0)
-                  Opacity(
-                    opacity: k6Opacity,
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        ColoredBox(color: c.navy900),
-                        Opacity(
-                          opacity: 0.34,
-                          child: Image(image: plates[5], fit: BoxFit.cover),
-                        ),
-                      ],
-                    ),
-                  ),
-                // Architectural scrim so wordmark is always crisp
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        c.navy950.withValues(alpha: 0.25),
-                        c.navy950.withValues(alpha: 0.52),
-                      ],
-                    ),
-                  ),
-                ),
-                // End-frame wordmark + brass rule + welcome line
+                const _AtriumBackdrop(),
+                if (frameLayer != null) frameLayer,
+                const _AtriumScrim(),
+                _ArchitecturalHairlineFrame(progress: frameProgress),
                 Center(
                   child: Padding(
                     padding: EdgeInsets.symmetric(horizontal: s.lg),
-                    child: Opacity(
-                      opacity: wordmarkOpacity,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const BrandMark(
-                            size: 60,
-                            variant: BrandMarkVariant.ivory,
-                          ),
-                          SizedBox(height: s.md),
-                          Text(
-                            'SJB Venue Hub',
-                            textAlign: TextAlign.center,
-                            style: t.display.withColor(c.onNavy),
-                          ),
-                          SizedBox(height: s.xs),
-                          Container(
-                            width: 140 * ruleProgress.clamp(0.0, 1.0),
-                            height: 1.5,
-                            color: c.brass500,
-                          ),
-                          SizedBox(height: s.sm),
-                          Opacity(
-                            opacity: taglineOpacity,
-                            child: Text(
-                              widget.tagline,
-                              textAlign: TextAlign.center,
-                              style: t.bodyLarge.withColor(c.onNavyMuted),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Opacity(
+                          opacity: markOpacity,
+                          child: Transform.scale(
+                            scale: markScale,
+                            child: const BrandMark(
+                              size: 60,
+                              variant: BrandMarkVariant.ivory,
                             ),
                           ),
-                        ],
-                      ),
+                        ),
+                        SizedBox(height: s.md),
+                        Opacity(
+                          opacity: titleOpacity,
+                          child: Transform.translate(
+                            offset: Offset(0, titleSlideY),
+                            child: Text(
+                              'SJB Venue Hub',
+                              textAlign: TextAlign.center,
+                              style: t.display.withColor(c.onNavy),
+                            ),
+                          ),
+                        ),
+                        SizedBox(height: s.xs),
+                        Container(
+                          width: 144 * ruleProgress.clamp(0.0, 1.0),
+                          height: 1.5,
+                          color: c.brass500,
+                        ),
+                        SizedBox(height: s.sm),
+                        Opacity(
+                          opacity: taglineOpacity,
+                          child: Text(
+                            widget.tagline,
+                            textAlign: TextAlign.center,
+                            style: t.bodyLarge.withColor(c.onNavyMuted),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
@@ -386,15 +370,152 @@ class _SplashSequenceState extends State<SplashSequence>
   }
 }
 
+class _AtriumBackdrop extends StatelessWidget {
+  const _AtriumBackdrop();
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: RadialGradient(
+          center: const Alignment(0, -0.25),
+          radius: 1.15,
+          colors: [
+            c.navy700.withValues(alpha: 0.42),
+            c.navy900,
+            c.navy950,
+          ],
+          stops: const [0.0, 0.58, 1.0],
+        ),
+      ),
+    );
+  }
+}
+
+class _AtriumScrim extends StatelessWidget {
+  const _AtriumScrim();
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            c.navy950.withValues(alpha: 0.18),
+            c.navy950.withValues(alpha: 0.48),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ArchitecturalHairlineFrame extends StatelessWidget {
+  const _ArchitecturalHairlineFrame({required this.progress});
+
+  final double progress;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return IgnorePointer(
+      child: SafeArea(
+        child: Padding(
+          padding: EdgeInsets.all(context.space.lg),
+          child: Opacity(
+            opacity: progress.clamp(0.0, 1.0),
+            child: CustomPaint(
+              painter: _HairlineFramePainter(
+                lineColor: c.brass500.withValues(alpha: 0.34),
+                accentColor: c.brass500.withValues(alpha: 0.72),
+                progress: progress.clamp(0.0, 1.0),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _HairlineFramePainter extends CustomPainter {
+  const _HairlineFramePainter({
+    required this.lineColor,
+    required this.accentColor,
+    required this.progress,
+  });
+
+  final Color lineColor;
+  final Color accentColor;
+  final double progress;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (progress <= 0) return;
+    final rect = Offset.zero & size;
+    final rrect = RRect.fromRectAndCorners(
+      rect,
+      topLeft: Radius.circular((size.width * 0.25).clamp(24, 96)),
+      topRight: Radius.circular((size.width * 0.25).clamp(24, 96)),
+      bottomLeft: const Radius.circular(14),
+      bottomRight: const Radius.circular(14),
+    );
+    canvas.drawRRect(
+      rrect,
+      Paint()
+        ..color = lineColor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.0,
+    );
+
+    final cornerLen = 18.0 * progress;
+    final accent = Paint()
+      ..color = accentColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5;
+
+    // Subtle bottom architectural datum corners
+    canvas
+      ..drawLine(
+        Offset(0, size.height - cornerLen),
+        Offset(0, size.height),
+        accent,
+      )
+      ..drawLine(
+        Offset(0, size.height),
+        Offset(cornerLen, size.height),
+        accent,
+      )
+      ..drawLine(
+        Offset(size.width, size.height - cornerLen),
+        Offset(size.width, size.height),
+        accent,
+      )
+      ..drawLine(
+        Offset(size.width, size.height),
+        Offset(size.width - cornerLen, size.height),
+        accent,
+      );
+  }
+
+  @override
+  bool shouldRepaint(_HairlineFramePainter oldDelegate) =>
+      oldDelegate.progress != progress ||
+      oldDelegate.lineColor != lineColor ||
+      oldDelegate.accentColor != accentColor;
+}
+
 class _ReducedMotionSplash extends StatefulWidget {
   const _ReducedMotionSplash({
-    required this.plate,
     required this.tagline,
     required this.skipLabel,
     this.onSkip,
   });
 
-  final ImageProvider plate;
   final String tagline;
   final String skipLabel;
   final VoidCallback? onSkip;
@@ -427,22 +548,31 @@ class _ReducedMotionSplashState extends State<_ReducedMotionSplash> {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            Opacity(
-              opacity: 0.25,
-              child: Image(image: widget.plate, fit: BoxFit.cover),
-            ),
+            const _AtriumBackdrop(),
+            const _ArchitecturalHairlineFrame(progress: 1),
             Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const BrandMark(size: 56, variant: BrandMarkVariant.ivory),
-                  SizedBox(height: s.md),
-                  Text('SJB Venue Hub', style: t.display.withColor(c.onNavy)),
-                  SizedBox(height: s.xs),
-                  Container(width: 140, height: 1.5, color: c.brass500),
-                  SizedBox(height: s.sm),
-                  Text(widget.tagline, style: t.bodyLarge.withColor(c.onNavyMuted)),
-                ],
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: s.lg),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const BrandMark(size: 56, variant: BrandMarkVariant.ivory),
+                    SizedBox(height: s.md),
+                    Text(
+                      'SJB Venue Hub',
+                      textAlign: TextAlign.center,
+                      style: t.display.withColor(c.onNavy),
+                    ),
+                    SizedBox(height: s.xs),
+                    Container(width: 144, height: 1.5, color: c.brass500),
+                    SizedBox(height: s.sm),
+                    Text(
+                      widget.tagline,
+                      textAlign: TextAlign.center,
+                      style: t.bodyLarge.withColor(c.onNavyMuted),
+                    ),
+                  ],
+                ),
               ),
             ),
             if (widget.onSkip != null)

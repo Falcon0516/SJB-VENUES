@@ -184,21 +184,70 @@ class _ContactAdminScreenState extends ConsumerState<ContactAdminScreen> {
                                 for (final slot in d.slots)
                                   Padding(
                                     padding: EdgeInsets.only(bottom: s.xs),
-                                    child: Row(
-                                      children: [
-                                        Expanded(
-                                          child: Text(
+                                    child: InkWell(
+                                      onTap: () => AppDialog.show<void>(
+                                        context,
+                                        icon: AppIcons.calendarCheck,
+                                        title:
                                             '${slot.dayOfWeek} · ${slot.startTime}–${slot.endTime} IST',
-                                            style: context.text.body.tabular,
+                                        body: Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            StatusPill(
+                                              label: slot.isActive
+                                                  ? 'Active (${slot.capacity} slots)'
+                                                  : 'Paused',
+                                              tone: slot.isActive
+                                                  ? StatusTone.success
+                                                  : StatusTone.neutral,
+                                            ),
+                                            SizedBox(height: s.sm),
+                                            Text(
+                                              'In-person campus briefing window for organisers.',
+                                              style: context.text.body,
+                                            ),
+                                          ],
+                                        ),
+                                        actions: [
+                                          AppPrimaryButton(
+                                            label: 'Close',
+                                            onPressed: () =>
+                                                Navigator.of(context).pop(),
+                                          ),
+                                        ],
+                                      ),
+                                      borderRadius: context.radii.smBorder,
+                                      child: Container(
+                                        padding: EdgeInsets.symmetric(
+                                          horizontal: s.sm,
+                                          vertical: s.xs,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: context.colors.surface,
+                                          borderRadius: context.radii.smBorder,
+                                          border: Border.all(
+                                            color: context.colors.line,
                                           ),
                                         ),
-                                        StatusPill(
-                                          label: '${slot.capacity} slots',
-                                          tone: slot.isActive
-                                              ? StatusTone.success
-                                              : StatusTone.neutral,
+                                        child: Row(
+                                          children: [
+                                            Expanded(
+                                              child: Text(
+                                                '${slot.dayOfWeek} · ${slot.startTime}–${slot.endTime} IST',
+                                                style: context.text.body.tabular,
+                                              ),
+                                            ),
+                                            StatusPill(
+                                              label: '${slot.capacity} slots',
+                                              tone: slot.isActive
+                                                  ? StatusTone.success
+                                                  : StatusTone.neutral,
+                                            ),
+                                          ],
                                         ),
-                                      ],
+                                      ),
                                     ),
                                   ),
                               ],
@@ -216,7 +265,8 @@ class _ContactAdminScreenState extends ConsumerState<ContactAdminScreen> {
                         Padding(
                           padding: EdgeInsets.only(bottom: s.md),
                           child: SummaryCard(
-                            overline: '${cb.createdAtLabel} · ${cb.preferredWindow}',
+                            overline:
+                                '${cb.createdAtLabel} · ${cb.preferredWindow}',
                             title: cb.renterName,
                             trailing: StatusPill(
                               label: cb.status,
@@ -244,12 +294,45 @@ class _ContactAdminScreenState extends ConsumerState<ContactAdminScreen> {
                                     label: 'Mark called',
                                     leadingIcon: AppIcons.phone,
                                     onPressed: () async {
+                                      final noteCtrl = TextEditingController();
+                                      final note =
+                                          await AppDialog.show<String>(
+                                        context,
+                                        icon: AppIcons.phone,
+                                        title:
+                                            'Log callback notes · ${cb.renterName}',
+                                        body: AppTextArea(
+                                          controller: noteCtrl,
+                                          label: 'Outcome & follow-up notes',
+                                          hintText:
+                                              'e.g. Confirmed hall walk-through for Friday 3 pm.',
+                                          minLines: 2,
+                                          maxLines: 4,
+                                        ),
+                                        actions: [
+                                          AppSecondaryButton(
+                                            label: 'Cancel',
+                                            onPressed: () =>
+                                                Navigator.of(context).pop(),
+                                          ),
+                                          AppPrimaryButton(
+                                            label: 'Save & mark called',
+                                            onPressed: () =>
+                                                Navigator.of(context).pop(
+                                              noteCtrl.text.trim(),
+                                            ),
+                                          ),
+                                        ],
+                                      );
+                                      noteCtrl.dispose();
+                                      if (note == null ||
+                                          note.isEmpty ||
+                                          !context.mounted) {
+                                        return;
+                                      }
                                       final res = await ref
                                           .read(adminRepositoryProvider)
-                                          .markCallbackCalled(
-                                            cb.id,
-                                            'Spoke with organiser and confirmed venue inspection.',
-                                          );
+                                          .markCallbackCalled(cb.id, note);
                                       if (!context.mounted) return;
                                       res.fold(
                                         ok: (updated) {
@@ -271,7 +354,11 @@ class _ContactAdminScreenState extends ConsumerState<ContactAdminScreen> {
                                             tone: AppToastTone.success,
                                           );
                                         },
-                                        err: (_) {},
+                                        err: (f) => AppToast.show(
+                                          context,
+                                          message: f.message,
+                                          tone: AppToastTone.danger,
+                                        ),
                                       );
                                     },
                                   ),

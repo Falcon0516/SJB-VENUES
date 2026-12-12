@@ -45,6 +45,34 @@ async def get_venue_by_slug(
     return (await db.execute(stmt)).scalar_one_or_none()
 
 
+_CATEGORY_ALIASES: dict[str, str] = {
+    "auditorium": "auditorium",
+    "auditoriums": "auditorium",
+    "seminar": "seminar_hall",
+    "seminar_hall": "seminar_hall",
+    "seminar_halls": "seminar_hall",
+    "gallery": "gallery",
+    "galleries": "gallery",
+    "sports": "sports",
+    "sport": "sports",
+    "conference": "conference",
+    "conferences": "conference",
+    "boardroom": "conference",
+    "outdoor": "outdoor",
+}
+
+
+def normalize_venue_category(raw: str | None) -> str | None:
+    if raw is None:
+        return None
+    slug = raw.strip().lower().replace("-", "_").replace(" ", "_")
+    while "__" in slug:
+        slug = slug.replace("__", "_")
+    if not slug or slug == "all":
+        return None
+    return _CATEGORY_ALIASES.get(slug, slug)
+
+
 async def list_venues(
     db: AsyncSession,
     *,
@@ -60,8 +88,9 @@ async def list_venues(
         stmt = stmt.where(Venue.status == "active")
     if assigned_venue_ids is not None:
         stmt = stmt.where(Venue.id.in_(assigned_venue_ids))
-    if category:
-        stmt = stmt.where(Venue.category == category)
+    normalized_cat = normalize_venue_category(category)
+    if normalized_cat:
+        stmt = stmt.where(func.lower(Venue.category) == normalized_cat)
     if min_capacity is not None:
         stmt = stmt.where(Venue.capacity >= min_capacity)
     if facility_slugs:

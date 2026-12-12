@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:api_client/api_client.dart';
 import 'package:auth/auth.dart';
 import 'package:core/core.dart';
@@ -6,8 +8,10 @@ import 'package:dynamic_forms/dynamic_forms.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:media_kit/media_kit.dart';
 import 'package:venue_booking_app/features/auth/data/renter_auth_repository.dart';
 import 'package:venue_booking_app/features/auth/domain/auth_models.dart';
+import 'package:venue_booking_app/features/profile/data/profile_service.dart';
 
 final profileFormDefinitionProvider =
     FutureProvider<FormDefinitionDto>((ref) async {
@@ -266,6 +270,47 @@ class _ProfileOnboardingPageState extends ConsumerState<ProfileOnboardingPage> {
                               child: DynamicFormRenderer(
                                 schema: schema,
                                 answers: _dynamicAnswers,
+                                onPickImageAsync: (field) async {
+                                  final completer = Completer<String?>();
+                                  await AppBottomSheet.show<void>(
+                                    context,
+                                    title: field.label,
+                                    onClose: () {
+                                      if (!completer.isCompleted) {
+                                        completer.complete(null);
+                                      }
+                                      Navigator.of(context).maybePop();
+                                    },
+                                    child: MediaUploadPicker(
+                                      label: 'Select image',
+                                      onFilesPicked: (files) async {
+                                        Navigator.of(context).pop();
+                                        if (files.isEmpty) {
+                                          if (!completer.isCompleted) {
+                                            completer.complete(null);
+                                          }
+                                          return;
+                                        }
+                                        final f = files.first;
+                                        final res = await ref
+                                            .read(profileServiceProvider)
+                                            .uploadProfileImage(
+                                              fileName: f.name,
+                                              contentType: f.mime,
+                                              bytes: f.bytes,
+                                              purpose: 'onboarding_${field.key}',
+                                            );
+                                        if (!completer.isCompleted) {
+                                          completer.complete(res.getOrNull);
+                                        }
+                                      },
+                                    ),
+                                  );
+                                  if (!completer.isCompleted) {
+                                    completer.complete(null);
+                                  }
+                                  return completer.future;
+                                },
                                 onChanged: (next) =>
                                     setState(() => _dynamicAnswers = next),
                               ),

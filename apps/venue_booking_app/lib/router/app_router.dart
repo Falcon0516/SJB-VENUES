@@ -1,3 +1,4 @@
+import 'package:api_client/api_client.dart';
 import 'package:auth/auth.dart';
 import 'package:core/core.dart';
 import 'package:design_system/design_system.dart';
@@ -8,7 +9,9 @@ import 'package:venue_booking_app/features/auth/auth.dart';
 import 'package:venue_booking_app/features/booking_flow/booking_flow.dart';
 import 'package:venue_booking_app/features/explore/explore.dart';
 import 'package:venue_booking_app/features/intro/intro.dart';
+import 'package:venue_booking_app/features/profile/controllers/profile_controller.dart';
 import 'package:venue_booking_app/features/splash/splash.dart';
+import 'package:venue_booking_app/features/venues/domain/venue_media_resolver.dart';
 import 'package:venue_booking_app/features/venues/venues.dart';
 import 'package:venue_booking_app/l10n/app_localizations.dart';
 
@@ -208,10 +211,23 @@ final renterRouterProvider = Provider<GoRouter>((ref) {
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            AppAvatar(
-                              name: user.name,
-                              size: 32,
-                              verified: user.isVerified,
+                            Builder(
+                              builder: (context) {
+                                final profileState =
+                                    ref.watch(profileControllerProvider);
+                                final useFake =
+                                    ref.watch(appEnvProvider).useFakeApi;
+                                return AppAvatar(
+                                  name: user.name,
+                                  image: VenueMediaResolver.resolveAvatarProvider(
+                                    useFakeApi: useFake,
+                                    photoUrl: profileState.profile.avatarUrl,
+                                    memoryBytes: profileState.avatarPreviewBytes,
+                                  ),
+                                  size: 32,
+                                  verified: user.isVerified,
+                                );
+                              },
                             ),
                             SizedBox(width: context.space.xs),
                             Text(

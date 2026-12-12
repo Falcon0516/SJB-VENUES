@@ -1,3 +1,4 @@
+import 'package:api_client/api_client.dart';
 import 'package:auth/auth.dart';
 import 'package:core/core.dart';
 import 'package:design_system/design_system.dart';
@@ -8,6 +9,7 @@ import 'package:staff_console/features/dashboard/presentation/widgets/dashboard_
     deferred as analytics_row;
 import 'package:staff_console/features/requests/presentation/requests_controller.dart';
 import 'package:staff_console/features/shell/domain/staff_console_models.dart';
+import 'package:video_player/video_player.dart';
 
 /// Home Dashboard (F-B1):
 /// - Role-adaptive greeting banner (`principal_overview.webp`, `staff_home_desk.webp`, `staff_home_stone.webp`)
@@ -220,14 +222,7 @@ class _StaffDashboardScreenState extends ConsumerState<StaffDashboardScreen> {
         onPressed: widget.onOpenQueue,
       ),
       child: data.pendingQueue.isEmpty
-          ? const LinenCard(
-              child: EmptyStateView(
-                title: 'You are all caught up',
-                message:
-                    'Every pending hall request has been reviewed and answered.',
-                icon: AppIcons.checkCircle,
-              ),
-            )
+          ? const _CalmQueueEmptyCard()
           : Column(
               children: [
                 for (final req in data.pendingQueue.take(4)) ...[
@@ -326,22 +321,8 @@ class _StaffDashboardScreenState extends ConsumerState<StaffDashboardScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Row 1: KPI tiles (4 on expanded, 5 on large)
-        ResponsiveGrid(
-          expandedColumns: 4,
-          largeColumns: kpisToShow.length,
-          children: [
-            for (final kpi in kpisToShow)
-              KpiTile(
-                label: kpi.label,
-                value: kpi.valueLabel,
-                numericValue: int.tryParse(kpi.valueLabel),
-                deltaLabel: kpi.deltaLabel,
-                deltaPositive: kpi.deltaPositive,
-                sparklineValues: kpi.sparkline,
-              ),
-          ],
-        ),
+        // Row 1: Equal-height horizontal KPI strip inside OpenSection
+        _DashboardKpiStrip(kpis: kpisToShow),
         SizedBox(height: s.xl),
 
         // Row 2: Wide Needs your decision + Right Today timeline
@@ -421,10 +402,11 @@ class _DashboardHeroBanner extends StatelessWidget {
         children: [
           Positioned.fill(
             child: Opacity(
-              opacity: 0.42,
+              opacity: 0.92,
               child: Image.asset(
                 bannerPath,
                 fit: BoxFit.cover,
+                alignment: Alignment.centerRight,
                 errorBuilder: (_, __, ___) => Image(
                   image: AppDecorAssets.colonnadeShadow.cardImage(),
                   fit: BoxFit.cover,
@@ -437,9 +419,11 @@ class _DashboardHeroBanner extends StatelessWidget {
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   colors: [
-                    c.navy950.withValues(alpha: 0.92),
-                    c.navy900.withValues(alpha: 0.55),
+                    c.navy950.withValues(alpha: 0.95),
+                    c.navy950.withValues(alpha: 0.90),
+                    c.navy900.withValues(alpha: 0.05),
                   ],
+                  stops: const [0.0, 0.42, 0.55],
                 ),
               ),
             ),
@@ -566,6 +550,248 @@ class _TodayVenueItem extends StatelessWidget {
             AppIcon(AppIcons.chevronRight, size: 16, color: c.inkMuted),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _DashboardKpiStrip extends StatelessWidget {
+  const _DashboardKpiStrip({required this.kpis});
+
+  final List<KpiMetricDto> kpis;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final s = context.space;
+    final r = context.radii;
+    final textScale = MediaQuery.textScalerOf(context).scale(1);
+    final useGrid = context.isCompact || textScale >= 1.5 || kpis.length <= 1;
+
+    if (useGrid) {
+      return OpenSection(
+        title: 'Key metrics',
+        child: ResponsiveGrid(
+          expandedColumns: 2,
+          children: [
+            for (final kpi in kpis)
+              Container(
+                padding: EdgeInsets.all(s.md),
+                decoration: BoxDecoration(
+                  color: c.surface,
+                  borderRadius: r.mdBorder,
+                  border: Border.all(color: c.line),
+                ),
+                child: _KpiStripCellContent(kpi: kpi),
+              ),
+          ],
+        ),
+      );
+    }
+
+    return OpenSection(
+      title: 'Key metrics',
+      child: Container(
+        decoration: BoxDecoration(
+          color: c.surface,
+          borderRadius: r.mdBorder,
+          border: Border.all(color: c.line),
+        ),
+        child: IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var i = 0; i < kpis.length; i++) ...[
+                Expanded(
+                  child: Padding(
+                    padding: EdgeInsets.all(s.md),
+                    child: _KpiStripCellContent(kpi: kpis[i]),
+                  ),
+                ),
+                if (i < kpis.length - 1)
+                  Container(width: 1, color: c.line),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _KpiStripCellContent extends StatelessWidget {
+  const _KpiStripCellContent({required this.kpi});
+
+  final KpiMetricDto kpi;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.text;
+    final s = context.space;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text(
+          kpi.label,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: t.caption.semibold.withColor(c.inkMuted),
+        ),
+        SizedBox(height: s.sm),
+        Text(
+          kpi.valueLabel,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: t.h2.tabular,
+        ),
+        SizedBox(height: s.xs),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                kpi.deltaLabel,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: t.caption.withColor(
+                  kpi.deltaLabel.isEmpty
+                      ? c.inkMuted
+                      : (kpi.deltaPositive ? c.successInk : c.dangerInk),
+                ),
+              ),
+            ),
+            if (kpi.sparkline.isNotEmpty) ...[
+              SizedBox(width: s.xs),
+              Sparkline(
+                width: 48,
+                height: 18,
+                values: kpi.sparkline,
+              ),
+            ],
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _CalmQueueEmptyCard extends StatefulWidget {
+  const _CalmQueueEmptyCard();
+
+  @override
+  State<_CalmQueueEmptyCard> createState() => _CalmQueueEmptyCardState();
+}
+
+class _CalmQueueEmptyCardState extends State<_CalmQueueEmptyCard> {
+  VideoPlayerController? _controller;
+  bool _videoReady = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _initAtriumLoop();
+  }
+
+  Future<void> _initAtriumLoop() async {
+    try {
+      final ctrl = VideoPlayerController.asset(
+        'assets/videos/empty_atrium_calm_loop.mp4',
+      );
+      _controller = ctrl;
+      await ctrl.setLooping(true);
+      await ctrl.setVolume(0);
+      await ctrl.initialize();
+      await ctrl.play();
+      if (mounted) {
+        setState(() => _videoReady = true);
+      }
+    } catch (_) {
+      // Static brass desk bell illustration remains visible in headless tests.
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.text;
+    final s = context.space;
+    final r = context.radii;
+    final reduceMotion = context.motionPrefs.reduceMotion;
+
+    return Container(
+      padding: EdgeInsets.all(s.lg),
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: r.mdBorder,
+        border: Border.all(color: c.line),
+      ),
+      child: Row(
+        children: [
+          ClipRRect(
+            borderRadius: r.mdBorder,
+            child: SizedBox(
+              width: 72,
+              height: 72,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  Image.asset(
+                    'assets/decor/objects/brass_desk_bell@card.webp',
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => ColoredBox(
+                      color: c.ivory100,
+                      child: AppIcon(
+                        AppIcons.checkCircle,
+                        size: 28,
+                        color: c.brassInk,
+                      ),
+                    ),
+                  ),
+                  if (_videoReady && !reduceMotion && _controller != null)
+                    IgnorePointer(
+                      child: Opacity(
+                        opacity: 0.45,
+                        child: FittedBox(
+                          fit: BoxFit.cover,
+                          child: SizedBox(
+                            width: _controller!.value.size.width > 0
+                                ? _controller!.value.size.width
+                                : 160,
+                            height: _controller!.value.size.height > 0
+                                ? _controller!.value.size.height
+                                : 160,
+                            child: VideoPlayer(_controller!),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          SizedBox(width: s.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('You are all caught up', style: t.h3),
+                SizedBox(height: s.xxs),
+                Text(
+                  'Every pending hall request has been reviewed and answered.',
+                  style: t.body.withColor(c.inkMuted),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

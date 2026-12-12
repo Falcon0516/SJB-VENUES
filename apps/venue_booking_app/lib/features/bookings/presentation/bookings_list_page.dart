@@ -8,6 +8,7 @@ import 'package:venue_booking_app/features/booking_flow/presentation/widgets/boo
 import 'package:venue_booking_app/features/bookings/controllers/bookings_controller.dart';
 import 'package:venue_booking_app/features/bookings/models/booking_extras.dart';
 import 'package:venue_booking_app/features/bookings/presentation/widgets/bookings_calendar_view.dart';
+import 'package:venue_booking_app/features/splash/presentation/widgets/atrium_asset_video.dart';
 
 /// Renter bookings overview with Upcoming Event header, status tabs,
 /// List | Calendar toggle, pull-to-refresh, pagination, and per-tab empty states.
@@ -315,16 +316,9 @@ class _TabEmptyState extends StatelessWidget {
       title: title,
       message: msg,
       icon: icon,
-      illustration: ArchFrame(
-        showBrassBorder: true,
-        child: SizedBox(
-          width: 96,
-          height: 112,
-          child: A08DecorAssetImage(
-            assetPath: A08Assets.objectCard(objectName),
-            fallbackIcon: icon,
-          ),
-        ),
+      illustration: AtriumEmptyIllustration(
+        objectAssetPath: A08Assets.objectCard(objectName),
+        height: 120,
       ),
       actionLabel: tab == BookingTab.upcoming ? 'Explore venues' : null,
       onAction: tab == BookingTab.upcoming ? onExplore : null,

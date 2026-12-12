@@ -1,9 +1,7 @@
 import 'package:api_client/api_client.dart';
 import 'package:core/core.dart';
-import 'package:design_system/design_system.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:media_kit/media_kit.dart';
 import 'package:venue_booking_app/features/booking_flow/models/booking_draft.dart';
 
 @immutable
@@ -281,47 +279,25 @@ class BookingFlowService {
         ),
       );
     }
-    if (_useFake) {
-      onProgress?.call(0.35);
-      await Future<void>.delayed(AppMotion.standard.fast);
-      onProgress?.call(0.8);
-      await Future<void>.delayed(AppMotion.standard.fast);
-      onProgress?.call(1);
-      return Result.ok(
-        DraftDocumentItem(
-          id: 'doc-${DateTime.now().toUtc().millisecondsSinceEpoch}',
-          kind: kind,
+
+    final res = await _ref.read(profileRepositoryProvider).uploadDocument(
+          bytes: bytes,
           fileName: fileName,
           contentType: contentType,
-          byteSize: bytes.length,
-          publicUrl: 'private-docs://uploads/$fileName',
-          previewBytes: contentType.startsWith('image/') ? bytes : null,
-        ),
-      );
-    }
-
-    final uploader = PresignedUploadService(
-      mediaRepository: _ref.read(mediaRepositoryProvider),
-      dio: _ref.read(dioProvider),
-    );
-    final res = await uploader.uploadBytes(
-      fileName: fileName,
-      contentType: contentType,
-      bytes: bytes,
-      isPrivateDocument: true,
-      onProgress: onProgress,
-    );
+          kind: kind,
+          onProgress: onProgress,
+        );
     return res.fold(
       err: Result.err,
       ok: (uploaded) => Result.ok(
         DraftDocumentItem(
           id: uploaded.id,
-          kind: kind,
+          kind: uploaded.kind,
           fileName: uploaded.fileName,
           contentType: uploaded.contentType,
-          byteSize: bytes.length,
-          publicUrl: uploaded.publicUrl,
-          previewBytes: uploaded.previewBytes,
+          byteSize: uploaded.byteSize,
+          publicUrl: uploaded.downloadUrl,
+          previewBytes: contentType.startsWith('image/') ? bytes : null,
         ),
       ),
     );
@@ -349,6 +325,8 @@ class BookingFlowService {
               'billing_name': draft.billingName,
               'billing_gstin': draft.billingGstin,
               'billing_state_code': draft.billingStateCode,
+              if (draft.organiserNotes.trim().isNotEmpty)
+                'organiser_notes': draft.organiserNotes.trim(),
             },
             'addons': [
               for (final entry in draft.addonQuantities.entries)
@@ -375,6 +353,11 @@ class BookingFlowService {
       }
     }
 
+    final docIds = draft.documents
+        .where((d) => d.isComplete && !d.id.startsWith('uploading-'))
+        .map((d) => d.id)
+        .toList();
+
     return _ref.read(bookingsRepositoryProvider).createBooking(
           venueId: draft.venueId,
           startsAtUtc: draft.startsAtUtc,
@@ -384,6 +367,17 @@ class BookingFlowService {
           purpose: draft.purpose.trim(),
           addonQuantities: draft.addonQuantities,
           idempotencyKey: idempotencyKey,
+          documentIds: docIds,
+          layout: draft.layout.wireValue,
+          eventType: draft.eventType.wireValue,
+          billingName: draft.billingName.trim(),
+          billingGstin: draft.billingGstin.trim().isEmpty
+              ? null
+              : draft.billingGstin.trim(),
+          billingStateCode: draft.billingStateCode,
+          organiserNotes: draft.organiserNotes.trim().isEmpty
+              ? null
+              : draft.organiserNotes.trim(),
         );
   }
 

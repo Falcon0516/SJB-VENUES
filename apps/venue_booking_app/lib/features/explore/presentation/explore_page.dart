@@ -1,7 +1,10 @@
+import 'dart:ui';
+
 import 'package:api_client/api_client.dart';
 import 'package:core/core.dart';
 import 'package:design_system/design_system.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:media_kit/media_kit.dart';
@@ -10,7 +13,9 @@ import 'package:venue_booking_app/features/explore/data/explore_repository.dart'
 import 'package:venue_booking_app/features/explore/domain/explore_models.dart';
 import 'package:venue_booking_app/features/explore/presentation/explore_providers.dart';
 import 'package:venue_booking_app/features/explore/presentation/widgets/explore_filter_sheet.dart';
+import 'package:venue_booking_app/features/profile/controllers/profile_controller.dart';
 import 'package:venue_booking_app/features/splash/splash.dart';
+import 'package:venue_booking_app/features/venues/domain/venue_media_resolver.dart';
 import 'package:venue_booking_app/l10n/app_localizations.dart';
 
 class ExplorePage extends ConsumerStatefulWidget {
@@ -103,7 +108,6 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
   Future<void> _onRefresh() async {
     ref
       ..invalidate(exploreFeedProvider)
-      ..invalidate(exploreBannersProvider)
       ..invalidate(upcomingBookingProvider);
     await ref.read(exploreFeedProvider.future).catchError(
           (_) => const ExploreFeedResult(
@@ -120,25 +124,32 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
     final s = context.space;
     final t = context.text;
     final l10n = AppLocalizations.of(context);
+    final env = ref.watch(appEnvProvider);
 
     final filter = ref.watch(exploreFilterProvider);
     final feedAsync = ref.watch(exploreFeedProvider);
     final favourites = ref.watch(exploreFavouritesProvider);
     final recentSearches = ref.watch(recentSearchesProvider);
-    final bannersAsync = ref.watch(exploreBannersProvider);
-    final dismissedBanners = ref.watch(dismissedBannersProvider);
     final upcomingAsync = ref.watch(upcomingBookingProvider);
     final unreadCount = ref.watch(unreadNotificationCountProvider).valueOrNull ?? 0;
     final user = ref.watch(effectiveRenterUserProvider);
+    final profileState = ref.watch(profileControllerProvider);
     final clock = ref.watch(exploreClockProvider);
     final greeting = buildExploreGreeting(
       userName: user?.name,
       nowUtc: clock.nowUtc(),
     );
+    final avatarProvider = VenueMediaResolver.resolveAvatarProvider(
+      useFakeApi: env.useFakeApi,
+      photoUrl: profileState.profile.avatarUrl,
+      memoryBytes: profileState.avatarPreviewBytes,
+    );
 
     final isOfflineBannerVisible =
         feedAsync.valueOrNull?.fromOfflineCache ?? false;
+    final topPad = MediaQuery.paddingOf(context).top;
 
+    final textScale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0);
     return ColoredBox(
       color: c.ivory50,
       child: AppPullToRefreshIndicator(
@@ -147,126 +158,57 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
           slivers: [
             if (isOfflineBannerVisible)
               SliverToBoxAdapter(
-                child: OfflineBanner(
-                  message: l10n.offlineNotice,
-                  onRetry: _onRefresh,
+                child: SafeArea(
+                  bottom: false,
+                  child: OfflineBanner(
+                    message: l10n.offlineNotice,
+                    onRetry: _onRefresh,
+                  ),
                 ),
               ),
 
-            // Navy greeting header curving smoothly into ivory canvas
-            SliverToBoxAdapter(
-              child: _ExploreNavyHeader(
-                greeting: greeting,
-                tagline: l10n.brandTagline,
+            // Compact dusk atrium banner with pinned frosted Search Pill
+            SliverPersistentHeader(
+              pinned: true,
+              delegate: _ExploreAtriumHeaderDelegate(
+                topPadding: isOfflineBannerVisible ? 0 : topPad,
+                textScale: textScale,
                 userName: user?.name ?? 'Guest',
                 isSignedIn: user != null,
+                avatarImage: avatarProvider,
                 unreadCount: unreadCount,
+                activeFilterCount: filter.activeBadgeCount,
+                searchController: _searchController,
+                searchFocusNode: _searchFocusNode,
+                searchHint: l10n.searchHint,
+                onSearchChanged: (value) {
+                  _searchDebouncer(() {
+                    if (!mounted) return;
+                    _updateFilter(
+                      ref.read(exploreFilterProvider).copyWith(query: value),
+                    );
+                  });
+                },
+                onSearchClear: () {
+                  _searchController.clear();
+                  _updateFilter(filter.copyWith(query: ''));
+                },
+                onSearchSubmitted: _onSearchSubmitted,
+                onFilterTap: _openFilterPanel,
                 onAvatarTap: () =>
                     context.go(user != null ? '/profile' : '/login'),
                 onBellTap: () => context.push('/notifications'),
               ),
             ),
 
-            // Search bar, recent searches & horizontal category chips
+            // Recent searches & bundled category thumbnail strip
             SliverToBoxAdapter(
               child: Padding(
-                padding: EdgeInsets.fromLTRB(s.lg, s.md, s.lg, s.sm),
+                padding: EdgeInsets.fromLTRB(s.lg, s.sm, s.lg, s.xs),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Focus(
-                      focusNode: _searchFocusNode,
-                      child: TextField(
-                        controller: _searchController,
-                        onChanged: (value) {
-                          _searchDebouncer(() {
-                            if (!mounted) return;
-                            _updateFilter(
-                              ref
-                                  .read(exploreFilterProvider)
-                                  .copyWith(query: value),
-                            );
-                          });
-                        },
-                        onSubmitted: _onSearchSubmitted,
-                        style: t.body,
-                        decoration: InputDecoration(
-                          hintText: l10n.searchHint,
-                          prefixIcon: Padding(
-                            padding: EdgeInsets.symmetric(horizontal: s.sm),
-                            child: AppIcon(
-                              AppIcons.search,
-                              size: 18,
-                              color: c.inkMuted,
-                            ),
-                          ),
-                          prefixIconConstraints: const BoxConstraints(
-                            minWidth: 40,
-                          ),
-                          suffixIcon: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (_searchController.text.isNotEmpty)
-                                IconButton(
-                                  tooltip: 'Clear search',
-                                  onPressed: () {
-                                    _searchController.clear();
-                                    _updateFilter(
-                                      filter.copyWith(query: ''),
-                                    );
-                                  },
-                                  icon: AppIcon(
-                                    AppIcons.close,
-                                    size: 16,
-                                    color: c.inkMuted,
-                                  ),
-                                ),
-                              Padding(
-                                padding: EdgeInsets.only(right: s.xs),
-                                child: InkWell(
-                                  onTap: _openFilterPanel,
-                                  borderRadius: context.radii.smBorder,
-                                  child: Container(
-                                    padding: EdgeInsets.symmetric(
-                                      horizontal: s.sm,
-                                      vertical: s.xs,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: filter.activeBadgeCount > 0
-                                          ? c.navy900
-                                          : c.ivory100,
-                                      borderRadius: context.radii.smBorder,
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        AppIcon(
-                                          AppIcons.sliders,
-                                          size: 16,
-                                          color: filter.activeBadgeCount > 0
-                                              ? c.onNavy
-                                              : c.ink,
-                                        ),
-                                        if (filter.activeBadgeCount > 0) ...[
-                                          SizedBox(width: s.xxs),
-                                          Text(
-                                            '${filter.activeBadgeCount}',
-                                            style: t.caption.tabular
-                                                .withColor(c.brass500),
-                                          ),
-                                        ],
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
                     if (_searchFocused && recentSearches.isNotEmpty) ...[
-                      SizedBox(height: s.sm),
                       Wrap(
                         spacing: s.xs,
                         runSpacing: s.xs,
@@ -287,24 +229,25 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
                             ),
                         ],
                       ),
+                      SizedBox(height: s.sm),
                     ],
-                    SizedBox(height: s.md),
                     SizedBox(
-                      height: s.categoryChipHeight,
+                      height: 78 + (textScale - 1.0) * 20,
                       child: ListView.separated(
                         scrollDirection: Axis.horizontal,
                         itemCount: kExploreCategories.length,
                         separatorBuilder: (_, __) => SizedBox(width: s.xs),
                         itemBuilder: (context, index) {
                           final item = kExploreCategories[index];
-                          return CategoryChip(
-                            label: item.label,
-                            icon: item.icon,
-                            selected: filter.category.toLowerCase() ==
-                                item.key.toLowerCase(),
-                            onTap: () => _updateFilter(
-                              filter.copyWith(category: item.key),
-                            ),
+                          final selected = filter.category.toLowerCase() ==
+                              item.key.toLowerCase();
+                          return _CategoryThumbnailPill(
+                            item: item,
+                            selected: selected,
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              _updateFilter(filter.copyWith(category: item.key));
+                            },
                           );
                         },
                       ),
@@ -335,7 +278,18 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
                         ),
                       if (filter.category != 'all')
                         AppInputChip(
-                          label: filter.category,
+                          label: kExploreCategories
+                              .firstWhere(
+                                (c) =>
+                                    c.key.toLowerCase() ==
+                                    filter.category.toLowerCase(),
+                                orElse: () => ExploreCategoryItem(
+                                  key: filter.category,
+                                  label: filter.category,
+                                  icon: AppIcons.building,
+                                ),
+                              )
+                              .label,
                           icon: AppIcons.building,
                           onDeleted: () => _updateFilter(
                             filter.copyWith(category: 'all'),
@@ -424,10 +378,10 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
                 ),
               ),
 
-            // Main content (upcoming event, banner, featured hero, all venues)
+            // Main content: Featured immediately above the fold, slim Customise bar, All venues
             feedAsync.when(
               loading: () => SliverPadding(
-                padding: EdgeInsets.fromLTRB(s.lg, s.md, s.lg, s.huge),
+                padding: EdgeInsets.fromLTRB(s.lg, s.sm, s.lg, s.huge),
                 sliver: const SliverToBoxAdapter(
                   child: ResponsiveGrid(
                     children: [
@@ -454,6 +408,10 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
                     padding: EdgeInsets.fromLTRB(s.lg, s.lg, s.lg, s.huge),
                     sliver: SliverToBoxAdapter(
                       child: EmptyStateView(
+                        illustration: const AtriumEmptyIllustration(
+                          objectAssetPath:
+                              'assets/decor/objects/brass_loupe@card.webp',
+                        ),
                         title: l10n.emptyVenuesTitle,
                         message: l10n.emptyVenuesBody,
                         icon: AppIcons.search,
@@ -477,62 +435,57 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
                 final featured = venues.first;
                 final showFeaturedHero = !filter.hasAnyFilter;
                 final upcoming = upcomingAsync.valueOrNull;
-                final visibleBanners = (bannersAsync.valueOrNull ?? const [])
-                    .where((b) => !dismissedBanners.contains(b.id))
-                    .toList(growable: false);
 
                 return SliverPadding(
-                  padding: EdgeInsets.fromLTRB(s.lg, s.md, s.lg, s.huge),
+                  padding: EdgeInsets.fromLTRB(s.lg, s.sm, s.lg, s.huge),
                   sliver: SliverList(
                     delegate: SliverChildListDelegate([
-                      if (upcoming != null && !filter.hasAnyFilter) ...[
-                        UpcomingEventCard(
-                          venueName: upcoming.venueName,
-                          eventTitle: upcoming.eventName,
-                          dateRangeLabel: formatDateTimeRangeIst(
-                            upcoming.startsAtUtc,
-                            upcoming.endsAtUtc,
-                          ),
-                          countdownLabel: formatRelativeTime(
-                            upcoming.startsAtUtc,
-                            now: clock.nowUtc(),
-                          ),
-                          status: upcoming.status,
-                          thumbnail: upcoming.venueThumbUrl == null
-                              ? null
-                              : SjbNetworkImage(
-                                  url: upcoming.venueThumbUrl!,
-                                ),
-                          onTap: () => context.go('/bookings/${upcoming.id}'),
-                        ),
-                        SizedBox(height: s.lg),
-                      ],
-                      if (visibleBanners.isNotEmpty && !filter.hasAnyFilter) ...[
-                        _CmsBannerStrip(
-                          banner: visibleBanners.first,
-                          onDismiss: () => ref
-                              .read(dismissedBannersProvider.notifier)
-                              .dismiss(visibleBanners.first.id),
-                          onAction: (route) => context.go(route),
-                        ),
-                        SizedBox(height: s.lg),
-                      ],
                       if (showFeaturedHero) ...[
                         SectionHeader(
                           title: l10n.featuredVenues,
-                          subtitle:
-                              'Flagship auditoriums and daylit campus spaces.',
+                          subtitle: greeting,
                         ),
-                        SizedBox(height: s.md),
-                        _FeaturedPhotoBleedHero(
+                        SizedBox(height: s.sm),
+                        _FeaturedMultiPhotoHero(
                           venue: featured,
+                          useFakeApi: env.useFakeApi,
                           isFavourited: favourites.contains(featured.id),
                           onToggleFavourite: () => ref
                               .read(exploreFavouritesProvider.notifier)
                               .toggle(featured.id),
                           onTap: () => _openVenue(featured.slug, filter),
                         ),
-                        SizedBox(height: s.xl),
+                        SizedBox(height: s.md),
+                        _CompactCustomiseBar(
+                          onTap: () => context.go('/customise'),
+                        ),
+                        if (upcoming != null) ...[
+                          SizedBox(height: s.md),
+                          UpcomingEventCard(
+                            venueName: upcoming.venueName,
+                            eventTitle: upcoming.eventName,
+                            dateRangeLabel: formatDateTimeRangeIst(
+                              upcoming.startsAtUtc,
+                              upcoming.endsAtUtc,
+                            ),
+                            countdownLabel: formatRelativeTime(
+                              upcoming.startsAtUtc,
+                              now: clock.nowUtc(),
+                            ),
+                            status: upcoming.status,
+                            thumbnail: upcoming.venueThumbUrl == null
+                                ? null
+                                : SjbNetworkImage(
+                                    url: VenueMediaResolver.resolveMediaUrl(
+                                      upcoming.venueThumbUrl!,
+                                      venueSlug: upcoming.venueName,
+                                      useFakeApi: env.useFakeApi,
+                                    ),
+                                  ),
+                            onTap: () => context.go('/bookings/${upcoming.id}'),
+                          ),
+                        ],
+                        SizedBox(height: s.lg),
                       ],
                       if (MediaQuery.textScalerOf(context).scale(1) > 1.35) ...[
                         SectionHeader(
@@ -565,6 +518,7 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
                           for (var i = 0; i < venues.length; i++)
                             _ExploreVenueTile(
                               venue: venues[i],
+                              useFakeApi: env.useFakeApi,
                               isFavourited: favourites.contains(venues[i].id),
                               animateEntrance: shouldAnimateEntrance,
                               staggerDelay: context.motion.staggerBase * i,
@@ -616,85 +570,124 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
   }
 }
 
-class _ExploreNavyHeader extends StatelessWidget {
-  const _ExploreNavyHeader({
-    required this.greeting,
-    required this.tagline,
+class _ExploreAtriumHeaderDelegate extends SliverPersistentHeaderDelegate {
+  const _ExploreAtriumHeaderDelegate({
+    required this.topPadding,
+    required this.textScale,
     required this.userName,
     required this.isSignedIn,
+    required this.avatarImage,
     required this.unreadCount,
+    required this.activeFilterCount,
+    required this.searchController,
+    required this.searchFocusNode,
+    required this.searchHint,
+    required this.onSearchChanged,
+    required this.onSearchClear,
+    required this.onSearchSubmitted,
+    required this.onFilterTap,
     required this.onAvatarTap,
     required this.onBellTap,
   });
 
-  final String greeting;
-  final String tagline;
+  final double topPadding;
+  final double textScale;
   final String userName;
   final bool isSignedIn;
+  final ImageProvider? avatarImage;
   final int unreadCount;
+  final int activeFilterCount;
+  final TextEditingController searchController;
+  final FocusNode searchFocusNode;
+  final String searchHint;
+  final ValueChanged<String> onSearchChanged;
+  final VoidCallback onSearchClear;
+  final ValueChanged<String> onSearchSubmitted;
+  final VoidCallback onFilterTap;
   final VoidCallback onAvatarTap;
   final VoidCallback onBellTap;
 
   @override
-  Widget build(BuildContext context) {
+  double get minExtent => topPadding + 74 + (textScale - 1.0) * 14;
+
+  @override
+  double get maxExtent => topPadding + 152 + (textScale - 1.0) * 32;
+
+  @override
+  Widget build(
+    BuildContext context,
+    double shrinkOffset,
+    bool overlapsContent,
+  ) {
     final c = context.colors;
     final s = context.space;
     final t = context.text;
     final r = context.radii;
 
-    return Stack(
-      children: [
-        Container(
-          width: double.infinity,
-          decoration: BoxDecoration(
-            color: c.navy900,
+    final span = (maxExtent - minExtent).clamp(1.0, double.infinity);
+    final collapseT = (shrinkOffset / span).clamp(0.0, 1.0);
+    final brandOpacity = (1.0 - collapseT * 1.4).clamp(0.0, 1.0);
+
+    return Container(
+      decoration: BoxDecoration(color: c.navy900),
+      clipBehavior: Clip.antiAlias,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          const Opacity(
+            opacity: 0.42,
+            child: AppBundledImage(
+              assetPath: 'assets/hero/explore_header.webp',
+              fallbackAsset: AppDecorAssets.navyPlaster,
+            ),
           ),
-          clipBehavior: Clip.antiAlias,
-          child: Stack(
-            children: [
-              const Positioned.fill(
-                child: Opacity(
-                  opacity: 0.24,
-                  child: AppBundledImage(
-                    assetPath: 'assets/hero/explore_header.webp',
-                    fallbackAsset: AppDecorAssets.navyPlaster,
-                  ),
-                ),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  c.navy950.withValues(alpha: 0.35),
+                  c.navy900.withValues(alpha: 0.9),
+                ],
               ),
-              Positioned.fill(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        c.navy950.withValues(alpha: 0.25),
-                        c.navy900.withValues(alpha: 0.92),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              SafeArea(
-                bottom: false,
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(s.lg, s.md, s.lg, s.xl),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
+            ),
+          ),
+          Padding(
+            padding: EdgeInsets.fromLTRB(s.lg, topPadding + s.xs, s.lg, s.sm),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                if (brandOpacity > 0.04)
+                  Expanded(
+                    child: Opacity(
+                      opacity: brandOpacity,
+                      child: Row(
                         children: [
                           const BrandMark(
-                            size: 28,
+                            size: 26,
                             variant: BrandMarkVariant.ivory,
                           ),
                           SizedBox(width: s.sm),
                           Expanded(
-                            child: Text(
-                              'SJB Venue Hub',
-                              style: t.bodyLarge.semibold.withColor(c.onNavy),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'SJB Venue Hub',
+                                  style:
+                                      t.bodyLarge.semibold.withColor(c.onNavy),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                Text(
+                                  'Spaces for every occasion',
+                                  style: t.caption.withColor(c.brass500),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ],
                             ),
                           ),
                           AppIconButton(
@@ -715,122 +708,158 @@ class _ExploreNavyHeader extends StatelessWidget {
                               borderRadius: r.fullBorder,
                               child: AppAvatar(
                                 name: userName,
+                                image: avatarImage,
+                                size: 36,
                                 verified: isSignedIn,
                               ),
                             ),
                           ),
                         ],
                       ),
-                      SizedBox(height: s.lg),
-                      Text(
-                        greeting,
-                        style: t.h1.withColor(c.onNavy),
+                    ),
+                  ),
+                ClipRRect(
+                  borderRadius: r.fullBorder,
+                  child: BackdropFilter(
+                    filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                    child: Container(
+                      constraints: const BoxConstraints(minHeight: 52),
+                      decoration: BoxDecoration(
+                        color: c.surface.withValues(alpha: 0.94),
+                        borderRadius: r.fullBorder,
+                        border: Border.all(color: c.line),
+                        boxShadow: context.elevation.e2,
                       ),
-                      SizedBox(height: s.xxs),
-                      Text(
-                        tagline,
-                        style: t.body.withColor(c.onNavyMuted),
+                      child: Focus(
+                        focusNode: searchFocusNode,
+                        child: TextField(
+                          controller: searchController,
+                          onChanged: onSearchChanged,
+                          onSubmitted: onSearchSubmitted,
+                          style: t.body.withColor(c.ink),
+                          textInputAction: TextInputAction.search,
+                          decoration: InputDecoration(
+                            hintText: searchHint,
+                            hintStyle: t.body.withColor(c.inkMuted),
+                            border: InputBorder.none,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
+                            filled: false,
+                            isDense: true,
+                            contentPadding: EdgeInsets.symmetric(
+                              vertical: s.sm,
+                            ),
+                            prefixIcon: Padding(
+                              padding: EdgeInsets.only(left: s.md, right: s.xs),
+                              child: AppIcon(
+                                AppIcons.search,
+                                size: 18,
+                                color: c.brassInk,
+                              ),
+                            ),
+                            prefixIconConstraints: const BoxConstraints(
+                              minWidth: 38,
+                              minHeight: 38,
+                            ),
+                            suffixIcon: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (searchController.text.isNotEmpty)
+                                  IconButton(
+                                    tooltip: 'Clear search',
+                                    onPressed: onSearchClear,
+                                    icon: AppIcon(
+                                      AppIcons.close,
+                                      size: 16,
+                                      color: c.inkMuted,
+                                    ),
+                                  ),
+                                Padding(
+                                  padding: EdgeInsets.only(right: s.xs),
+                                  child: Semantics(
+                                    button: true,
+                                    label: 'Filter venues',
+                                    child: InkWell(
+                                      onTap: onFilterTap,
+                                      borderRadius: r.fullBorder,
+                                      child: Container(
+                                        padding: EdgeInsets.symmetric(
+                                          horizontal: s.sm,
+                                          vertical: s.xs,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: activeFilterCount > 0
+                                              ? c.navy900
+                                              : c.ivory100,
+                                          borderRadius: r.fullBorder,
+                                          border: Border.all(
+                                            color: activeFilterCount > 0
+                                                ? c.brass500
+                                                : c.line,
+                                          ),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            AppIcon(
+                                              AppIcons.sliders,
+                                              size: 16,
+                                              color: activeFilterCount > 0
+                                                  ? c.onNavy
+                                                  : c.ink,
+                                            ),
+                                            if (activeFilterCount > 0) ...[
+                                              SizedBox(width: s.xxs),
+                                              Text(
+                                                '$activeFilterCount',
+                                                style: t.caption.tabular
+                                                    .withColor(c.brass500),
+                                              ),
+                                            ],
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
                       ),
-                    ],
+                    ),
                   ),
                 ),
-              ),
-            ],
-          ),
-        ),
-        // Bottom curved ivory lip dissolving header into canvas
-        Positioned(
-          left: 0,
-          right: 0,
-          bottom: 0,
-          child: Container(
-            height: 18,
-            decoration: BoxDecoration(
-              color: c.ivory50,
-              borderRadius: BorderRadius.vertical(
-                top: Radius.circular(r.lg),
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _CmsBannerStrip extends StatelessWidget {
-  const _CmsBannerStrip({
-    required this.banner,
-    required this.onDismiss,
-    required this.onAction,
-  });
-
-  final ExploreCmsBanner banner;
-  final VoidCallback onDismiss;
-  final ValueChanged<String> onAction;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    final s = context.space;
-    final t = context.text;
-
-    return PlasterCard(
-      padding: EdgeInsets.all(s.md),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          AppIcon(AppIcons.compass, size: 20, color: c.brass500),
-          SizedBox(width: s.sm),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  banner.title,
-                  style: t.body.semibold.withColor(c.onNavy),
-                ),
-                SizedBox(height: s.xxs),
-                Text(
-                  banner.body,
-                  style: t.caption.withColor(c.onNavyMuted),
-                ),
-                if (banner.actionLabel != null &&
-                    banner.actionRoute != null) ...[
-                  SizedBox(height: s.xs),
-                  AppTextButton(
-                    label: banner.actionLabel!,
-                    color: c.brass500,
-                    trailingIcon: AppIcons.forward,
-                    onPressed: () => onAction(banner.actionRoute!),
-                  ),
-                ],
               ],
             ),
-          ),
-          AppIconButton(
-            icon: AppIcons.close,
-            tooltip: 'Dismiss announcement',
-            color: c.onNavyMuted,
-            onPressed: onDismiss,
           ),
         ],
       ),
     );
   }
+
+  @override
+  bool shouldRebuild(covariant _ExploreAtriumHeaderDelegate old) {
+    return old.topPadding != topPadding ||
+        old.textScale != textScale ||
+        old.userName != userName ||
+        old.isSignedIn != isSignedIn ||
+        old.avatarImage != avatarImage ||
+        old.unreadCount != unreadCount ||
+        old.activeFilterCount != activeFilterCount ||
+        old.searchHint != searchHint;
+  }
 }
 
-class _FeaturedPhotoBleedHero extends StatelessWidget {
-  const _FeaturedPhotoBleedHero({
-    required this.venue,
-    required this.isFavourited,
-    required this.onToggleFavourite,
+class _CategoryThumbnailPill extends StatelessWidget {
+  const _CategoryThumbnailPill({
+    required this.item,
+    required this.selected,
     required this.onTap,
   });
 
-  final VenueSummaryDto venue;
-  final bool isFavourited;
-  final VoidCallback onToggleFavourite;
+  final ExploreCategoryItem item;
+  final bool selected;
   final VoidCallback onTap;
 
   @override
@@ -838,76 +867,322 @@ class _FeaturedPhotoBleedHero extends StatelessWidget {
     final c = context.colors;
     final s = context.space;
     final t = context.text;
-    final aspect = context.isCompact ? 4 / 5 : 16 / 9;
+    final r = context.radii;
 
-    final heroCard = PhotoBleedCard(
-      aspectRatio: aspect,
-      title: venue.name,
-      subtitle: '${venue.campusLocation} · ${venue.capacity} seats',
-      availableOnSelectedDate: venue.availableOnSelectedDate,
-      onTap: onTap,
-      image: ParallaxImage(
-        child: SjbNetworkImage.fromMedia(
-          venue.coverMedia,
-          logicalWidth: 960,
-          devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
-        ),
-      ),
-      topTrailing: _BookmarkButton(
-        saved: isFavourited,
-        onPressed: onToggleFavourite,
-      ),
-      bottomAccessory: Wrap(
-        spacing: s.xs,
-        runSpacing: s.xs,
-        children: [
-          Container(
-            padding: EdgeInsets.symmetric(horizontal: s.sm, vertical: s.xxs),
+    final thumbPath = item.assetPath ?? 'assets/hero/intro_hero@card.webp';
+
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: item.label,
+      child: Material(
+        color: selected ? c.navy900 : c.surface,
+        borderRadius: r.mdBorder,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: r.mdBorder,
+          child: AnimatedContainer(
+            duration: context.motion.fast,
+            curve: context.motion.curveStandard,
+            width: 96,
+            padding: EdgeInsets.all(s.xxs),
             decoration: BoxDecoration(
-              color: c.navy950.withValues(alpha: 0.78),
-              borderRadius: context.radii.smBorder,
-              border: Border.all(color: c.lineOnDark),
+              borderRadius: r.mdBorder,
+              border: Border.all(
+                color: selected ? c.brass500 : c.line,
+                width: selected ? 1.5 : 1,
+              ),
             ),
-            child: Text(
-              'from ${formatInrFromPaise(venue.hourlyRatePaise)}/hr',
-              style: t.caption.semibold.tabular.withColor(c.brass500),
-            ),
-          ),
-          Container(
-            padding: EdgeInsets.symmetric(horizontal: s.sm, vertical: s.xxs),
-            decoration: BoxDecoration(
-              color: c.navy950.withValues(alpha: 0.78),
-              borderRadius: context.radii.smBorder,
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
+            child: Column(
               children: [
-                AppIcon(AppIcons.star, size: 13, color: c.brass500),
-                SizedBox(width: s.xxs),
-                Text(
-                  '${venue.rating.toStringAsFixed(1)} (${venue.reviewCount})',
-                  style: t.caption.tabular.withColor(c.onNavy),
+                Expanded(
+                  child: ClipRRect(
+                    borderRadius: r.smBorder,
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: AppBundledImage(
+                        assetPath: thumbPath,
+                        fallbackAsset: AppDecorAssets.archLightOnWall,
+                        useCardFallback: true,
+                      ),
+                    ),
+                  ),
+                ),
+                SizedBox(height: s.xxs),
+                Padding(
+                  padding: EdgeInsets.symmetric(horizontal: s.xxs),
+                  child: Text(
+                    item.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: t.caption.semibold.withColor(
+                      selected ? c.onNavy : c.ink,
+                    ),
+                  ),
                 ),
               ],
             ),
           ),
-        ],
+        ),
       ),
     );
-
-    if (context.isExpanded) {
-      return ConstrainedBox(
-        constraints: const BoxConstraints(maxHeight: 440),
-        child: heroCard,
-      );
-    }
-    return heroCard;
   }
 }
 
-class _ExploreVenueTile extends StatelessWidget {
+class _CompactCustomiseBar extends StatelessWidget {
+  const _CompactCustomiseBar({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final s = context.space;
+    final t = context.text;
+    final r = context.radii;
+
+    return Semantics(
+      button: true,
+      label: 'Match space with Customise wizard',
+      child: Material(
+        color: c.surface,
+        borderRadius: r.mdBorder,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: r.mdBorder,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 48),
+            padding: EdgeInsets.symmetric(horizontal: s.sm, vertical: s.xxs),
+            decoration: BoxDecoration(
+              borderRadius: r.mdBorder,
+              border: Border.all(color: c.line),
+            ),
+            child: Row(
+              children: [
+                ClipRRect(
+                  borderRadius: r.smBorder,
+                  child: SizedBox(
+                    width: 34,
+                    height: 34,
+                    child: Image.asset(
+                      AppDecorAssets.customiserBlueprintThumb.fullPath,
+                      package: AppDecorAsset.package,
+                      fit: BoxFit.cover,
+                    ),
+                  ),
+                ),
+                SizedBox(width: s.sm),
+                Expanded(
+                  child: Text(
+                    'Need recommendations? Customise by guests & setup',
+                    style: t.caption.semibold.withColor(c.ink),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                SizedBox(width: s.xs),
+                AppIcon(AppIcons.forward, size: 16, color: c.brassInk),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FeaturedMultiPhotoHero extends StatefulWidget {
+  const _FeaturedMultiPhotoHero({
+    required this.venue,
+    required this.useFakeApi,
+    required this.isFavourited,
+    required this.onToggleFavourite,
+    required this.onTap,
+  });
+
+  final VenueSummaryDto venue;
+  final bool useFakeApi;
+  final bool isFavourited;
+  final VoidCallback onToggleFavourite;
+  final VoidCallback onTap;
+
+  @override
+  State<_FeaturedMultiPhotoHero> createState() =>
+      _FeaturedMultiPhotoHeroState();
+}
+
+class _FeaturedMultiPhotoHeroState extends State<_FeaturedMultiPhotoHero> {
+  final PageController _pageController = PageController();
+  int _pageIndex = 0;
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final s = context.space;
+    final t = context.text;
+    final r = context.radii;
+    final venue = widget.venue;
+    final gallery = VenueMediaResolver.buildVenueGallery(
+      slug: venue.slug,
+      name: venue.name,
+      category: venue.category,
+      coverMedia: venue.coverMedia,
+      useFakeApi: widget.useFakeApi,
+    );
+    final aspect = context.isCompact ? 4 / 3 : 16 / 9;
+
+    final photoStack = Stack(
+                fit: StackFit.expand,
+                children: [
+                  PageView.builder(
+                    controller: _pageController,
+                    itemCount: gallery.length,
+                    onPageChanged: (i) => setState(() => _pageIndex = i),
+                    itemBuilder: (context, index) => SjbNetworkImage.fromMedia(
+                      gallery[index],
+                      logicalWidth: 900,
+                      devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+                    ),
+                  ),
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [c.scrimTop, c.scrimBottom],
+                        stops: const [0.45, 1.0],
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    top: s.sm,
+                    left: s.sm,
+                    child: Container(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: s.sm,
+                        vertical: s.xxs,
+                      ),
+                      decoration: BoxDecoration(
+                        color: c.navy900.withValues(alpha: 0.88),
+                        borderRadius: r.fullBorder,
+                        border: Border.all(color: c.brass500),
+                      ),
+                      child: Text(
+                        venue.bookingMode == BookingMode.instant
+                            ? 'Instant book'
+                            : 'Featured hall',
+                        style: t.caption.semibold.withColor(c.brass500),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    top: s.sm,
+                    right: s.sm,
+                    child: _AnimatedBookmarkButton(
+                      saved: widget.isFavourited,
+                      onPressed: widget.onToggleFavourite,
+                    ),
+                  ),
+                  Positioned(
+                    left: s.md,
+                    right: s.md,
+                    bottom: s.md,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                venue.name,
+                                style: t.h2.withColor(c.onNavy),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              Text(
+                                '${venue.campusLocation} · ${venue.capacity} seats',
+                                style: t.caption.withColor(c.onNavyMuted),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (gallery.length > 1)
+                          _GalleryDots(
+                            count: gallery.length,
+                            activeIndex: _pageIndex,
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              );
+
+    final card = Container(
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: r.lgBorder,
+        border: Border.all(color: c.line),
+        boxShadow: context.elevation.e2,
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: widget.onTap,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (context.isExpanded)
+              SizedBox(height: 320, child: photoStack)
+            else
+              AspectRatio(aspectRatio: aspect, child: photoStack),
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: s.md, vertical: s.sm),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'from ${formatInrFromPaise(venue.hourlyRatePaise)}/hr',
+                      style: t.bodyLarge.semibold.tabular.withColor(c.brassInk),
+                    ),
+                  ),
+                  if (venue.availableOnSelectedDate)
+                    Padding(
+                      padding: EdgeInsets.only(right: s.sm),
+                      child: Text(
+                        'Available',
+                        style: t.caption.semibold.withColor(c.brassInk),
+                      ),
+                    ),
+                  AppRating(
+                    score: venue.rating,
+                    reviewCount: venue.reviewCount,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    return card;
+  }
+}
+
+class _ExploreVenueTile extends StatefulWidget {
   const _ExploreVenueTile({
     required this.venue,
+    required this.useFakeApi,
     required this.isFavourited,
     required this.animateEntrance,
     required this.staggerDelay,
@@ -916,6 +1191,7 @@ class _ExploreVenueTile extends StatelessWidget {
   });
 
   final VenueSummaryDto venue;
+  final bool useFakeApi;
   final bool isFavourited;
   final bool animateEntrance;
   final Duration staggerDelay;
@@ -923,48 +1199,208 @@ class _ExploreVenueTile extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  State<_ExploreVenueTile> createState() => _ExploreVenueTileState();
+}
+
+class _ExploreVenueTileState extends State<_ExploreVenueTile> {
+  final PageController _pageController = PageController();
+  int _pageIndex = 0;
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final c = context.colors;
     final s = context.space;
-    final card = Stack(
-      children: [
-        VenueCard(
-          name: venue.name,
-          campusLocation: venue.campusLocation,
-          capacity: venue.capacity,
-          hourlyRatePaise: venue.hourlyRatePaise,
-          rating: venue.rating,
-          isInstantBook: venue.bookingMode == BookingMode.instant,
-          availableOnSelectedDate: venue.availableOnSelectedDate,
-          image: ParallaxImage(
-            child: SjbNetworkImage.fromMedia(
-              venue.coverMedia,
-              logicalWidth: 420,
-              devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
-            ),
-          ),
-          onTap: onTap,
-        ),
-        Positioned(
-          top: s.xs,
-          right: s.xs,
-          child: _BookmarkButton(
-            saved: isFavourited,
-            onPressed: onToggleFavourite,
-          ),
-        ),
-      ],
+    final t = context.text;
+    final r = context.radii;
+    final venue = widget.venue;
+    final gallery = VenueMediaResolver.buildVenueGallery(
+      slug: venue.slug,
+      name: venue.name,
+      category: venue.category,
+      coverMedia: venue.coverMedia,
+      useFakeApi: widget.useFakeApi,
     );
 
-    if (!animateEntrance) return card;
+    final card = Container(
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: r.mdBorder,
+        border: Border.all(color: c.line),
+        boxShadow: context.elevation.e1,
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: widget.onTap,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AspectRatio(
+              aspectRatio: 3 / 2,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  PageView.builder(
+                    controller: _pageController,
+                    itemCount: gallery.length,
+                    onPageChanged: (i) => setState(() => _pageIndex = i),
+                    itemBuilder: (context, index) => SjbNetworkImage.fromMedia(
+                      gallery[index],
+                      logicalWidth: 460,
+                      devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+                    ),
+                  ),
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [c.scrimTop, c.scrimBottom],
+                        stops: const [0.5, 1.0],
+                      ),
+                    ),
+                  ),
+                  if (venue.bookingMode == BookingMode.instant)
+                    Positioned(
+                      top: s.sm,
+                      left: s.sm,
+                      child: Container(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: s.xs,
+                          vertical: s.xxs,
+                        ),
+                        decoration: BoxDecoration(
+                          color: c.navy900.withValues(alpha: 0.88),
+                          borderRadius: r.smBorder,
+                        ),
+                        child: Text(
+                          'Instant book',
+                          style: t.caption.withColor(c.brass500),
+                        ),
+                      ),
+                    ),
+                  Positioned(
+                    top: s.xs,
+                    right: s.xs,
+                    child: _AnimatedBookmarkButton(
+                      saved: widget.isFavourited,
+                      onPressed: widget.onToggleFavourite,
+                    ),
+                  ),
+                  if (gallery.length > 1)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: s.xs,
+                      child: Center(
+                        child: _GalleryDots(
+                          count: gallery.length,
+                          activeIndex: _pageIndex,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: EdgeInsets.all(s.md),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          venue.name,
+                          style: t.h3,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      SizedBox(width: s.xs),
+                      AppRating(score: venue.rating),
+                    ],
+                  ),
+                  SizedBox(height: s.xxs),
+                  Text(
+                    '${venue.campusLocation} · ${venue.capacity} seats',
+                    style: t.caption.withColor(c.inkMuted),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  SizedBox(height: s.xs),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'from ${formatInrFromPaise(venue.hourlyRatePaise)}/hr',
+                          style: t.body.semibold.tabular.withColor(c.brassInk),
+                        ),
+                      ),
+                      if (venue.availableOnSelectedDate)
+                        Text(
+                          'Available on selected date',
+                          style: t.caption.semibold.withColor(c.brassInk),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (!widget.animateEntrance) return card;
     return StaggeredItem(
-      delay: staggerDelay,
+      delay: widget.staggerDelay,
       child: card,
     );
   }
 }
 
-class _BookmarkButton extends StatelessWidget {
-  const _BookmarkButton({
+class _GalleryDots extends StatelessWidget {
+  const _GalleryDots({
+    required this.count,
+    required this.activeIndex,
+  });
+
+  final int count;
+  final int activeIndex;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 0; i < count; i++)
+          AnimatedContainer(
+            duration: context.motion.fast,
+            margin: const EdgeInsets.symmetric(horizontal: 2.5),
+            width: i == activeIndex ? 14 : 6,
+            height: 6,
+            decoration: BoxDecoration(
+              color: i == activeIndex
+                  ? c.brass500
+                  : c.onNavy.withValues(alpha: 0.55),
+              borderRadius: context.radii.fullBorder,
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _AnimatedBookmarkButton extends StatefulWidget {
+  const _AnimatedBookmarkButton({
     required this.saved,
     required this.onPressed,
   });
@@ -973,16 +1409,40 @@ class _BookmarkButton extends StatelessWidget {
   final VoidCallback onPressed;
 
   @override
+  State<_AnimatedBookmarkButton> createState() =>
+      _AnimatedBookmarkButtonState();
+}
+
+class _AnimatedBookmarkButtonState extends State<_AnimatedBookmarkButton> {
+  double _scale = 1;
+
+  void _handleTap() {
+    HapticFeedback.selectionClick();
+    setState(() => _scale = 1.18);
+    widget.onPressed();
+    Future<void>.delayed(context.motion.fast, () {
+      if (mounted) {
+        setState(() => _scale = 1.0);
+      }
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    return AppIconButton(
-      icon: AppIcons.bookmark,
-      tooltip: saved ? 'Remove from saved venues' : 'Save venue',
-      color: saved ? c.navy950 : c.onNavy,
-      backgroundColor:
-          saved ? c.brass500 : c.navy900.withValues(alpha: 0.72),
-      borderColor: saved ? c.brass500 : c.lineOnDark,
-      onPressed: onPressed,
+    return AnimatedScale(
+      scale: _scale,
+      duration: context.motion.fast,
+      curve: context.motion.curveStandard,
+      child: AppIconButton(
+        icon: AppIcons.bookmark,
+        tooltip: widget.saved ? 'Remove from saved venues' : 'Save venue',
+        color: widget.saved ? c.navy950 : c.onNavy,
+        backgroundColor:
+            widget.saved ? c.brass500 : c.navy900.withValues(alpha: 0.72),
+        borderColor: widget.saved ? c.brass500 : c.lineOnDark,
+        onPressed: _handleTap,
+      ),
     );
   }
 }

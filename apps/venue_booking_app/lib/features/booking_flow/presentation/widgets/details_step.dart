@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:api_client/api_client.dart';
 import 'package:core/core.dart';
 import 'package:design_system/design_system.dart';
 import 'package:flutter/material.dart';
@@ -9,6 +10,9 @@ import 'package:media_kit/media_kit.dart';
 import 'package:venue_booking_app/features/booking_flow/controllers/booking_draft_controller.dart';
 import 'package:venue_booking_app/features/booking_flow/models/booking_draft.dart';
 import 'package:venue_booking_app/features/booking_flow/presentation/widgets/booking_flow_assets.dart';
+import 'package:venue_booking_app/features/profile/controllers/profile_controller.dart';
+import 'package:venue_booking_app/features/profile/models/profile_models.dart';
+import 'package:venue_booking_app/features/profile/presentation/widgets/document_preview_sheet.dart';
 
 /// Step 3 — Event details, private document uploads, GST billing,
 /// optional Talk to Administration card, and policy acknowledgements.
@@ -23,6 +27,7 @@ class _DetailsStepViewState extends ConsumerState<DetailsStepView> {
   late final TextEditingController _eventNameCtrl;
   late final TextEditingController _attendeesCtrl;
   late final TextEditingController _purposeCtrl;
+  late final TextEditingController _notesCtrl;
   late final TextEditingController _billingNameCtrl;
   late final TextEditingController _gstinCtrl;
 
@@ -35,6 +40,7 @@ class _DetailsStepViewState extends ConsumerState<DetailsStepView> {
       text: draft == null ? '50' : '${draft.attendees}',
     );
     _purposeCtrl = TextEditingController(text: draft?.purpose ?? '');
+    _notesCtrl = TextEditingController(text: draft?.organiserNotes ?? '');
     _billingNameCtrl = TextEditingController(text: draft?.billingName ?? '');
     _gstinCtrl = TextEditingController(text: draft?.billingGstin ?? '');
   }
@@ -44,6 +50,7 @@ class _DetailsStepViewState extends ConsumerState<DetailsStepView> {
     _eventNameCtrl.dispose();
     _attendeesCtrl.dispose();
     _purposeCtrl.dispose();
+    _notesCtrl.dispose();
     _billingNameCtrl.dispose();
     _gstinCtrl.dispose();
     super.dispose();
@@ -96,8 +103,17 @@ class _DetailsStepViewState extends ConsumerState<DetailsStepView> {
   }
 
   Future<void> _openCallbackSheet(BuildContext context, BookingDraft draft) async {
+    final useFake = ref.read(appEnvProvider).useFakeApi;
+    final profilePhone = ref
+        .read(profileControllerProvider)
+        .profile
+        .phone
+        .replaceFirst('+91', '')
+        .trim();
+    final initialPhone =
+        profilePhone.isNotEmpty ? profilePhone : (useFake ? '9845012345' : '');
     final nameCtrl = TextEditingController(text: draft.billingName);
-    final phoneCtrl = TextEditingController(text: '9845012345');
+    final phoneCtrl = TextEditingController(text: initialPhone);
     final notesCtrl = TextEditingController();
     String? phoneError;
 
@@ -183,60 +199,20 @@ class _DetailsStepViewState extends ConsumerState<DetailsStepView> {
   }
 
   void _previewDocument(BuildContext context, DraftDocumentItem doc) {
-    AppDialog.show<void>(
+    DocumentPreviewSheet.show(
       context,
-      title: doc.fileName,
-      icon: AppIcons.file,
-      body: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (doc.previewBytes != null) ...[
-            ClipRRect(
-              borderRadius: context.radii.smBorder,
-              child: Image.memory(
-                doc.previewBytes!,
-                height: 200,
-                width: double.infinity,
-                fit: BoxFit.cover,
-              ),
-            ),
-            SizedBox(height: context.space.md),
-          ],
-          Text(
-            'Document type: ${_docKindLabel(doc.kind)}',
-            style: context.text.body.semibold,
-          ),
-          SizedBox(height: context.space.xxs),
-          Text(
-            'Format: ${doc.contentType} · ${(doc.byteSize / 1024).toStringAsFixed(1)} KB',
-            style: context.text.caption.tabular,
-          ),
-          if (doc.publicUrl != null) ...[
-            SizedBox(height: context.space.xs),
-            Text(
-              'Stored privately in SJB encrypted vault.',
-              style: context.text.caption.withColor(context.colors.success),
-            ),
-          ],
-        ],
+      document: VaultDocumentRecord(
+        id: doc.id,
+        kind: doc.kind,
+        fileName: doc.fileName,
+        contentType: doc.contentType,
+        byteSize: doc.byteSize,
+        uploadedAtIso: DateTime.now().toUtc().toIso8601String(),
+        publicUrl: doc.publicUrl,
       ),
-      actions: [
-        AppSecondaryButton(
-          label: 'Close',
-          onPressed: () => Navigator.of(context).pop(),
-        ),
-      ],
+      previewBytes: doc.previewBytes,
     );
   }
-
-  String _docKindLabel(DocumentKind kind) => switch (kind) {
-        DocumentKind.orgLetter => 'Organisation permission letter',
-        DocumentKind.idProof => 'Organiser photo ID',
-        DocumentKind.gstCertificate => 'GST registration certificate',
-        DocumentKind.eventPermit => 'Event / safety permit',
-        DocumentKind.other => 'Supporting document',
-      };
 
   @override
   Widget build(BuildContext context) {
@@ -259,6 +235,7 @@ class _DetailsStepViewState extends ConsumerState<DetailsStepView> {
     final attendeesWarn = _attendeesWarning(draft);
     final gstinErr = Validators.gstin(draft.billingGstin);
     final contact = state.contactInfo;
+    final useFake = ref.watch(appEnvProvider).useFakeApi;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -345,6 +322,16 @@ class _DetailsStepViewState extends ConsumerState<DetailsStepView> {
                   errorText: purposeErr,
                   onChanged: (v) => controller.updateDetails(purpose: v),
                 ),
+                SizedBox(height: s.md),
+                AppTextArea(
+                  controller: _notesCtrl,
+                  label: 'Notes for administration (optional)',
+                  hintText:
+                      'Stage load-in timings, VIP parking, or housekeeping instructions.',
+                  minLines: 2,
+                  maxLines: 3,
+                  onChanged: (v) => controller.updateDetails(organiserNotes: v),
+                ),
               ],
             ),
           ),
@@ -370,12 +357,16 @@ class _DetailsStepViewState extends ConsumerState<DetailsStepView> {
                   DocumentKind.orgLetter,
                   'Organisation letter',
                 ),
-                onQuickAttachSample: () => controller.uploadDocument(
-                  kind: DocumentKind.orgLetter,
-                  fileName: 'organisation_authorisation.pdf',
-                  contentType: 'application/pdf',
-                  bytes: Uint8List.fromList(utf8.encode('%PDF-1.4 SJB Sample')),
-                ),
+                onQuickAttachSample: useFake
+                    ? () => controller.uploadDocument(
+                          kind: DocumentKind.orgLetter,
+                          fileName: 'organisation_authorisation.pdf',
+                          contentType: 'application/pdf',
+                          bytes: Uint8List.fromList(
+                            utf8.encode('%PDF-1.4 SJB Sample'),
+                          ),
+                        )
+                    : null,
                 onPreview: (d) => _previewDocument(context, d),
                 onRemove: controller.removeDocument,
               ),
@@ -392,12 +383,16 @@ class _DetailsStepViewState extends ConsumerState<DetailsStepView> {
                   DocumentKind.idProof,
                   'Organiser ID proof',
                 ),
-                onQuickAttachSample: () => controller.uploadDocument(
-                  kind: DocumentKind.idProof,
-                  fileName: 'organiser_id_proof.pdf',
-                  contentType: 'application/pdf',
-                  bytes: Uint8List.fromList(utf8.encode('%PDF-1.4 SJB ID')),
-                ),
+                onQuickAttachSample: useFake
+                    ? () => controller.uploadDocument(
+                          kind: DocumentKind.idProof,
+                          fileName: 'organiser_id_proof.pdf',
+                          contentType: 'application/pdf',
+                          bytes: Uint8List.fromList(
+                            utf8.encode('%PDF-1.4 SJB ID'),
+                          ),
+                        )
+                    : null,
                 onPreview: (d) => _previewDocument(context, d),
                 onRemove: controller.removeDocument,
               ),
@@ -683,7 +678,7 @@ class _DocumentUploadTile extends StatelessWidget {
   final String subtitle;
   final DraftDocumentItem? existing;
   final VoidCallback onUploadTap;
-  final VoidCallback onQuickAttachSample;
+  final VoidCallback? onQuickAttachSample;
   final ValueChanged<DraftDocumentItem> onPreview;
   final ValueChanged<String> onRemove;
 
@@ -755,10 +750,11 @@ class _DocumentUploadTile extends StatelessWidget {
                   leadingIcon: AppIcons.upload,
                   onPressed: onUploadTap,
                 ),
-                AppTextButton(
-                  label: 'Use sample',
-                  onPressed: onQuickAttachSample,
-                ),
+                if (onQuickAttachSample != null)
+                  AppTextButton(
+                    label: 'Use sample',
+                    onPressed: onQuickAttachSample,
+                  ),
               ],
             )
           else

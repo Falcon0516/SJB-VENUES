@@ -133,14 +133,71 @@ class _BrandingAdminScreenState extends ConsumerState<BrandingAdminScreen> {
                           ),
                           if (canEdit) ...[
                             SizedBox(height: s.md),
+                            if (d.logoUrl != null && d.logoUrl!.isNotEmpty) ...[
+                              Row(
+                                children: [
+                                  ClipRRect(
+                                    borderRadius: context.radii.smBorder,
+                                    child: SizedBox(
+                                      width: 48,
+                                      height: 48,
+                                      child: (d.logoUrl!.startsWith('http://') ||
+                                              d.logoUrl!.startsWith('https://'))
+                                          ? SjbNetworkImage(
+                                              url: d.logoUrl!,
+                                              fit: BoxFit.contain,
+                                            )
+                                          : const Center(
+                                              child: BrandMark(size: 36),
+                                            ),
+                                    ),
+                                  ),
+                                  SizedBox(width: s.sm),
+                                  Expanded(
+                                    child: Text(
+                                      d.logoUrl!,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: context.text.caption
+                                          .withColor(c.inkMuted),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              SizedBox(height: s.sm),
+                            ],
                             MediaUploadPicker(
                               label: 'Upload institution crest / logo',
                               subtitle: 'PNG or WebP with transparent backdrop',
-                              onFilesPicked: (files) {
+                              onFilesPicked: (files) async {
                                 if (files.isEmpty) return;
-                                setState(
-                                  () => _draft = d.copyWith(
-                                    logoUrl: 'uploaded://${files.first.name}',
+                                final f = files.first;
+                                final res = await ref
+                                    .read(adminRepositoryProvider)
+                                    .uploadGenericMedia(
+                                      purpose: 'logo',
+                                      fileName: f.name,
+                                      mimeType: f.mime,
+                                      bytes: f.bytes,
+                                      altText: '${d.institutionName} crest',
+                                    );
+                                if (!context.mounted) return;
+                                res.fold(
+                                  ok: (url) {
+                                    setState(
+                                      () => _draft = d.copyWith(logoUrl: url),
+                                    );
+                                    AppToast.show(
+                                      context,
+                                      message:
+                                          'Uploaded "${f.name}". Save branding to publish.',
+                                      tone: AppToastTone.success,
+                                    );
+                                  },
+                                  err: (err) => AppToast.show(
+                                    context,
+                                    message: err.message,
+                                    tone: AppToastTone.danger,
                                   ),
                                 );
                               },

@@ -42,7 +42,7 @@ class _FieldChrome extends StatelessWidget {
                 ),
               ),
               if (requiredField)
-                Text(' *', style: t.caption.semibold.withColor(c.brass500)),
+                Text(' *', style: t.caption.semibold.withColor(c.brassInk)),
             ],
           ),
           SizedBox(height: s.xs),

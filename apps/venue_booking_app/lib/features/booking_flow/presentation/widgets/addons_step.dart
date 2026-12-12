@@ -1,11 +1,17 @@
+import 'package:api_client/api_client.dart';
 import 'package:core/core.dart';
 import 'package:design_system/design_system.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:media_kit/media_kit.dart';
 import 'package:venue_booking_app/features/booking_flow/controllers/booking_draft_controller.dart';
 import 'package:venue_booking_app/features/booking_flow/models/booking_draft.dart';
+import 'package:venue_booking_app/features/booking_flow/presentation/widgets/addon_detail_sheet.dart';
+import 'package:venue_booking_app/features/splash/splash.dart';
+import 'package:venue_booking_app/features/venues/domain/venue_media_resolver.dart';
 
-/// Step 2 — Seating layout choice cards + equipment/service add-ons with stock enforcement.
+/// Step 2 — Seating layout choice cards (with enlargeable isometric illustrations)
+/// + interactive equipment/service add-ons with thumbnail photos & direct numeric input.
 class AddonsStepView extends ConsumerWidget {
   const AddonsStepView({super.key});
 
@@ -26,6 +32,7 @@ class AddonsStepView extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(bookingDraftControllerProvider);
     final controller = ref.read(bookingDraftControllerProvider.notifier);
+    final useFakeApi = ref.watch(appEnvProvider).useFakeApi;
     final draft = state.draft;
     final venue = state.venue;
     if (draft == null || venue == null) return const SizedBox.shrink();
@@ -47,7 +54,7 @@ class AddonsStepView extends ConsumerWidget {
         OpenSection(
           title: 'Seating layout',
           subtitle:
-              'Choose how the hall is arranged. Layout affects maximum usable seating.',
+              'Choose how the hall is arranged. Tap any diagram icon to inspect layout scale.',
           showTopRule: false,
           child: ResponsiveGrid(
             expandedColumns: 2,
@@ -55,20 +62,42 @@ class AddonsStepView extends ConsumerWidget {
               for (final layout in SeatingLayout.values)
                 _LayoutOptionCard(
                   layout: layout,
-                  effectiveCapacity: layout.effectiveCapacity(venue.summary.capacity),
+                  effectiveCapacity:
+                      layout.effectiveCapacity(venue.summary.capacity),
                   selected: draft.layout == layout,
                   onTap: () => controller.setLayout(layout),
+                  onInspect: () {
+                    final assetUrl =
+                        'asset://${VenueMediaResolver.resolveLayoutAsset(layout.name)}';
+                    FullScreenGalleryViewer.open(
+                      context,
+                      items: [
+                        VenueMediaDto(
+                          id: 'layout-${layout.name}',
+                          kind: MediaKind.photo,
+                          thumbUrl: assetUrl,
+                          cardUrl: assetUrl,
+                          heroUrl: assetUrl,
+                          fullUrl: assetUrl,
+                          blurhash: '',
+                          caption:
+                              '${layout.label} — up to ${layout.effectiveCapacity(venue.summary.capacity)} seats',
+                        ),
+                      ],
+                      captions: [
+                        '${layout.label}: ${layout.description}',
+                      ],
+                    );
+                  },
                 ),
             ],
           ),
         ),
-
         SizedBox(height: s.xl),
-
         OpenSection(
           title: 'Add-ons & equipment',
           subtitle:
-              'Optional furniture, audio-visual gear, and campus support services.',
+              'Tap any equipment row for enlarged photo, specs, and direct 100+ chair entry.',
           trailing: addonsSubtotalPaise > 0
               ? Container(
                   padding: EdgeInsets.symmetric(horizontal: s.sm, vertical: s.xxs),
@@ -86,26 +115,54 @@ class AddonsStepView extends ConsumerWidget {
           child: venue.addons.isEmpty
               ? const EmptyStateView(
                   title: 'No optional add-ons',
-                  message: 'All standard equipment is already included with this venue.',
+                  message:
+                      'All standard equipment is already included with this venue.',
                   icon: AppIcons.checkCircle,
                 )
               : Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     for (var i = 0; i < venue.addons.length; i++) ...[
-                      AddonRow(
-                        title: venue.addons[i].name,
-                        description:
-                            '${venue.addons[i].description} (Max ${venue.addons[i].maxQuantity})',
-                        unitPricePaise: venue.addons[i].unitPricePaise,
-                        unitLabel: _unitLabel(venue.addons[i].unit),
-                        icon: _addonIcon(venue.addons[i].iconKey),
-                        maxQuantity: venue.addons[i].maxQuantity,
-                        quantity: draft.addonQuantities[venue.addons[i].id] ?? 0,
-                        onQuantityChanged: (qty) => controller.setAddonQuantity(
-                          venue.addons[i].id,
-                          qty.clamp(0, venue.addons[i].maxQuantity),
-                        ),
+                      Builder(
+                        builder: (context) {
+                          final addon = venue.addons[i];
+                          final qty = draft.addonQuantities[addon.id] ?? 0;
+                          return AddonRow(
+                            title: addon.name,
+                            description: addon.description,
+                            unitPricePaise: addon.unitPricePaise,
+                            unitLabel: _unitLabel(addon.unit),
+                            icon: _addonIcon(addon.iconKey),
+                            thumbnail: SjbNetworkImage(
+                              url: VenueMediaResolver.resolveAddonImageUrl(
+                                addon,
+                                useFakeApi: useFakeApi,
+                              ),
+                            ),
+                            maxQuantity: addon.maxQuantity,
+                            minQuantity: addon.minQty,
+                            isIncluded: addon.isIncluded,
+                            stockBadge: addon.availableStock != null &&
+                                    addon.availableStock! <= 5
+                                ? '${addon.availableStock} left'
+                                : null,
+                            quantity: qty,
+                            onTap: () => AddonDetailSheet.show(
+                              context,
+                              addon: addon,
+                              initialQuantity: qty,
+                              onApply: (nextQty) => controller.setAddonQuantity(
+                                addon.id,
+                                nextQty.clamp(0, addon.maxQuantity),
+                              ),
+                            ),
+                            onQuantityChanged: (nextQty) =>
+                                controller.setAddonQuantity(
+                              addon.id,
+                              nextQty.clamp(0, addon.maxQuantity),
+                            ),
+                          );
+                        },
                       ),
                       if (i < venue.addons.length - 1) SizedBox(height: s.sm),
                     ],
@@ -123,12 +180,14 @@ class _LayoutOptionCard extends StatelessWidget {
     required this.effectiveCapacity,
     required this.selected,
     required this.onTap,
+    required this.onInspect,
   });
 
   final SeatingLayout layout;
   final int effectiveCapacity;
   final bool selected;
   final VoidCallback onTap;
+  final VoidCallback onInspect;
 
   @override
   Widget build(BuildContext context) {
@@ -155,18 +214,44 @@ class _LayoutOptionCard extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: selected ? c.navy700 : c.ivory100,
+              GestureDetector(
+                onTap: onInspect,
+                child: ClipRRect(
                   borderRadius: r.smBorder,
-                ),
-                child: Center(
-                  child: AppIcon(
-                    layout.icon,
-                    size: 22,
-                    color: selected ? c.brass500 : c.navy900,
+                  child: Container(
+                    width: 56,
+                    height: 56,
+                    decoration: BoxDecoration(
+                      color: selected ? c.navy700 : c.ivory100,
+                      borderRadius: r.smBorder,
+                    ),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        AppBundledImage(
+                          assetPath:
+                              VenueMediaResolver.resolveLayoutAsset(layout.name),
+                          fallbackAsset: AppDecorAssets.hairlineGridIvory,
+                          useCardFallback: true,
+                        ),
+                        Positioned(
+                          right: 2,
+                          bottom: 2,
+                          child: Container(
+                            padding: const EdgeInsets.all(2),
+                            decoration: BoxDecoration(
+                              color: c.navy900.withValues(alpha: 0.78),
+                              borderRadius: r.smBorder,
+                            ),
+                            child: AppIcon(
+                              AppIcons.search,
+                              size: 10,
+                              color: c.brass500,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -200,7 +285,7 @@ class _LayoutOptionCard extends StatelessWidget {
                     Text(
                       'Up to $effectiveCapacity seats',
                       style: t.caption.semibold.tabular.withColor(
-                        selected ? c.brass500 : c.ink,
+                        selected ? c.brass500 : c.brassInk,
                       ),
                     ),
                   ],

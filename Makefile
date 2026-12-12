@@ -1,4 +1,5 @@
-COMPOSE := docker compose -f infra/docker-compose.yml
+ENV_FILE_ARG := $(if $(wildcard .env),--env-file .env,)
+COMPOSE := docker compose $(ENV_FILE_ARG) -f infra/docker-compose.yml
 API_PORT ?= 8000
 MAILPIT_UI_PORT ?= 8025
 MINIO_CONSOLE_PORT ?= 9001

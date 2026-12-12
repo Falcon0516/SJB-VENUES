@@ -293,10 +293,24 @@ class _CommandPaletteState extends State<CommandPalette> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              AppSearchField(
-                controller: _controller,
-                hintText: 'Jump to booking, venue, user, or setting...',
-                onChanged: (v) => setState(() => _query = v),
+              Row(
+                children: [
+                  Expanded(
+                    child: AppSearchField(
+                      controller: _controller,
+                      hintText: 'Jump to booking, venue, user, or setting...',
+                      onChanged: (v) => setState(() => _query = v),
+                    ),
+                  ),
+                  SizedBox(width: s.xs),
+                  AppIconButton(
+                    icon: AppIcons.close,
+                    tooltip: 'Close quick jump',
+                    backgroundColor: c.ivory100,
+                    borderColor: c.line,
+                    onPressed: () => Navigator.of(context).maybePop(),
+                  ),
+                ],
               ),
               SizedBox(height: s.sm),
               Divider(color: c.line, height: 1),
@@ -473,7 +487,7 @@ class DiffViewer extends StatelessWidget {
                         ),
                         child: Text(
                           '− ${entry.before}',
-                          style: t.caption.withColor(c.danger),
+                          style: t.caption.withColor(c.dangerInk),
                         ),
                       ),
                     ),
@@ -487,7 +501,7 @@ class DiffViewer extends StatelessWidget {
                         ),
                         child: Text(
                           '+ ${entry.after}',
-                          style: t.caption.withColor(c.success),
+                          style: t.caption.withColor(c.successInk),
                         ),
                       ),
                     ),

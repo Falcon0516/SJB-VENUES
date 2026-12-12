@@ -2,8 +2,11 @@ import 'dart:convert';
 
 import 'package:api_client/api_client.dart';
 import 'package:core/core.dart';
+import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:staff_console/features/admin/domain/admin_models.dart';
+import 'package:staff_console/features/shell/presentation/staff_ui_helpers.dart';
 import 'package:staff_console/features/super_admin/domain/super_admin_models.dart';
 
 abstract interface class SuperAdminRepository {
@@ -52,6 +55,14 @@ abstract interface class SuperAdminRepository {
       listInvoiceTemplates();
   Future<Result<InvoiceTemplatePreviewResult, AppFailure>>
       previewInvoiceTemplate(InvoiceTemplateDefinitionModel def);
+  Future<Result<Uint8List, AppFailure>> downloadSampleInvoicePdf(
+    InvoiceTemplateDefinitionModel def,
+  );
+  Future<Result<String, AppFailure>> uploadInvoiceSignature({
+    required String fileName,
+    required String mimeType,
+    required Uint8List bytes,
+  });
   Future<Result<InvoiceTemplateDefinitionModel, AppFailure>>
       saveInvoiceTemplateDraft(InvoiceTemplateDefinitionModel def);
   Future<Result<InvoiceTemplateDefinitionModel, AppFailure>>
@@ -607,6 +618,72 @@ class SuperAdminApiRepository implements SuperAdminRepository {
   }
 
   @override
+  Future<Result<Uint8List, AppFailure>> downloadSampleInvoicePdf(
+    InvoiceTemplateDefinitionModel def,
+  ) async {
+    if (_useFakeApi) {
+      return Result.ok(
+        Uint8List.fromList(
+          '%PDF-1.4\n% SJB Institute of Technology Sample Tax Invoice (${def.paperSize})\n'
+              .codeUnits,
+        ),
+      );
+    }
+    return _guard(() async {
+      final client = _ref.read(dioProvider);
+      final resp = await client.post<List<int>>(
+        '/admin/invoice-templates/preview',
+        queryParameters: const <String, dynamic>{'format': 'pdf'},
+        data: <String, dynamic>{
+          'definition': def.toDefinitionJson(),
+          'include_png': false,
+        },
+        options: Options(responseType: ResponseType.bytes),
+      );
+      final data = resp.data;
+      if (data == null || data.isEmpty) {
+        throw const UnexpectedFailure(message: 'Sample invoice PDF was empty.');
+      }
+      return Uint8List.fromList(data);
+    });
+  }
+
+  @override
+  Future<Result<String, AppFailure>> uploadInvoiceSignature({
+    required String fileName,
+    required String mimeType,
+    required Uint8List bytes,
+  }) async {
+    if (_useFakeApi) {
+      return Result.ok('uploaded://$fileName');
+    }
+    return _guard(() async {
+      final uploader = _ref.read(presignedUploadServiceProvider);
+      final uploaded = await uploader.uploadBytes(
+        fileName: fileName,
+        contentType: mimeType,
+        bytes: bytes,
+        purpose: 'signature',
+      );
+      final item = uploaded.fold(ok: (v) => v, err: (f) => throw f);
+      final client = _ref.read(dioProvider);
+      final resp = await client.post<dynamic>(
+        '/admin/media/complete',
+        data: <String, dynamic>{
+          'storage_key': item.id,
+          'purpose': 'signature',
+          'alt_text': 'Authorised signatory stamp',
+        },
+      );
+      final data = (resp.data as Map?)?.cast<String, dynamic>() ?? const {};
+      final variants =
+          (data['url_variants'] as Map?)?.cast<String, dynamic>() ?? const {};
+      return (variants['card'] ?? data['public_url'] ?? item.publicUrl)
+          .toString();
+    });
+  }
+
+  @override
   Future<Result<InvoiceTemplateDefinitionModel, AppFailure>>
       saveInvoiceTemplateDraft(InvoiceTemplateDefinitionModel def) async {
     if (_useFakeApi) return Result.ok(_fake.saveInvoiceDraft(def));
@@ -746,9 +823,9 @@ class SuperAdminApiRepository implements SuperAdminRepository {
           '/admin/media/presign',
           data: const <String, dynamic>{
             'filename': 'healthcheck.webp',
-            'content_type': 'image/webp',
-            'byte_size': 1024,
-            'is_private': false,
+            'mime': 'image/webp',
+            'size_bytes': 1024,
+            'purpose': 'venue_photo',
           },
         );
         return 'MinIO presigned upload URL generated successfully.';

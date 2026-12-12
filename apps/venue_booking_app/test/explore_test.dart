@@ -218,4 +218,43 @@ void main() {
       );
     });
   }
+
+  testWidgets(
+      'Explore normalizes Auditorium and Seminar hall categories and restores after Clear all',
+      (tester) async {
+    final prefs = await initMockPrefs({
+      'sjb_splash_has_launched': true,
+      'sjb_intro_seen': true,
+    });
+
+    await tester.pumpWidget(
+      buildTestRouterApp(
+        prefs: prefs,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Tap Auditorium -> Clear all -> Auditorium again
+    await tester.ensureVisible(find.text('Auditorium').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Auditorium').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Main Auditorium'), findsWidgets);
+
+    await tester.tap(find.text('Clear all'));
+    await tester.pumpAndSettle();
+    expect(find.text('Main Auditorium'), findsWidgets);
+    expect(find.text('SJBIT Gallery', skipOffstage: false), findsWidgets);
+
+    await tester.tap(find.text('Auditorium').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Main Auditorium'), findsWidgets);
+
+    // Tap Seminar hall (handles space vs seminar_hall normalization)
+    await tester.ensureVisible(find.text('Seminar hall').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Seminar hall').first);
+    await tester.pumpAndSettle();
+    expect(find.text('CSC Seminar Hall'), findsWidgets);
+  });
 }

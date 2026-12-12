@@ -8,6 +8,7 @@ from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.registry import AdapterRegistry, get_adapters
+from app.core.config import Settings, get_settings
 from app.core.database import get_db
 from app.core.enums import PermissionCode
 from app.core.pagination import CursorPage, PaginationParams
@@ -269,9 +270,10 @@ async def get_staff_booking_detail(
     db: AsyncSession = Depends(get_db),
     redis: Redis = Depends(get_redis),
     adapters: AdapterRegistry = Depends(get_adapters),
+    settings: Settings = Depends(get_settings),
 ) -> StaffBookingDetailRead:
     return await service.get_staff_booking_detail(
-        db, redis, adapters, staff=staff, booking_id=booking_id
+        db, redis, adapters, staff=staff, booking_id=booking_id, settings=settings
     )
 
 

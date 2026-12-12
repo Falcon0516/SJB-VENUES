@@ -34,8 +34,18 @@ class _RecordingAdapter implements HttpClientAdapter {
     }
 
     final res = _handler(options, parsedBody);
+    final body = res.body;
+    if (body is Uint8List) {
+      return ResponseBody.fromBytes(
+        body,
+        res.statusCode,
+        headers: const {
+          Headers.contentTypeHeader: ['application/pdf'],
+        },
+      );
+    }
     return ResponseBody.fromString(
-      jsonEncode(res.body),
+      jsonEncode(body),
       res.statusCode,
       headers: const {
         Headers.contentTypeHeader: ['application/json'],
@@ -160,6 +170,30 @@ void main() {
       expect(
         liveContainer.read(mediaRepositoryProvider),
         isA<HttpMediaRepository>(),
+      );
+      expect(
+        liveContainer.read(profileRepositoryProvider),
+        isA<HttpProfileRepository>(),
+      );
+    });
+
+    test('ApiConfig normalizes Tailscale URLs and strips /api/v1 cleanly', () {
+      const cfg = ApiConfig(
+        baseUrl: 'http://100.91.58.36:8000/api/v1',
+        useFakeApi: false,
+      );
+      expect(cfg.originBaseUrl, 'http://100.91.58.36:8000');
+      expect(
+        cfg.normalizeAssetUrl('http://localhost:9000/public-media/a.webp'),
+        'http://100.91.58.36:9000/public-media/a.webp',
+      );
+      expect(
+        cfg.normalizeAssetUrl('http://localhost:8000/api/v1/bookings/1/invoice/pdf'),
+        'http://100.91.58.36:8000/api/v1/bookings/1/invoice/pdf',
+      );
+      expect(
+        cfg.normalizeAssetUrl('/api/v1/me/documents/abc/download'),
+        'http://100.91.58.36:8000/api/v1/me/documents/abc/download',
       );
     });
   });
@@ -340,11 +374,19 @@ void main() {
               'addons': [
                 {
                   'id': 'a-1',
+                  'slug': 'chairs',
                   'name': 'Extra chairs',
                   'description': 'Banquet',
                   'unit': 'piece',
-                  'price_paise': 2500,
+                  'price_paise': 2000,
+                  'base_price_paise': 2500,
+                  'price_override_paise': 2000,
+                  'min_qty': 10,
                   'max_qty': 400,
+                  'stock': 500,
+                  'available_stock': 420,
+                  'is_included': false,
+                  'default_tags': ['seating', 'conference'],
                   'icon': 'chair',
                 },
               ],
@@ -584,6 +626,89 @@ void main() {
             },
           );
         }
+        if (path.endsWith('/me/profile')) {
+          return (
+            statusCode: 200,
+            body: {
+              'id': 'u-1',
+              'full_name': body?['full_name'] ?? 'Dr. Kavita Rao',
+              'email': 'renter.org@example.com',
+              'phone': '+919845012345',
+              'role_type': 'renter',
+              'renter_type': 'external_organisation',
+              'organisation': body?['organisation'] ?? 'Rotary Kengeri',
+              'profession': 'Convenor',
+              'gstin': body?['gstin'] ?? '29AAACB1234F1Z5',
+              'billing_state_code': '29',
+              'photo_url': '/api/v1/media/avatar.webp',
+              'is_verified': true,
+              'locale': 'en',
+            },
+          );
+        }
+        if (path.endsWith('/me/media/upload')) {
+          return (
+            statusCode: 201,
+            body: {
+              'url': 'http://localhost:9000/public-media/me/u-1/avatar.webp',
+              'purpose': 'profile_photo',
+              'url_variants': {
+                'card': 'http://localhost:9000/public-media/me/u-1/avatar.webp',
+              },
+            },
+          );
+        }
+        if (path.endsWith('/me/documents/upload')) {
+          return (
+            statusCode: 201,
+            body: {
+              'id': 'doc-uuid-123',
+              'kind': 'org_letter',
+              'filename': 'letter.pdf',
+              'file_name': 'letter.pdf',
+              'mime': 'application/pdf',
+              'size': 2048,
+              'size_bytes': 2048,
+              'status': 'pending',
+              'verified': false,
+              'preview_url': '/api/v1/me/documents/doc-uuid-123/download',
+              'created_at': '2026-02-10T06:00:00Z',
+              'updated_at': '2026-02-10T06:00:00Z',
+            },
+          );
+        }
+        if (path.endsWith('/me/documents') && opts.method == 'GET') {
+          return (
+            statusCode: 200,
+            body: [
+              {
+                'id': 'doc-uuid-123',
+                'kind': 'org_letter',
+                'filename': 'letter.pdf',
+                'mime': 'application/pdf',
+                'size': 2048,
+                'status': 'verified',
+                'created_at': '2026-02-10T06:00:00Z',
+              },
+            ],
+          );
+        }
+        if (path.endsWith('/me/documents/doc-uuid-123') &&
+            opts.method == 'DELETE') {
+          return (statusCode: 204, body: null);
+        }
+        if (path.endsWith('/me/documents/doc-uuid-123/download')) {
+          return (
+            statusCode: 200,
+            body: Uint8List.fromList(utf8.encode('%PDF-1.4 Doc')),
+          );
+        }
+        if (path.endsWith('/bookings/bk-live-1/invoice/pdf')) {
+          return (
+            statusCode: 200,
+            body: Uint8List.fromList(utf8.encode('%PDF-1.4 Inv')),
+          );
+        }
         return (statusCode: 404, body: {'message': 'Unhandled $path'});
       });
 
@@ -726,6 +851,115 @@ void main() {
           .getOrNull!;
       expect(ticket.uploadId, 'docs/id.pdf');
       expect(ticket.publicUrl, 'http://localhost:9000/put');
+      final presignReq = adapter.requests
+          .firstWhere((r) => r.path.endsWith('/admin/media/presign'));
+      expect((presignReq.data as Map)['purpose'], 'profile_photo');
+
+      final detailWithFallback = detail;
+      expect(
+        detailWithFallback.summary.coverMedia.cardUrl,
+        'asset://assets/venues/main_auditorium_01@card.webp',
+      );
+      expect(
+        detailWithFallback.addons.single.imageUrl,
+        'asset://assets/addons/chairs@card.webp',
+      );
+      expect(detailWithFallback.addons.single.slug, 'chairs');
+      expect(detailWithFallback.addons.single.minQty, 10);
+      expect(detailWithFallback.addons.single.stock, 500);
+      expect(detailWithFallback.addons.single.availableStock, 420);
+      expect(detailWithFallback.addons.single.isIncluded, isFalse);
+      expect(detailWithFallback.addons.single.basePricePaise, 2500);
+      expect(detailWithFallback.addons.single.priceOverridePaise, 2000);
+      expect(detailWithFallback.addons.single.defaultTags, ['seating', 'conference']);
+
+      final tailscaleDio = Dio(
+        BaseOptions(baseUrl: 'http://100.91.58.36:8000/api/v1'),
+      )..httpClientAdapter = adapter;
+      final profileRepo = HttpProfileRepository(tailscaleDio);
+      final fetchedProfile = (await profileRepo.getProfile()).getOrNull!;
+      expect(
+        fetchedProfile.photoUrl,
+        'http://100.91.58.36:8000/api/v1/media/avatar.webp',
+      );
+      final patchedProfile = (await profileRepo.updateProfile(
+        name: 'Updated Name',
+        organisationName: 'Updated Org',
+      ))
+          .getOrNull!;
+      expect(patchedProfile.name, 'Updated Name');
+      expect(patchedProfile.organisationName, 'Updated Org');
+
+      final mediaUpload = (await profileRepo.uploadProfileMedia(
+        bytes: Uint8List.fromList([1, 2, 3, 4]),
+        fileName: 'avatar.webp',
+        contentType: 'image/webp',
+      ))
+          .getOrNull!;
+      expect(
+        mediaUpload.publicUrl,
+        'http://100.91.58.36:9000/public-media/me/u-1/avatar.webp',
+      );
+
+      final docUpload = (await profileRepo.uploadDocument(
+        bytes: Uint8List.fromList(utf8.encode('%PDF-1.4')),
+        fileName: 'letter.pdf',
+        contentType: 'application/pdf',
+        kind: DocumentKind.orgLetter,
+      ))
+          .getOrNull!;
+      expect(docUpload.id, 'doc-uuid-123');
+      expect(
+        docUpload.downloadUrl,
+        'http://100.91.58.36:8000/api/v1/me/documents/doc-uuid-123/download',
+      );
+
+      final docsList = (await profileRepo.listDocuments()).getOrNull!;
+      expect(docsList.single.status, DocumentStatus.verified);
+      expect((await profileRepo.deleteDocument('doc-uuid-123')).isOk, isTrue);
+      expect(
+        profileRepo.documentDownloadUrl('doc-uuid-123'),
+        'http://100.91.58.36:8000/api/v1/me/documents/doc-uuid-123/download',
+      );
+      expect(
+        profileRepo.bookingInvoicePdfUrl('bk-live-1'),
+        'http://100.91.58.36:8000/api/v1/bookings/bk-live-1/invoice/pdf',
+      );
+      final docBytes =
+          (await profileRepo.downloadDocumentBytes('doc-uuid-123')).getOrNull!;
+      expect(utf8.decode(docBytes), '%PDF-1.4 Doc');
+      final invBytes =
+          (await profileRepo.downloadBookingInvoicePdf('bk-live-1')).getOrNull!;
+      expect(utf8.decode(invBytes), '%PDF-1.4 Inv');
+
+      final extendedBooking = await HttpBookingsRepository(tailscaleDio).createBooking(
+        venueId: 'ven-1',
+        startsAtUtc: DateTime.utc(2026, 2, 14, 3, 30),
+        endsAtUtc: DateTime.utc(2026, 2, 14, 9, 30),
+        eventName: 'Tech Fest',
+        attendees: 400,
+        purpose: 'Keynote',
+        addonQuantities: const {'a-1': 2},
+        idempotencyKey: 'idem-http-2',
+        documentIds: const ['doc-uuid-123'],
+        layout: 'theatre',
+        eventType: 'conference',
+        billingName: 'Rotary Kengeri',
+        billingGstin: '29AAACB1234F1Z5',
+        billingStateCode: '29',
+        organiserNotes: 'Stage check at 8am',
+      );
+      expect(extendedBooking.isOk, isTrue);
+      final extReq = adapter.requests.last;
+      final extPayload = extReq.data as Map<String, dynamic>;
+      expect(extPayload['document_ids'], ['doc-uuid-123']);
+      final extDetails = extPayload['event_details'] as Map<String, dynamic>;
+      expect(extDetails['layout'], 'theatre');
+      expect(extDetails['event_type'], 'conference');
+      expect(extDetails['billing_name'], 'Rotary Kengeri');
+      expect(extDetails['billing_gstin'], '29AAACB1234F1Z5');
+      expect(extDetails['billing_state_code'], '29');
+      expect(extDetails['organiser_notes'], 'Stage check at 8am');
     });
   });
 }

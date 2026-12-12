@@ -40,6 +40,10 @@ abstract final class AppDecorAssets {
     fullPath: 'assets/brand/stone_wall_navy.webp',
     cardPath: 'assets/brand/stone_wall_navy@card.webp',
   );
+  static const AppDecorAsset customiserBlueprintThumb = AppDecorAsset(
+    fullPath: 'assets/brand/customiser_blueprint_thumb.webp',
+    cardPath: 'assets/brand/customiser_blueprint_thumb@card.webp',
+  );
 
   // Tactile surfaces
   static const AppDecorAsset brassBrushed = AppDecorAsset(
@@ -73,6 +77,18 @@ abstract final class AppDecorAssets {
   static const AppDecorAsset walnutVeneer = AppDecorAsset(
     fullPath: 'assets/decor/surfaces/walnut_veneer.webp',
     cardPath: 'assets/decor/surfaces/walnut_veneer@card.webp',
+  );
+  static const AppDecorAsset warmLimestoneMatte = AppDecorAsset(
+    fullPath: 'assets/decor/surfaces/warm_limestone_matte.webp',
+    cardPath: 'assets/decor/surfaces/warm_limestone_matte@card.webp',
+  );
+  static const AppDecorAsset navyAnodisedMatte = AppDecorAsset(
+    fullPath: 'assets/decor/surfaces/navy_anodised_matte.webp',
+    cardPath: 'assets/decor/surfaces/navy_anodised_matte@card.webp',
+  );
+  static const AppDecorAsset champagneBrassSatin = AppDecorAsset(
+    fullPath: 'assets/decor/surfaces/champagne_brass_satin.webp',
+    cardPath: 'assets/decor/surfaces/champagne_brass_satin@card.webp',
   );
 
   // Architectural patterns
@@ -122,6 +138,39 @@ abstract final class AppDecorAssets {
     fullPath: 'assets/decor/overlays/window_grid_light.webp',
     cardPath: 'assets/decor/overlays/window_grid_light@card.webp',
   );
+
+  static const int defaultSplashFrameCount = 120;
+
+  static String splashPortraitFramePath(
+    int frameNumber, {
+    bool packagePrefixed = false,
+  }) {
+    final padded = frameNumber.clamp(1, 999).toString().padLeft(3, '0');
+    final prefix = packagePrefixed ? 'packages/${AppDecorAsset.package}/' : '';
+    return '${prefix}assets/splash/frames_portrait/frame_$padded.webp';
+  }
+
+  static String splashLandscapeFramePath(
+    int frameNumber, {
+    bool packagePrefixed = false,
+  }) {
+    final padded = frameNumber.clamp(1, 999).toString().padLeft(3, '0');
+    final prefix = packagePrefixed ? 'packages/${AppDecorAsset.package}/' : '';
+    return '${prefix}assets/splash/frames_landscape/frame_$padded.webp';
+  }
+
+  static List<String> splashFramePaths({
+    required bool isLandscape,
+    int frameCount = defaultSplashFrameCount,
+    bool packagePrefixed = true,
+  }) {
+    return List<String>.generate(
+      frameCount,
+      (i) => isLandscape
+          ? splashLandscapeFramePath(i + 1, packagePrefixed: packagePrefixed)
+          : splashPortraitFramePath(i + 1, packagePrefixed: packagePrefixed),
+    );
+  }
 
   static const List<AppDecorAsset> defaultSplashPlates = [
     stoneWallNavy,

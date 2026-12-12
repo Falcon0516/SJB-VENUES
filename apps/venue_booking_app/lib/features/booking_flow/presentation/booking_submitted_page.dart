@@ -3,6 +3,7 @@ import 'package:core/core.dart';
 import 'package:design_system/design_system.dart';
 import 'package:flutter/material.dart';
 import 'package:venue_booking_app/features/booking_flow/presentation/widgets/booking_flow_assets.dart';
+import 'package:venue_booking_app/features/splash/presentation/widgets/atrium_asset_video.dart';
 
 /// Confirmation screen shown after submitting a request-mode venue booking.
 class BookingSubmittedPage extends StatelessWidget {
@@ -37,16 +38,44 @@ class BookingSubmittedPage extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Center(
-                    child: ArchFrame(
-                      aspectRatio: 1,
-                      showBrassBorder: true,
-                      child: SizedBox(
-                        width: 148,
-                        height: 148,
-                        child: A08DecorAssetImage(
-                          assetPath: A08Assets.objectCard('envelope_seal'),
-                          fallbackIcon: AppIcons.stampApproved,
-                          semanticLabel: 'Request sent confirmation seal',
+                    child: SizedBox(
+                      width: 184,
+                      height: 156,
+                      child: ArchFrame(
+                        showBrassBorder: true,
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            AtriumAssetVideoPlayer(
+                              assetPath:
+                                  'assets/videos/confirmation_atrium_glow.mp4',
+                              poster: Image(
+                                image: AppDecorAssets.navyPlaster.cardImage(),
+                                fit: BoxFit.cover,
+                              ),
+                            ),
+                            Padding(
+                              padding: EdgeInsets.all(s.md),
+                              child: A08DecorAssetImage(
+                                assetPath:
+                                    A08Assets.objectCard('wax_brass_seal'),
+                                fallbackIcon: AppIcons.stampApproved,
+                                darkSurface: true,
+                                semanticLabel: 'Request sent confirmation seal',
+                              ),
+                            ),
+                            Positioned(
+                              right: s.xs,
+                              bottom: s.xs,
+                              width: 44,
+                              height: 44,
+                              child: A08DecorAssetImage(
+                                assetPath: A08Assets.objectCard('pass_card'),
+                                fallbackIcon: AppIcons.ticketPass,
+                                darkSurface: true,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ),

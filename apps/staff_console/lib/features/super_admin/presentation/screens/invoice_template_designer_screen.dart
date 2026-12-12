@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:staff_console/bootstrap/app_bootstrap.dart';
+import 'package:staff_console/features/shell/presentation/staff_ui_helpers.dart';
 import 'package:staff_console/features/super_admin/domain/super_admin_models.dart';
 import 'package:staff_console/features/super_admin/presentation/super_admin_providers.dart';
 
@@ -102,12 +103,31 @@ class _InvoiceTemplateDesignerScreenState
                       AppSecondaryButton(
                         label: 'Download sample PDF',
                         leadingIcon: AppIcons.download,
-                        onPressed: () {
-                          AppToast.show(
-                            context,
-                            message:
-                                'Sample invoice PDF (${def.paperSize}) generated for SJB/2026-27/00001.',
-                            tone: AppToastTone.success,
+                        onPressed: () async {
+                          final res = await ref
+                              .read(superAdminRepositoryProvider)
+                              .downloadSampleInvoicePdf(def);
+                          if (!context.mounted) return;
+                          await res.fold(
+                            ok: (bytes) async {
+                              final saver = ref.read(deviceFileSaverProvider);
+                              await saveBytesWithFilesToast(
+                                context,
+                                saver,
+                                bytes: bytes,
+                                fileName: 'SJB_sample_invoice_${def.paperSize}.pdf',
+                                mimeType: 'application/pdf',
+                                successLabel: 'Sample invoice PDF',
+                              );
+                            },
+                            err: (err) async {
+                              if (!context.mounted) return;
+                              AppToast.show(
+                                context,
+                                message: err.message,
+                                tone: AppToastTone.danger,
+                              );
+                            },
                           );
                         },
                       ),
@@ -428,13 +448,34 @@ class _InvoiceTemplateDesignerScreenState
                       child: MediaUploadPicker(
                         label: 'Upload signature stamp',
                         subtitle: 'PNG with transparent background',
-                        onFilesPicked: (files) {
+                        onFilesPicked: (files) async {
                           if (files.isEmpty) return;
-                          AppToast.show(
-                            context,
-                            message:
-                                'Signature image "${files.first.name}" attached.',
-                            tone: AppToastTone.success,
+                          final f = files.first;
+                          final res = await ref
+                              .read(superAdminRepositoryProvider)
+                              .uploadInvoiceSignature(
+                                fileName: f.name,
+                                mimeType: f.mime,
+                                bytes: f.bytes,
+                              );
+                          if (!context.mounted) return;
+                          res.fold(
+                            ok: (url) {
+                              _replaceSection(
+                                def,
+                                sec.copyWith(text: url),
+                              );
+                              AppToast.show(
+                                context,
+                                message: 'Signature stamp "${f.name}" uploaded.',
+                                tone: AppToastTone.success,
+                              );
+                            },
+                            err: (err) => AppToast.show(
+                              context,
+                              message: err.message,
+                              tone: AppToastTone.danger,
+                            ),
                           );
                         },
                       ),
@@ -466,46 +507,70 @@ class _InvoiceTemplateDesignerScreenState
     final s = context.space;
     final c = context.colors;
 
-    return SummaryCard(
-      overline: 'Centre pane · Live PDF preview',
-      title: '${def.paperSize} ${def.orientation} · Sample data',
-      trailing: Wrap(
-        spacing: s.xxs,
-        children: [
-          for (final z in const [0.75, 1.0, 1.25])
-            AppChoiceChip(
-              label: '${(z * 100).round()}%',
-              selected: _zoom == z,
-              onSelected: () => setState(() => _zoom = z),
-            ),
-        ],
+    return Container(
+      padding: EdgeInsets.all(s.lg),
+      decoration: BoxDecoration(
+        color: c.ivory100,
+        borderRadius: context.radii.mdBorder,
+        border: Border.all(color: c.line),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          Wrap(
+            spacing: s.sm,
+            runSpacing: s.xs,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'LIVE PDF PREVIEW',
+                    style: context.text.overline.withColor(c.brassInk),
+                  ),
+                  Text(
+                    '${def.paperSize} ${def.orientation} · Sample data',
+                    style: context.text.h3,
+                  ),
+                ],
+              ),
+              Wrap(
+                spacing: s.xxs,
+                children: [
+                  for (final z in const [0.75, 1.0, 1.25])
+                    AppChoiceChip(
+                      label: '${(z * 100).round()}%',
+                      selected: _zoom == z,
+                      onSelected: () => setState(() => _zoom = z),
+                    ),
+                ],
+              ),
+            ],
+          ),
+          SizedBox(height: s.md),
           if (_loadingPreview)
             const Padding(
-              padding: EdgeInsets.symmetric(vertical: 8),
+              padding: EdgeInsets.only(bottom: 8),
               child: StatusPill(
                 label: 'Rendering preview...',
                 tone: StatusTone.info,
                 icon: AppIcons.refresh,
               ),
             ),
-          Container(
-            padding: EdgeInsets.all(s.md),
-            decoration: BoxDecoration(
-              color: c.ivory100,
-              borderRadius: context.radii.mdBorder,
-              border: Border.all(color: c.line),
-            ),
-            child: Transform.scale(
-              scale: _zoom,
-              alignment: Alignment.topCenter,
-              child: _backendPreview?.pngBytes != null
-                  ? Image.memory(_backendPreview!.pngBytes!)
-                  : _VectorInvoicePreviewSheet(definition: def),
-            ),
+          Transform.scale(
+            scale: _zoom,
+            alignment: Alignment.topCenter,
+            child: _backendPreview?.pngBytes != null
+                ? Container(
+                    decoration: BoxDecoration(
+                      color: c.surface,
+                      boxShadow: context.elevation.e2,
+                    ),
+                    child: Image.memory(_backendPreview!.pngBytes!),
+                  )
+                : _VectorInvoicePreviewSheet(definition: def),
           ),
         ],
       ),

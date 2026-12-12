@@ -1,9 +1,11 @@
 import 'package:core/core.dart';
 import 'package:design_system/design_system.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:staff_console/bootstrap/app_bootstrap.dart';
 import 'package:staff_console/features/admin/presentation/widgets/admin_shared_widgets.dart';
+import 'package:staff_console/features/shell/presentation/staff_ui_helpers.dart';
 import 'package:staff_console/features/super_admin/domain/super_admin_models.dart';
 import 'package:staff_console/features/super_admin/presentation/super_admin_providers.dart';
 
@@ -92,18 +94,26 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen> {
                       .read(superAdminRepositoryProvider)
                       .exportAuditCsv();
                   if (!context.mounted) return;
-                  res.fold(
-                    ok: (csv) => AppToast.show(
-                      context,
-                      message:
-                          'Exported ${csv.split('\n').length - 1} audit entries as CSV (formula-injection guarded).',
-                      tone: AppToastTone.success,
-                    ),
-                    err: (f) => AppToast.show(
-                      context,
-                      message: f.message,
-                      tone: AppToastTone.danger,
-                    ),
+                  await res.fold(
+                    ok: (csv) async {
+                      final saver = ref.read(deviceFileSaverProvider);
+                      await saveBytesWithFilesToast(
+                        context,
+                        saver,
+                        bytes: Uint8List.fromList(csv.codeUnits),
+                        fileName: 'sjb_audit_log.csv',
+                        mimeType: 'text/csv',
+                        successLabel: 'Audit log CSV',
+                      );
+                    },
+                    err: (f) async {
+                      if (!context.mounted) return;
+                      AppToast.show(
+                        context,
+                        message: f.message,
+                        tone: AppToastTone.danger,
+                      );
+                    },
                   );
                 },
               ),

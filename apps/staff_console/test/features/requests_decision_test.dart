@@ -218,13 +218,15 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Open document preview modal
+    // Open document preview modal with top ×, Download, and Verify/Reject controls
     final docCard = find.textContaining('request_letter.pdf').first;
     await tester.ensureVisible(docCard);
     await tester.tap(docCard);
     await tester.pumpAndSettle();
     expect(find.textContaining('request_letter.pdf'), findsWidgets);
-    await tester.tap(find.text('Close'));
+    expect(find.byTooltip('Close preview'), findsOneWidget);
+    expect(find.text('Download'), findsOneWidget);
+    await tester.tap(find.byTooltip('Close preview'));
     await tester.pumpAndSettle();
 
     // Add internal note

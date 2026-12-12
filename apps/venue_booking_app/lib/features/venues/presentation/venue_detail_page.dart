@@ -6,9 +6,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:venue_booking_app/features/booking_flow/presentation/widgets/addon_detail_sheet.dart';
 import 'package:venue_booking_app/features/explore/presentation/explore_providers.dart';
+import 'package:venue_booking_app/features/splash/splash.dart';
 import 'package:venue_booking_app/features/venues/domain/icon_mapper.dart';
 import 'package:venue_booking_app/features/venues/domain/venue_detail_models.dart';
+import 'package:venue_booking_app/features/venues/domain/venue_media_resolver.dart';
 import 'package:venue_booking_app/features/venues/presentation/venue_detail_providers.dart';
 import 'package:venue_booking_app/l10n/app_localizations.dart';
 
@@ -83,6 +86,21 @@ class _VenueDetailPageState extends ConsumerState<VenueDetailPage> {
       ..dispose();
     _compactHeroController.dispose();
     super.dispose();
+  }
+
+  Future<void> _onRefresh() async {
+    ref
+      ..invalidate(venueDetailProvider(widget.slug))
+      ..invalidate(venueReviewsProvider(widget.slug));
+    final current = ref.read(venueDetailProvider(widget.slug)).valueOrNull;
+    if (current != null) {
+      ref.invalidate(venueAvailabilityProvider(current.detail.summary.id));
+    }
+    try {
+      await ref.read(venueDetailProvider(widget.slug).future);
+    } catch (_) {
+      // Errors are surfaced cleanly by provider state.
+    }
   }
 
   Future<void> _shareVenue(VenueDetailDto detail) async {
@@ -178,14 +196,23 @@ class _VenueDetailPageState extends ConsumerState<VenueDetailPage> {
     final isSaved = favourites.contains(detail.summary.id);
     final l10n = AppLocalizations.of(context);
 
-    final mediaList = detail.media.isNotEmpty
-        ? detail.media
-        : [detail.summary.coverMedia];
+    final env = ref.watch(appEnvProvider);
+    final mediaList = VenueMediaResolver.buildVenueGallery(
+      slug: detail.summary.slug,
+      name: detail.summary.name,
+      category: detail.summary.category,
+      coverMedia: detail.summary.coverMedia,
+      media: detail.media,
+      useFakeApi: env.useFakeApi,
+    );
 
     return ColoredBox(
       color: c.ivory50,
-      child: SingleChildScrollView(
-        padding: EdgeInsets.fromLTRB(s.lg, s.lg, s.lg, s.huge),
+      child: AppPullToRefreshIndicator(
+        onRefresh: _onRefresh,
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: EdgeInsets.fromLTRB(s.lg, s.lg, s.lg, s.huge),
         child: Center(
           child: ConstrainedBox(
             constraints: BoxConstraints(maxWidth: s.renterContentMaxWidth),
@@ -331,6 +358,7 @@ class _VenueDetailPageState extends ConsumerState<VenueDetailPage> {
           ),
         ),
       ),
+      ),
     );
   }
 
@@ -351,11 +379,17 @@ class _VenueDetailPageState extends ConsumerState<VenueDetailPage> {
     final quoteAsync = ref.watch(
       venueLiveQuoteProvider((slug: widget.slug, venueId: detail.summary.id)),
     );
+    final env = ref.watch(appEnvProvider);
     final favourites = ref.watch(exploreFavouritesProvider);
     final isSaved = favourites.contains(detail.summary.id);
-    final mediaList = detail.media.isNotEmpty
-        ? detail.media
-        : [detail.summary.coverMedia];
+    final mediaList = VenueMediaResolver.buildVenueGallery(
+      slug: detail.summary.slug,
+      name: detail.summary.name,
+      category: detail.summary.category,
+      coverMedia: detail.summary.coverMedia,
+      media: detail.media,
+      useFakeApi: env.useFakeApi,
+    );
 
     final effectiveOpenness = reduce ? 1.0 : _archOpenness;
     final quote = quoteAsync.valueOrNull;
@@ -369,83 +403,90 @@ class _VenueDetailPageState extends ConsumerState<VenueDetailPage> {
       backgroundColor: c.ivory50,
       body: Stack(
         children: [
-          CustomScrollView(
-            controller: _scrollController,
-            slivers: [
-              if (bundle.fromOfflineCache)
-                SliverToBoxAdapter(
-                  child: SafeArea(
-                    bottom: false,
-                    child: OfflineBanner(
-                      message: l10n.offlineNotice,
-                      onRetry: () =>
-                          ref.invalidate(venueDetailProvider(widget.slug)),
+          AppPullToRefreshIndicator(
+            onRefresh: _onRefresh,
+            child: CustomScrollView(
+              controller: _scrollController,
+              physics: const AlwaysScrollableScrollPhysics(),
+              slivers: [
+                if (bundle.fromOfflineCache)
+                  SliverToBoxAdapter(
+                    child: SafeArea(
+                      bottom: false,
+                      child: OfflineBanner(
+                        message: l10n.offlineNotice,
+                        onRetry: _onRefresh,
+                      ),
                     ),
                   ),
-                ),
 
-              // Arch-reveal Hero Gallery
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    s.md,
-                    MediaQuery.paddingOf(context).top + s.sm,
-                    s.md,
-                    0,
-                  ),
-                  child: ArchFrame(
-                    openness: effectiveOpenness,
-                    aspectRatio: 4 / 3,
-                    showBrassBorder: effectiveOpenness < 0.85,
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        PageView.builder(
-                          controller: _compactHeroController,
-                          itemCount: mediaList.length,
-                          onPageChanged: (i) =>
-                              setState(() => _compactHeroIndex = i),
-                          itemBuilder: (context, index) {
-                            final item = mediaList[index];
-                            return GestureDetector(
-                              onTap: () => FullScreenGalleryViewer.open(
-                                context,
-                                items: mediaList,
-                                initialIndex: index,
-                                onShare: (_) => _shareVenue(detail),
+                // Midnight Navy framed Arch-reveal Hero Gallery
+                SliverToBoxAdapter(
+                  child: Container(
+                    color: c.navy900,
+                    padding: EdgeInsets.fromLTRB(
+                      s.md,
+                      MediaQuery.paddingOf(context).top + s.sm,
+                      s.md,
+                      s.lg,
+                    ),
+                    child: ArchFrame(
+                      openness: effectiveOpenness,
+                      aspectRatio: 4 / 3,
+                      showBrassBorder: effectiveOpenness < 0.85,
+                      child: ColoredBox(
+                        color: c.navy950,
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            PageView.builder(
+                              controller: _compactHeroController,
+                              itemCount: mediaList.length,
+                              onPageChanged: (i) =>
+                                  setState(() => _compactHeroIndex = i),
+                              itemBuilder: (context, index) {
+                                final item = mediaList[index];
+                                return GestureDetector(
+                                  onTap: () => FullScreenGalleryViewer.open(
+                                    context,
+                                    items: mediaList,
+                                    initialIndex: index,
+                                    onShare: (_) => _shareVenue(detail),
+                                  ),
+                                  child: SjbNetworkImage.fromMedia(
+                                    item,
+                                    logicalWidth: 640,
+                                    devicePixelRatio:
+                                        MediaQuery.devicePixelRatioOf(context),
+                                  ),
+                                );
+                              },
+                            ),
+                            Positioned(
+                              right: s.md,
+                              bottom: s.xl,
+                              child: Container(
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: s.sm,
+                                  vertical: s.xxs,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: c.navy900.withValues(alpha: 0.84),
+                                  borderRadius: r.fullBorder,
+                                  border: Border.all(color: c.lineOnDark),
+                                ),
+                                child: Text(
+                                  '${_compactHeroIndex + 1} / ${mediaList.length}',
+                                  style: t.caption.tabular.withColor(c.onNavy),
+                                ),
                               ),
-                              child: SjbNetworkImage.fromMedia(
-                                item,
-                                logicalWidth: 640,
-                                devicePixelRatio:
-                                    MediaQuery.devicePixelRatioOf(context),
-                              ),
-                            );
-                          },
+                            ),
+                          ],
                         ),
-                        Positioned(
-                          right: s.md,
-                          bottom: s.xl,
-                          child: Container(
-                            padding: EdgeInsets.symmetric(
-                              horizontal: s.sm,
-                              vertical: s.xxs,
-                            ),
-                            decoration: BoxDecoration(
-                              color: c.navy900.withValues(alpha: 0.82),
-                              borderRadius: r.fullBorder,
-                            ),
-                            child: Text(
-                              '${_compactHeroIndex + 1} / ${mediaList.length}',
-                              style: t.caption.tabular.withColor(c.onNavy),
-                            ),
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
                   ),
                 ),
-              ),
 
               // Overlapping rounded sheet
               SliverToBoxAdapter(
@@ -522,6 +563,7 @@ class _VenueDetailPageState extends ConsumerState<VenueDetailPage> {
                 ),
               ),
             ],
+          ),
           ),
 
           // Collapsing top app bar with floating action buttons
@@ -600,12 +642,12 @@ class _VenueDetailPageState extends ConsumerState<VenueDetailPage> {
             ),
           ),
 
-          // Sticky navy price bar
+          // Sticky crisp untruncated price bar
           Positioned(
             left: 0,
             right: 0,
             bottom: 0,
-            child: StickyPriceBar(
+            child: VenueStickyPriceBar(
               dateLabel: slotLabel,
               totalPaise: estTotal,
               caption: 'incl. GST & deposit',
@@ -681,31 +723,6 @@ class _VenueHeadingBlock extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Wrap(
-          spacing: s.xs,
-          runSpacing: s.xs,
-          children: [
-            StatusPill(
-              label: isInstant ? 'Instant booking' : 'Request to book',
-              tone: isInstant ? StatusTone.brass : StatusTone.info,
-              icon: isInstant ? AppIcons.checkCircle : AppIcons.hourglass,
-            ),
-            if (detail.needsPrincipalAlways)
-              const StatusPill(
-                label: 'Principal approval',
-                tone: StatusTone.neutral,
-                icon: AppIcons.shieldCheck,
-              ),
-          ],
-        ),
-        if (!isInstant) ...[
-          SizedBox(height: s.xxs),
-          Text(
-            'Reviewed by the administration office before confirmation.',
-            style: t.caption.withColor(c.inkMuted),
-          ),
-        ],
-        SizedBox(height: s.sm),
         Text(detail.summary.name, style: t.h1),
         SizedBox(height: s.xs),
         Wrap(
@@ -737,6 +754,27 @@ class _VenueHeadingBlock extends StatelessWidget {
             ),
           ],
         ),
+        SizedBox(height: s.xs),
+        Row(
+          children: [
+            AppIcon(
+              isInstant ? AppIcons.checkCircle : AppIcons.hourglass,
+              size: 14,
+              color: isInstant ? c.successInk : c.brassInk,
+            ),
+            SizedBox(width: s.xxs),
+            Expanded(
+              child: Text(
+                isInstant
+                    ? 'Instant booking · confirmation pass issues on payment'
+                    : detail.needsPrincipalAlways
+                        ? 'Office & Principal review required before confirmation'
+                        : 'Office review required before confirmation',
+                style: t.caption.withColor(c.inkMuted),
+              ),
+            ),
+          ],
+        ),
         if (detail.facilities.isNotEmpty) ...[
           SizedBox(height: s.lg),
           Row(
@@ -749,7 +787,10 @@ class _VenueHeadingBlock extends StatelessWidget {
                       for (final fac in detail.facilities.take(5))
                         Padding(
                           padding: EdgeInsets.only(right: s.md),
-                          child: _AmenityCircle(facility: fac),
+                          child: _AmenityCircle(
+                            facility: fac,
+                            onTap: () => _showFacilityModal(context, fac),
+                          ),
                         ),
                     ],
                   ),
@@ -767,10 +808,46 @@ class _VenueHeadingBlock extends StatelessWidget {
   }
 }
 
+void _showFacilityModal(BuildContext context, FacilityDto facility) {
+  final c = context.colors;
+  final s = context.space;
+  final t = context.text;
+  AppDialog.show<void>(
+    context,
+    icon: resolveVenueIconKey(facility.iconKey),
+    title: facility.name,
+    body: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const StatusPill(
+          label: 'Included with venue booking',
+          tone: StatusTone.success,
+        ),
+        SizedBox(height: s.sm),
+        Text(
+          'Provided on-site with standard setup and technical handover prior to your booked window.',
+          style: t.body.withColor(c.inkMuted),
+        ),
+      ],
+    ),
+    actions: [
+      AppPrimaryButton(
+        label: 'Close',
+        onPressed: () => Navigator.of(context).pop(),
+      ),
+    ],
+  );
+}
+
 class _AmenityCircle extends StatelessWidget {
-  const _AmenityCircle({required this.facility});
+  const _AmenityCircle({
+    required this.facility,
+    required this.onTap,
+  });
 
   final FacilityDto facility;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -778,36 +855,44 @@ class _AmenityCircle extends StatelessWidget {
     final s = context.space;
     final t = context.text;
 
-    return SizedBox(
-      width: 72,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 48,
-            height: 48,
-            decoration: BoxDecoration(
-              color: c.ivory100,
-              shape: BoxShape.circle,
-              border: Border.all(color: c.line),
-            ),
-            child: Center(
-              child: AppIcon(
-                resolveVenueIconKey(facility.iconKey),
-                size: 20,
-                color: c.isDark ? c.brass500 : c.navy900,
+    return Semantics(
+      button: true,
+      label: '${facility.name} details',
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: context.radii.mdBorder,
+        child: SizedBox(
+          width: 72,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: c.ivory100,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: c.line),
+                ),
+                child: Center(
+                  child: AppIcon(
+                    resolveVenueIconKey(facility.iconKey),
+                    size: 20,
+                    color: c.isDark ? c.brass500 : c.navy900,
+                  ),
+                ),
               ),
-            ),
+              SizedBox(height: s.xxs),
+              Text(
+                facility.name,
+                style: t.caption,
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
           ),
-          SizedBox(height: s.xxs),
-          Text(
-            facility.name,
-            style: t.caption,
-            textAlign: TextAlign.center,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -880,7 +965,7 @@ class _ExpandedBookingCard extends StatelessWidget {
               ),
               Text(
                 'from ${formatInrFromPaise(detail.summary.hourlyRatePaise)}/hr',
-                style: t.caption.semibold.tabular.withColor(c.brass500),
+                style: t.caption.semibold.tabular.withColor(c.brassInk),
               ),
             ],
           ),
@@ -973,6 +1058,7 @@ class _VenueTabBody extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final useFakeApi = ref.watch(appEnvProvider).useFakeApi;
     return switch (tabIndex) {
       0 => _OverviewTab(
           bundle: bundle,
@@ -986,6 +1072,7 @@ class _VenueTabBody extends ConsumerWidget {
       2 => _AddonsTab(
           detail: bundle.detail,
           selection: selection,
+          useFakeApi: useFakeApi,
           onAddonChanged: onAddonChanged,
         ),
       3 => _RulesTab(detail: bundle.detail),
@@ -1119,30 +1206,39 @@ class _OverviewTab extends StatelessWidget {
           SizedBox(height: s.lg),
           OpenSection(
             title: 'Capacity by seating layout',
+            subtitle: 'Tap any layout plate to inspect arrangement at full scale.',
             child: ResponsiveGrid(
               compactColumns: 2,
               mediumColumns: 4,
               expandedColumns: 4,
               children: [
                 for (final entry in extras.seatingLayouts.entries)
-                  LinenCard(
-                    padding: EdgeInsets.all(s.sm),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        AppIcon(
-                          _layoutIcon(entry.key),
-                          size: 20,
-                          color: c.brass500,
-                        ),
-                        SizedBox(height: s.xs),
-                        Text(entry.key, style: t.caption.semibold),
-                        Text(
-                          '${entry.value} guests',
-                          style: t.body.tabular,
-                        ),
-                      ],
-                    ),
+                  _ClickableLayoutCard(
+                    layoutName: entry.key,
+                    capacity: entry.value,
+                    onTap: () {
+                      final assetUrl =
+                          'asset://${VenueMediaResolver.resolveLayoutAsset(entry.key)}';
+                      FullScreenGalleryViewer.open(
+                        context,
+                        items: [
+                          VenueMediaDto(
+                            id: 'layout-${entry.key}',
+                            kind: MediaKind.photo,
+                            thumbUrl: assetUrl,
+                            cardUrl: assetUrl,
+                            heroUrl: assetUrl,
+                            fullUrl: assetUrl,
+                            blurhash: '',
+                            caption:
+                                '${entry.key} seating — up to ${entry.value} guests',
+                          ),
+                        ],
+                        captions: [
+                          '${entry.key} arrangement · Up to ${entry.value} seated guests',
+                        ],
+                      );
+                    },
                   ),
               ],
             ),
@@ -1154,38 +1250,57 @@ class _OverviewTab extends StatelessWidget {
           SizedBox(height: s.lg),
           OpenSection(
             title: 'Media & floor plan',
-            child: Wrap(
-              spacing: s.sm,
-              runSpacing: s.sm,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (extras.floorplanUrl != null)
-                  AppSecondaryButton(
-                    label: 'View floor plan',
-                    leadingIcon: AppIcons.layers,
-                    onPressed: () => _openFloorplanDialog(
+                if (extras.floorplanUrl != null) ...[
+                  _ClickableFloorplanPreview(
+                    url: extras.floorplanUrl!,
+                    caption: extras.floorplanCaption ?? 'Architectural floor plan',
+                    onTap: () => _openFloorplanLightbox(
                       context,
                       extras.floorplanUrl!,
                       extras.floorplanCaption,
                     ),
                   ),
-                if (extras.videoUrl != null)
-                  AppSecondaryButton(
-                    label: 'Venue walk-through',
-                    leadingIcon: AppIcons.video,
-                    onPressed: () => AppToast.show(
-                      context,
-                      message: 'Walk-through link: ${extras.videoUrl}',
-                    ),
-                  ),
-                if (extras.tour360Url != null)
-                  AppSecondaryButton(
-                    label: '360° campus view',
-                    leadingIcon: AppIcons.compass,
-                    onPressed: () => AppToast.show(
-                      context,
-                      message: '360° tour link: ${extras.tour360Url}',
-                    ),
-                  ),
+                  SizedBox(height: s.sm),
+                ],
+                Wrap(
+                  spacing: s.sm,
+                  runSpacing: s.sm,
+                  children: [
+                    if (extras.floorplanUrl != null)
+                      AppSecondaryButton(
+                        label: 'View floor plan',
+                        leadingIcon: AppIcons.layers,
+                        onPressed: () => _openFloorplanLightbox(
+                          context,
+                          extras.floorplanUrl!,
+                          extras.floorplanCaption,
+                        ),
+                      ),
+                    if (extras.videoUrl != null)
+                      AppSecondaryButton(
+                        label: 'Venue walk-through',
+                        leadingIcon: AppIcons.video,
+                        onPressed: () => _openWalkthroughSheet(
+                          context,
+                          title: '${detail.summary.name} walk-through',
+                          videoUrl: extras.videoUrl!,
+                        ),
+                      ),
+                    if (extras.tour360Url != null)
+                      AppSecondaryButton(
+                        label: '360° campus view',
+                        leadingIcon: AppIcons.compass,
+                        onPressed: () => _open360TourSheet(
+                          context,
+                          title: '${detail.summary.name} 360° view',
+                          tourUrl: extras.tour360Url!,
+                        ),
+                      ),
+                  ],
+                ),
               ],
             ),
           ),
@@ -1220,51 +1335,255 @@ class _OverviewTab extends StatelessWidget {
     );
   }
 
-  AppIcons _layoutIcon(String key) {
-    return switch (key.toLowerCase()) {
-      'classroom' => AppIcons.seatingClassroom,
-      'banquet' => AppIcons.seatingBanquet,
-      'cabaret' => AppIcons.seatingCabaret,
-      _ => AppIcons.seatingTheatre,
-    };
-  }
-
-  void _openFloorplanDialog(
+  void _openFloorplanLightbox(
     BuildContext context,
     String url,
     String? caption,
   ) {
-    AppDialog.show<void>(
+    FullScreenGalleryViewer.open(
       context,
-      title: 'Floor plan',
-      body: Column(
+      items: [
+        VenueMediaDto(
+          id: 'floorplan',
+          kind: MediaKind.floorplan,
+          thumbUrl: url,
+          cardUrl: url,
+          heroUrl: url,
+          fullUrl: url,
+          blurhash: '',
+          caption: caption ?? 'Venue floor plan',
+        ),
+      ],
+      captions: [caption ?? 'Pinch or double-tap to inspect floor plan'],
+    );
+  }
+
+  void _openWalkthroughSheet(
+    BuildContext context, {
+    required String title,
+    required String videoUrl,
+  }) {
+    final isAsset = videoUrl.startsWith('asset://');
+    final assetPath = isAsset ? videoUrl.substring('asset://'.length) : null;
+    final remoteUrl = isAsset ? null : videoUrl;
+
+    AppBottomSheet.show<void>(
+      context,
+      title: title,
+      subtitle: 'Architectural walkthrough preview',
+      child: Column(
         mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SizedBox(
-            height: 280,
-            width: double.infinity,
-            child: InteractiveViewer(
-              minScale: 1,
-              maxScale: 4,
-              child: SjbNetworkImage(
-                url: url,
-                fit: BoxFit.contain,
-                semanticLabel: caption ?? 'Venue floor plan',
+          ClipRRect(
+            borderRadius: context.radii.mdBorder,
+            child: AspectRatio(
+              aspectRatio: 16 / 9,
+              child: AtriumAssetVideoPlayer(
+                assetPath: assetPath,
+                networkUrl: remoteUrl,
+                poster: const AppBundledImage(
+                  assetPath: 'assets/hero/intro_hero@card.webp',
+                  fallbackAsset: AppDecorAssets.archLightOnWall,
+                  useCardFallback: true,
+                ),
               ),
             ),
           ),
-          if (caption != null) ...[
-            SizedBox(height: context.space.sm),
-            Text(caption, style: context.text.caption),
+          if (!isAsset) ...[
+            SizedBox(height: context.space.md),
+            AppSecondaryButton(
+              label: 'Copy video link',
+              leadingIcon: AppIcons.externalLink,
+              expanded: true,
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: videoUrl));
+                if (!context.mounted) return;
+                AppToast.show(context, message: 'Video link copied.');
+              },
+            ),
           ],
         ],
       ),
-      actions: [
-        AppPrimaryButton(
-          label: 'Close',
-          onPressed: () => Navigator.of(context).pop(),
+    );
+  }
+
+  void _open360TourSheet(
+    BuildContext context, {
+    required String title,
+    required String tourUrl,
+  }) {
+    AppBottomSheet.show<void>(
+      context,
+      title: title,
+      subtitle: 'Interactive campus spatial preview',
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ClipRRect(
+            borderRadius: context.radii.mdBorder,
+            child: const AspectRatio(
+              aspectRatio: 16 / 9,
+              child: AppBundledImage(
+                assetPath: 'assets/hero/explore_header@card.webp',
+                fallbackAsset: AppDecorAssets.archLightOnWall,
+                useCardFallback: true,
+              ),
+            ),
+          ),
+          SizedBox(height: context.space.sm),
+          Text(
+            tourUrl,
+            style: context.text.caption.withColor(context.colors.inkMuted),
+          ),
+          SizedBox(height: context.space.md),
+          AppPrimaryButton(
+            label: 'Copy 360° tour link',
+            leadingIcon: AppIcons.externalLink,
+            expanded: true,
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: tourUrl));
+              if (!context.mounted) return;
+              AppToast.show(context, message: '360° tour link copied.');
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ClickableLayoutCard extends StatelessWidget {
+  const _ClickableLayoutCard({
+    required this.layoutName,
+    required this.capacity,
+    required this.onTap,
+  });
+
+  final String layoutName;
+  final int capacity;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final s = context.space;
+    final t = context.text;
+    final r = context.radii;
+
+    return Semantics(
+      button: true,
+      label: 'Inspect $layoutName seating layout',
+      child: Material(
+        color: c.surface,
+        borderRadius: r.mdBorder,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: r.mdBorder,
+          child: Container(
+            padding: EdgeInsets.all(s.sm),
+            decoration: BoxDecoration(
+              borderRadius: r.mdBorder,
+              border: Border.all(color: c.line),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ClipRRect(
+                  borderRadius: r.smBorder,
+                  child: AspectRatio(
+                    aspectRatio: 4 / 3,
+                    child: AppBundledImage(
+                      assetPath: VenueMediaResolver.resolveLayoutAsset(layoutName),
+                      fallbackAsset: AppDecorAssets.hairlineGridIvory,
+                      useCardFallback: true,
+                    ),
+                  ),
+                ),
+                SizedBox(height: s.xs),
+                Text(layoutName, style: t.body.semibold),
+                Text(
+                  '$capacity guests',
+                  style: t.caption.tabular.withColor(c.brassInk),
+                ),
+              ],
+            ),
+          ),
         ),
-      ],
+      ),
+    );
+  }
+}
+
+class _ClickableFloorplanPreview extends StatelessWidget {
+  const _ClickableFloorplanPreview({
+    required this.url,
+    required this.caption,
+    required this.onTap,
+  });
+
+  final String url;
+  final String caption;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final s = context.space;
+    final t = context.text;
+    final r = context.radii;
+
+    return Semantics(
+      button: true,
+      label: 'Open floor plan lightbox',
+      child: Material(
+        color: c.surface,
+        borderRadius: r.mdBorder,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Container(
+            height: 120,
+            decoration: BoxDecoration(
+              borderRadius: r.mdBorder,
+              border: Border.all(color: c.line),
+            ),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 140,
+                  height: 120,
+                  child: SjbNetworkImage(url: url),
+                ),
+                Expanded(
+                  child: Padding(
+                    padding: EdgeInsets.all(s.md),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text('Architectural floor plan', style: t.body.semibold),
+                        SizedBox(height: s.xxs),
+                        Text(
+                          caption,
+                          style: t.caption.withColor(c.inkMuted),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: EdgeInsets.only(right: s.md),
+                  child: AppIcon(AppIcons.search, size: 18, color: c.brassInk),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -1295,20 +1614,37 @@ class _FacilitiesTab extends StatelessWidget {
         mediumColumns: 3,
         children: [
           for (final f in facilities)
-            LinenCard(
-              padding: EdgeInsets.all(s.md),
-              child: Row(
-                children: [
-                  AppIcon(
-                    resolveVenueIconKey(f.iconKey),
-                    size: 20,
-                    color: c.isDark ? c.brass500 : c.navy900,
+            Material(
+              color: c.surface,
+              borderRadius: context.radii.mdBorder,
+              child: InkWell(
+                onTap: () => _showFacilityModal(context, f),
+                borderRadius: context.radii.mdBorder,
+                child: Container(
+                  padding: EdgeInsets.all(s.md),
+                  decoration: BoxDecoration(
+                    borderRadius: context.radii.mdBorder,
+                    border: Border.all(color: c.line),
                   ),
-                  SizedBox(width: s.sm),
-                  Expanded(
-                    child: Text(f.name, style: t.body.semibold),
+                  child: Row(
+                    children: [
+                      AppIcon(
+                        resolveVenueIconKey(f.iconKey),
+                        size: 20,
+                        color: c.isDark ? c.brass500 : c.navy900,
+                      ),
+                      SizedBox(width: s.sm),
+                      Expanded(
+                        child: Text(f.name, style: t.body.semibold),
+                      ),
+                      AppIcon(
+                        AppIcons.chevronRight,
+                        size: 16,
+                        color: c.inkMuted,
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
             ),
         ],
@@ -1321,11 +1657,13 @@ class _AddonsTab extends StatelessWidget {
   const _AddonsTab({
     required this.detail,
     required this.selection,
+    required this.useFakeApi,
     required this.onAddonChanged,
   });
 
   final VenueDetailDto detail;
   final VenueSelectionState selection;
+  final bool useFakeApi;
   final void Function(String addonId, int qty) onAddonChanged;
 
   @override
@@ -1358,29 +1696,42 @@ class _AddonsTab extends StatelessWidget {
             CountUp(
               value: addonsSubtotalPaise,
               formatter: formatInrFromPaise,
-              style: t.h3.withColor(c.brass500),
+              style: t.h3.withColor(c.brassInk),
             ),
           ],
         ),
         SizedBox(height: s.xs),
         Text(
-          'Selected add-ons are reflected live in your estimated total.',
+          'Tap any item to enlarge photo, inspect stock, or enter 100+ quantity directly.',
           style: t.body.withColor(c.inkMuted),
         ),
         SizedBox(height: s.md),
         for (final addon in detail.addons) ...[
           AddonRow(
             title: addon.name,
-            description:
-                '${addon.description} (Max ${addon.maxQuantity} per event)',
+            description: addon.description,
             unitPricePaise: addon.unitPricePaise,
-            unitLabel: addon.unit.wireValue,
+            unitLabel: VenueMediaResolver.formatAddonUnit(addon.unit),
             quantity: selection.addonQuantities[addon.id] ?? 0,
             maxQuantity: addon.maxQuantity,
+            minQuantity: addon.minQty,
+            isIncluded: addon.isIncluded,
+            stockBadge: addon.availableStock != null && addon.availableStock! <= 5
+                ? '${addon.availableStock} left'
+                : null,
             icon: resolveVenueIconKey(addon.iconKey),
-            thumbnail: addon.imageUrl == null
-                ? null
-                : SjbNetworkImage(url: addon.imageUrl!),
+            thumbnail: SjbNetworkImage(
+              url: VenueMediaResolver.resolveAddonImageUrl(
+                addon,
+                useFakeApi: useFakeApi,
+              ),
+            ),
+            onTap: () => AddonDetailSheet.show(
+              context,
+              addon: addon,
+              initialQuantity: selection.addonQuantities[addon.id] ?? 0,
+              onApply: (qty) => onAddonChanged(addon.id, qty),
+            ),
             onQuantityChanged: (qty) => onAddonChanged(addon.id, qty),
           ),
           SizedBox(height: s.sm),
@@ -1547,6 +1898,126 @@ class _ReviewsTab extends ConsumerWidget {
           },
         ),
       ],
+    );
+  }
+}
+
+/// Crisp, non-truncating bottom sticky price bar with tabular price & `<= 42%` CTA pill.
+class VenueStickyPriceBar extends StatelessWidget {
+  const VenueStickyPriceBar({
+    required this.dateLabel,
+    required this.totalPaise,
+    required this.ctaLabel,
+    required this.onCtaPressed,
+    this.caption = 'incl. GST',
+    this.isLoading = false,
+    super.key,
+  });
+
+  final String dateLabel;
+  final int totalPaise;
+  final String ctaLabel;
+  final VoidCallback? onCtaPressed;
+  final String caption;
+  final bool isLoading;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.text;
+    final s = context.space;
+    final r = context.radii;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: c.surfaceRaised,
+        border: Border(top: BorderSide(color: c.line)),
+        boxShadow: context.elevation.e3,
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(s.lg, s.sm, s.lg, s.sm),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final maxCtaWidth = constraints.maxWidth * 0.42;
+              return Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text.rich(
+                          TextSpan(
+                            children: [
+                              TextSpan(
+                                text: formatInrFromPaise(totalPaise),
+                                style: t.h3.tabular.withColor(c.brassInk),
+                              ),
+                              TextSpan(
+                                text: '  $caption',
+                                style: t.caption.withColor(c.inkMuted),
+                              ),
+                            ],
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        Text(
+                          dateLabel,
+                          style: t.caption.semibold.withColor(c.ink),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                  ),
+                  SizedBox(width: s.sm),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: maxCtaWidth,
+                      minHeight: 44,
+                    ),
+                    child: FilledButton(
+                      onPressed: isLoading ? null : onCtaPressed,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: c.primaryButtonFill,
+                        foregroundColor: c.primaryButtonText,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: r.fullBorder,
+                        ),
+                        padding: EdgeInsets.symmetric(
+                          horizontal: s.md,
+                          vertical: s.sm,
+                        ),
+                      ),
+                      child: isLoading
+                          ? SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: c.primaryButtonText,
+                              ),
+                            )
+                          : FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                ctaLabel,
+                                maxLines: 1,
+                                style: t.body.semibold
+                                    .withColor(c.primaryButtonText),
+                              ),
+                            ),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
     );
   }
 }

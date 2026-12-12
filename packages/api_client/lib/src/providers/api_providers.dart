@@ -98,3 +98,10 @@ final mediaRepositoryProvider = Provider<MediaRepository>((ref) {
   }
   return HttpMediaRepository(ref.watch(dioProvider));
 });
+
+final profileRepositoryProvider = Provider<ProfileRepository>((ref) {
+  if (ref.watch(apiConfigProvider).useFakeApi) {
+    return ref.watch(fakeApiProvider);
+  }
+  return HttpProfileRepository(ref.watch(dioProvider));
+});

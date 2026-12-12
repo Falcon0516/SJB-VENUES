@@ -6,9 +6,9 @@ import 'package:auth/auth.dart';
 import 'package:core/core.dart';
 import 'package:dynamic_forms/dynamic_forms.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:media_kit/media_kit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:venue_booking_app/bootstrap/app_bootstrap.dart';
+import 'package:venue_booking_app/features/booking_flow/models/booking_draft.dart';
 import 'package:venue_booking_app/features/customise/models/customise_models.dart';
 import 'package:venue_booking_app/features/profile/models/profile_models.dart';
 
@@ -19,8 +19,8 @@ final profileServiceProvider = Provider<ProfileService>((ref) {
   return ProfileService(ref);
 });
 
-/// Handles profile persistence, `/forms/profile` dynamic schema, documents vault,
-/// `/me/payments` history, `/content/{key}` CMS help/policies, and media uploads.
+/// Handles `/me/profile`, `/me/media/upload`, `/me/documents`, `/forms/profile`,
+/// `/me/payments` history, and `/content/{key}` CMS help/policies with offline cache.
 class ProfileService {
   ProfileService(this._ref);
 
@@ -47,12 +47,13 @@ class ProfileService {
       } catch (_) {}
     }
     return RenterProfileData(
-      name: user?.name ?? 'Meera Kulkarni',
-      email: user?.email ?? 'meera.kulkarni@rotarykengeri.org',
-      phone: user?.phone ?? '+919845012345',
+      name: user?.name ?? (_useFake ? 'Meera Kulkarni' : ''),
+      email: user?.email ?? (_useFake ? 'meera.kulkarni@rotarykengeri.org' : ''),
+      phone: user?.phone ?? '',
       renterType: user?.renterType ?? RenterType.externalOrganisation,
-      organisationName: user?.organisationName ?? 'Rotary Club of Kengeri',
-      profession: user?.profession ?? 'Programme Convenor',
+      organisationName: user?.organisationName ??
+          (_useFake ? 'Rotary Club of Kengeri' : ''),
+      profession: user?.profession ?? (_useFake ? 'Programme Convenor' : ''),
       gstin: user?.gstin ?? '',
       billingStateCode: user?.billingStateCode ?? '29',
     );
@@ -60,6 +61,75 @@ class ProfileService {
 
   Future<void> saveLocalProfile(RenterProfileData profile) async {
     await _tryPrefs()?.setString(kRenterProfileStorageKey, profile.encode());
+  }
+
+  Future<Result<RenterProfileData, AppFailure>> fetchRemoteProfile() async {
+    final res = await _ref.read(profileRepositoryProvider).getProfile();
+    return res.fold(
+      err: Result.err,
+      ok: (dto) async {
+        final local = loadLocalProfile();
+        final bannerWire = dto.extra['banner_style']?.toString();
+        final merged = RenterProfileData(
+          name: dto.name.isNotEmpty ? dto.name : local.name,
+          email: dto.email ?? local.email,
+          phone: dto.phone ?? local.phone,
+          renterType: dto.renterType,
+          organisationName: dto.organisationName ?? local.organisationName,
+          profession: dto.profession ?? local.profession,
+          organisationDescription:
+              dto.organisationDescription ?? local.organisationDescription,
+          gstin: dto.gstin ?? local.gstin,
+          billingStateCode: dto.billingStateCode ?? local.billingStateCode,
+          bannerStyle: bannerWire != null
+              ? ProfileBannerStyle.fromWire(bannerWire)
+              : local.bannerStyle,
+          customBannerUrl: dto.bannerUrl ?? local.customBannerUrl,
+          avatarUrl: dto.photoUrl ?? local.avatarUrl,
+          extraAnswers: dto.extra.isNotEmpty ? dto.extra : local.extraAnswers,
+        );
+        await saveLocalProfile(merged);
+        return Result.ok(merged);
+      },
+    );
+  }
+
+  Future<Result<RenterProfileData, AppFailure>> saveRemoteProfile(
+    RenterProfileData next,
+  ) async {
+    await saveLocalProfile(next);
+    final res = await _ref.read(profileRepositoryProvider).updateProfile(
+      name: next.name,
+      email: next.email,
+      phone: next.phone,
+      renterType: next.renterType,
+      organisationName: next.organisationName,
+      profession: next.profession,
+      organisationDescription: next.organisationDescription,
+      gstin: next.gstin,
+      billingStateCode: next.billingStateCode,
+      billingStateName: IndianBillingState.byCode(next.billingStateCode).name,
+      photoUrl: next.avatarUrl,
+      bannerUrl: next.customBannerUrl,
+      extra: {
+        ...next.extraAnswers,
+        'banner_style': next.bannerStyle.assetName,
+      },
+    );
+    return res.fold(
+      err: Result.err,
+      ok: (dto) async {
+        final synced = next.copyWith(
+          name: dto.name.isNotEmpty ? dto.name : next.name,
+          email: dto.email ?? next.email,
+          phone: dto.phone ?? next.phone,
+          avatarUrl: dto.photoUrl ?? next.avatarUrl,
+          customBannerUrl: dto.bannerUrl ?? next.customBannerUrl,
+        );
+        await saveLocalProfile(synced);
+        return Result.ok(synced);
+      },
+    );
   }
 
   Future<Result<DynamicFormSchema, AppFailure>> loadProfileFormSchema() async {
@@ -86,6 +156,7 @@ class ProfileService {
             .toList();
       } catch (_) {}
     }
+    if (!_useFake) return const [];
     final seeded = [
       VaultDocumentRecord(
         id: 'vault-doc-1',
@@ -110,6 +181,33 @@ class ProfileService {
     return seeded;
   }
 
+  Future<Result<List<VaultDocumentRecord>, AppFailure>>
+      fetchRemoteVaultDocuments() async {
+    final res = await _ref.read(profileRepositoryProvider).listDocuments();
+    return res.fold(
+      err: Result.err,
+      ok: (dtos) async {
+        final mapped = [
+          for (final d in dtos)
+            VaultDocumentRecord(
+              id: d.id,
+              kind: d.kind,
+              fileName: d.fileName,
+              contentType: d.contentType,
+              byteSize: d.byteSize,
+              uploadedAtIso: d.createdAtUtc.toIso8601String(),
+              publicUrl: d.downloadUrl,
+            ),
+        ];
+        if (mapped.isNotEmpty || !_useFake) {
+          await saveVaultDocuments(mapped);
+          return Result.ok(mapped);
+        }
+        return Result.ok(loadVaultDocuments());
+      },
+    );
+  }
+
   Future<void> saveVaultDocuments(List<VaultDocumentRecord> docs) async {
     await _tryPrefs()?.setString(
       kDocumentsVaultStorageKey,
@@ -123,65 +221,44 @@ class ProfileService {
     required String contentType,
     required Uint8List bytes,
   }) async {
-    if (_useFake) {
-      return Result.ok(
-        VaultDocumentRecord(
-          id: 'vault-${DateTime.now().toUtc().millisecondsSinceEpoch}',
-          kind: kind,
+    final res = await _ref.read(profileRepositoryProvider).uploadDocument(
+          bytes: bytes,
           fileName: fileName,
           contentType: contentType,
-          byteSize: bytes.length,
-          uploadedAtIso: DateTime.now().toUtc().toIso8601String(),
-          publicUrl: 'private-docs://vault/$fileName',
-        ),
-      );
-    }
-
-    final uploader = PresignedUploadService(
-      mediaRepository: _ref.read(mediaRepositoryProvider),
-      dio: _ref.read(dioProvider),
-    );
-    final res = await uploader.uploadBytes(
-      fileName: fileName,
-      contentType: contentType,
-      bytes: bytes,
-      isPrivateDocument: true,
-    );
+          kind: kind,
+        );
     return res.fold(
       err: Result.err,
       ok: (uploaded) => Result.ok(
         VaultDocumentRecord(
           id: uploaded.id,
-          kind: kind,
+          kind: uploaded.kind,
           fileName: uploaded.fileName,
           contentType: uploaded.contentType,
-          byteSize: bytes.length,
-          uploadedAtIso: DateTime.now().toUtc().toIso8601String(),
-          publicUrl: uploaded.publicUrl,
+          byteSize: uploaded.byteSize,
+          uploadedAtIso: uploaded.createdAtUtc.toIso8601String(),
+          publicUrl: uploaded.downloadUrl,
         ),
       ),
     );
+  }
+
+  Future<Result<void, AppFailure>> deleteRemoteVaultDocument(String docId) {
+    return _ref.read(profileRepositoryProvider).deleteDocument(docId);
   }
 
   Future<Result<String, AppFailure>> uploadProfileImage({
     required String fileName,
     required String contentType,
     required Uint8List bytes,
+    String purpose = 'profile_photo',
   }) async {
-    if (_useFake) {
-      return const Result.ok(
-        'asset://packages/design_system/assets/brand/arch_light_on_wall@card.webp',
-      );
-    }
-    final uploader = PresignedUploadService(
-      mediaRepository: _ref.read(mediaRepositoryProvider),
-      dio: _ref.read(dioProvider),
-    );
-    final res = await uploader.uploadBytes(
-      fileName: fileName,
-      contentType: contentType,
-      bytes: bytes,
-    );
+    final res = await _ref.read(profileRepositoryProvider).uploadProfileMedia(
+          bytes: bytes,
+          fileName: fileName,
+          contentType: contentType,
+          purpose: purpose,
+        );
     return res.fold(
       err: Result.err,
       ok: (item) => Result.ok(item.publicUrl),

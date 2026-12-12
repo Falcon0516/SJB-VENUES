@@ -14,6 +14,29 @@ String resolveV1Path(Dio dio, String v1RelativePath) {
   return '/api/v1$clean';
 }
 
+/// Returns the origin base URL (without `/api/v1`) from [dio]'s configured `baseUrl`.
+String originBaseUrlFromDio(Dio dio) => normalizeOriginBaseUrl(dio.options.baseUrl);
+
+/// Builds an absolute `/api/v1/...` URL using [dio]'s configured origin.
+String resolveV1AbsoluteUrl(Dio dio, String v1RelativePath) {
+  final origin = originBaseUrlFromDio(dio);
+  final clean = v1RelativePath.startsWith('/') ? v1RelativePath : '/$v1RelativePath';
+  return origin.isEmpty ? '/api/v1$clean' : '$origin/api/v1$clean';
+}
+
+/// Normalizes a nullable URL against [originBaseUrl] when non-empty.
+String? normalizeOptionalUrl(
+  String? rawUrl, {
+  String? originBaseUrl,
+}) {
+  final trimmed = rawUrl?.trim();
+  if (trimmed == null || trimmed.isEmpty) return null;
+  if (originBaseUrl == null || originBaseUrl.trim().isEmpty) {
+    return trimmed;
+  }
+  return normalizeRemoteUrl(trimmed, originBaseUrl: originBaseUrl);
+}
+
 /// Executes a Dio call and translates network/HTTP errors into canonical [AppFailure] results.
 Future<Result<T, AppFailure>> guardHttpCall<T>(
   Future<T> Function() action,
@@ -93,41 +116,165 @@ PublicSettingsDto mapPublicSettings(Map<String, dynamic> json) {
   );
 }
 
-const VenueMediaDto _fallbackCoverMedia = VenueMediaDto(
-  id: 'media-default',
-  kind: MediaKind.photo,
-  thumbUrl: 'asset://packages/design_system/assets/brand/arch_light_on_wall@card.webp',
-  cardUrl: 'asset://packages/design_system/assets/brand/arch_light_on_wall@card.webp',
-  heroUrl: 'asset://packages/design_system/assets/brand/arch_light_on_wall.webp',
-  fullUrl: 'asset://packages/design_system/assets/brand/arch_light_on_wall.webp',
-  blurhash: r'L57$o^~q00IU-;x[?bs:00?bM{of',
-  isCover: true,
-);
+const String _defaultVenueBlurhash = r'L57$o^~q00IU-;x[?bs:00?bM{of';
 
-VenueMediaDto mapVenueMedia(Map<String, dynamic> json) {
+const Map<String, String> _venueAssetStemsBySlug = <String, String>{
+  'main-auditorium': 'main_auditorium',
+  'auditorium': 'main_auditorium',
+  'sjbit-gallery': 'gallery',
+  'gallery': 'gallery',
+  'csc-seminar-hall': 'csc_seminar',
+  'csc-seminar': 'csc_seminar',
+  'dept-seminar-hall': 'dept_seminar',
+  'department-seminar-hall': 'dept_seminar',
+  'dept-seminar': 'dept_seminar',
+  'indoor-stadium': 'stadium',
+  'stadium': 'stadium',
+  'board-room': 'boardroom',
+  'boardroom': 'boardroom',
+};
+
+const Map<String, String> _addonAssetStems = <String, String>{
+  'chairs': 'chairs',
+  'chair': 'chairs',
+  'tables': 'tables',
+  'table': 'tables',
+  'wireless-mic': 'wireless_mic',
+  'podium': 'podium',
+  'podium-addon': 'podium',
+  'lighting': 'lighting',
+  'spotlight': 'lighting',
+  'projector': 'projector',
+  'live-stream': 'live_stream',
+  'livestream': 'live_stream',
+  'live-streaming': 'live_stream',
+  'stage-extension': 'stage_extension',
+  'stage-ext': 'stage_extension',
+  'stage-platform': 'stage_extension',
+  'ac-boost': 'ac_boost',
+  'ac-unit': 'ac_boost',
+  'power-backup': 'power_backup',
+  'power': 'power_backup',
+  'generator': 'power_backup',
+  'speakers': 'speakers',
+  'registration-desk': 'registration_desk',
+  'desk': 'registration_desk',
+};
+
+String _normalizeAssetLookupKey(String raw) => raw
+    .trim()
+    .toLowerCase()
+    .replaceAll('_', '-')
+    .replaceAll(' ', '-');
+
+String _venueAssetStemForSlug(String? slug) {
+  if (slug != null && slug.trim().isNotEmpty) {
+    final key = _normalizeAssetLookupKey(slug);
+    final exact = _venueAssetStemsBySlug[key];
+    if (exact != null) return exact;
+    for (final entry in _venueAssetStemsBySlug.entries) {
+      if (key.contains(entry.key)) return entry.value;
+    }
+  }
+  return 'main_auditorium';
+}
+
+/// Returns bundled `asset://assets/venues/...` fallback media for [slug].
+VenueMediaDto fallbackCoverMediaForSlug(
+  String? slug, {
+  int index = 1,
+  String? caption,
+}) {
+  final stem = _venueAssetStemForSlug(slug);
+  final suffix = index.clamp(1, 3).toString().padLeft(2, '0');
+  return VenueMediaDto(
+    id: 'media-$stem-$suffix',
+    kind: MediaKind.photo,
+    thumbUrl: 'asset://assets/venues/${stem}_$suffix@card.webp',
+    cardUrl: 'asset://assets/venues/${stem}_$suffix@card.webp',
+    heroUrl: 'asset://assets/venues/${stem}_$suffix.webp',
+    fullUrl: 'asset://assets/venues/${stem}_$suffix.webp',
+    blurhash: _defaultVenueBlurhash,
+    caption: caption,
+    sortOrder: index - 1,
+    isCover: index == 1,
+  );
+}
+
+/// Returns all 3 bundled `asset://assets/venues/...` gallery photos for [slug].
+List<VenueMediaDto> fallbackGalleryMediaForSlug(String? slug) => [
+      fallbackCoverMediaForSlug(slug),
+      fallbackCoverMediaForSlug(slug, index: 2),
+      fallbackCoverMediaForSlug(slug, index: 3),
+    ];
+
+/// Returns bundled `asset://assets/addons/...` card asset URL for an add-on.
+String? fallbackAddonImageUrl({
+  String? slug,
+  String? iconKey,
+  String? id,
+}) {
+  final candidates = <String?>[
+    slug,
+    if (id != null) id.replaceFirst(RegExp('^addon-'), ''),
+    iconKey,
+  ];
+  for (final candidate in candidates) {
+    if (candidate == null || candidate.trim().isEmpty) continue;
+    final normalized = _normalizeAssetLookupKey(candidate);
+    final stem = _addonAssetStems[normalized];
+    if (stem != null) {
+      return 'asset://assets/addons/$stem@card.webp';
+    }
+  }
+  return null;
+}
+
+VenueMediaDto mapVenueMedia(
+  Map<String, dynamic> json, {
+  String? fallbackSlug,
+  String? originBaseUrl,
+}) {
   final variantsRaw = json['url_variants'] ?? json['variants'];
   final variants =
       variantsRaw is Map ? asJsonMap(variantsRaw) : const <String, dynamic>{};
-  final fallback = _firstNonEmpty([
-        variants['card'],
-        variants['thumb'],
-        variants['hero'],
-        variants['full'],
-        json['url'],
-      ]) ??
-      _fallbackCoverMedia.cardUrl;
+  final fallbackMedia = fallbackCoverMediaForSlug(fallbackSlug);
+  final rawFallback = _firstNonEmpty([
+    variants['card'],
+    variants['thumb'],
+    variants['hero'],
+    variants['full'],
+    json['url'],
+  ]);
+  final fallback = normalizeOptionalUrl(
+        rawFallback,
+        originBaseUrl: originBaseUrl,
+      ) ??
+      fallbackMedia.cardUrl;
+
+  String pickUrl(List<Object?> candidates, String defaultUrl) {
+    final raw = _firstNonEmpty(candidates);
+    return normalizeOptionalUrl(raw, originBaseUrl: originBaseUrl) ??
+        (rawFallback != null ? fallback : defaultUrl);
+  }
 
   return VenueMediaDto(
     id: (json['id'] ?? 'media').toString(),
     kind: MediaKind.fromWire((json['kind'] as String?) ?? 'photo'),
-    thumbUrl: _firstNonEmpty([variants['thumb'], fallback]) ?? fallback,
-    cardUrl: _firstNonEmpty([variants['card'], variants['thumb'], fallback]) ??
-        fallback,
-    heroUrl: _firstNonEmpty([variants['hero'], variants['full'], fallback]) ??
-        fallback,
-    fullUrl: _firstNonEmpty([variants['full'], variants['hero'], fallback]) ??
-        fallback,
-    blurhash: (json['blurhash'] as String?) ?? _fallbackCoverMedia.blurhash,
+    thumbUrl: pickUrl([variants['thumb'], rawFallback], fallbackMedia.thumbUrl),
+    cardUrl: pickUrl(
+      [variants['card'], variants['thumb'], rawFallback],
+      fallbackMedia.cardUrl,
+    ),
+    heroUrl: pickUrl(
+      [variants['hero'], variants['full'], rawFallback],
+      fallbackMedia.heroUrl,
+    ),
+    fullUrl: pickUrl(
+      [variants['full'], variants['hero'], rawFallback],
+      fallbackMedia.fullUrl,
+    ),
+    blurhash: (json['blurhash'] as String?) ?? _defaultVenueBlurhash,
     caption: json['caption'] as String?,
     sortOrder: (json['sort_order'] as num?)?.toInt() ?? 0,
     isCover: (json['is_cover'] as bool?) ?? false,
@@ -151,6 +298,7 @@ Map<String, dynamic>? _pickPrimaryRateCard(
 VenueSummaryDto mapVenueSummary(
   Map<String, dynamic> json, {
   List<Map<String, dynamic>>? rateCards,
+  String? originBaseUrl,
 }) {
   final cards = rateCards ?? asJsonMapList(json['rate_cards']);
   final primaryCard = _pickPrimaryRateCard(cards);
@@ -162,10 +310,15 @@ VenueSummaryDto mapVenueSummary(
   final fullDayPaise = (primaryCard?['full_day_paise'] as num?)?.toInt() ??
       (halfDayPaise > 0 ? halfDayPaise * 2 : 0);
 
+  final slug = (json['slug'] as String?) ?? json['id'].toString();
   final coverJson = json['cover_media'] ?? json['cover'];
   final coverMedia = coverJson is Map
-      ? mapVenueMedia(asJsonMap(coverJson))
-      : _fallbackCoverMedia;
+      ? mapVenueMedia(
+          asJsonMap(coverJson),
+          fallbackSlug: slug,
+          originBaseUrl: originBaseUrl,
+        )
+      : fallbackCoverMediaForSlug(slug);
 
   final hint = json['availability_hint'];
   final hintStatus = hint is Map ? hint['status']?.toString() : null;
@@ -174,7 +327,7 @@ VenueSummaryDto mapVenueSummary(
 
   return VenueSummaryDto(
     id: json['id'].toString(),
-    slug: (json['slug'] as String?) ?? json['id'].toString(),
+    slug: slug,
     name: (json['name'] as String?) ?? 'Campus Venue',
     category: (json['category'] as String?) ?? 'venue',
     campusLocation: (json['location_text'] as String?) ?? '',
@@ -193,15 +346,55 @@ VenueSummaryDto mapVenueSummary(
   );
 }
 
-VenueDetailDto mapVenueDetail(Map<String, dynamic> json) {
+AddonDto mapAddon(
+  Map<String, dynamic> a, {
+  String? originBaseUrl,
+}) {
+  final id = a['id'].toString();
+  final slug = _firstNonEmpty([a['slug']]);
+  final iconKey = (a['icon'] as String?) ?? 'sparkles';
+  final rawPhoto = _firstNonEmpty([a['photo_url'], a['image_url']]);
+  final imageUrl =
+      normalizeOptionalUrl(rawPhoto, originBaseUrl: originBaseUrl) ??
+          fallbackAddonImageUrl(slug: slug, iconKey: iconKey, id: id);
+
+  return AddonDto(
+    id: id,
+    slug: slug,
+    name: (a['name'] as String?) ?? '',
+    description: (a['description'] as String?) ?? '',
+    unit: AddonUnit.fromWire((a['unit'] as String?) ?? 'piece'),
+    unitPricePaise: (a['price_paise'] as num?)?.toInt() ?? 0,
+    minQty: (a['min_qty'] as num?)?.toInt() ?? 1,
+    maxQuantity: (a['max_qty'] as num?)?.toInt() ?? 100,
+    stock: (a['stock'] as num?)?.toInt(),
+    availableStock: (a['available_stock'] as num?)?.toInt(),
+    isIncluded: (a['is_included'] as bool?) ?? false,
+    basePricePaise: (a['base_price_paise'] as num?)?.toInt(),
+    priceOverridePaise: (a['price_override_paise'] as num?)?.toInt(),
+    defaultTags: List<String>.from((a['default_tags'] as List?) ?? const []),
+    iconKey: iconKey,
+    imageUrl: imageUrl,
+  );
+}
+
+VenueDetailDto mapVenueDetail(
+  Map<String, dynamic> json, {
+  String? originBaseUrl,
+}) {
   final rateCards = asJsonMapList(json['rate_cards']);
-  final summary = mapVenueSummary(json, rateCards: rateCards);
+  final summary = mapVenueSummary(
+    json,
+    rateCards: rateCards,
+    originBaseUrl: originBaseUrl,
+  );
   final primaryCard = _pickPrimaryRateCard(rateCards);
   final weekendRule = primaryCard?['weekend_rule'];
   var weekendPercent = 0;
   if (weekendRule is Map) {
     weekendPercent = ((weekendRule['percent'] ??
                 weekendRule['surcharge_percent'] ??
+                weekendRule['value'] ??
                 0) as num)
             .toInt();
   }
@@ -213,7 +406,15 @@ VenueDetailDto mapVenueDetail(Map<String, dynamic> json) {
       .where((line) => line.isNotEmpty)
       .toList(growable: false);
 
-  final media = asJsonMapList(json['media']).map(mapVenueMedia).toList();
+  final media = asJsonMapList(json['media'])
+      .map(
+        (m) => mapVenueMedia(
+          m,
+          fallbackSlug: summary.slug,
+          originBaseUrl: originBaseUrl,
+        ),
+      )
+      .toList();
   final facilities = asJsonMapList(json['facilities'])
       .map(
         (f) => FacilityDto(
@@ -224,18 +425,7 @@ VenueDetailDto mapVenueDetail(Map<String, dynamic> json) {
       )
       .toList();
   final addons = asJsonMapList(json['addons'])
-      .map(
-        (a) => AddonDto(
-          id: a['id'].toString(),
-          name: (a['name'] as String?) ?? '',
-          description: (a['description'] as String?) ?? '',
-          unit: AddonUnit.fromWire((a['unit'] as String?) ?? 'piece'),
-          unitPricePaise: (a['price_paise'] as num?)?.toInt() ?? 0,
-          maxQuantity: (a['max_qty'] as num?)?.toInt() ?? 100,
-          iconKey: (a['icon'] as String?) ?? 'sparkles',
-          imageUrl: a['photo_url'] as String?,
-        ),
-      )
+      .map((a) => mapAddon(a, originBaseUrl: originBaseUrl))
       .toList();
 
   var hoursLabel = 'Mon–Sat · 08:00 am to 08:00 pm IST';
@@ -256,10 +446,13 @@ VenueDetailDto mapVenueDetail(Map<String, dynamic> json) {
     operatingHoursLabel: hoursLabel,
     cleaningFeePaise: (json['cleaning_fee_paise'] as num?)?.toInt() ?? 0,
     weekendSurchargePercent: weekendPercent,
-    media: media.isNotEmpty ? media : [summary.coverMedia],
+    media: media.isNotEmpty
+        ? media
+        : fallbackGalleryMediaForSlug(summary.slug),
     facilities: facilities,
     addons: addons,
-    needsPrincipalAlways: tags.contains('principal_always'),
+    needsPrincipalAlways:
+        tags.contains('principal_always') || tags.contains('needs_principal'),
   );
 }
 
@@ -328,7 +521,10 @@ PriceQuoteDto mapPriceQuote(Map<String, dynamic> json) {
   );
 }
 
-BookingSummaryDto mapBookingSummary(Map<String, dynamic> json) {
+BookingSummaryDto mapBookingSummary(
+  Map<String, dynamic> json, {
+  String? originBaseUrl,
+}) {
   final eventDetails = json['event_details'] is Map
       ? asJsonMap(json['event_details'])
       : const <String, dynamic>{};
@@ -341,6 +537,11 @@ BookingSummaryDto mapBookingSummary(Map<String, dynamic> json) {
           ?.map((e) => e.toString())
           .toList() ??
       const <String>[];
+  final explicitThumb = normalizeOptionalUrl(
+    _firstNonEmpty([json['venue_thumb_url']]),
+    originBaseUrl: originBaseUrl,
+  );
+  final venueSlug = _firstNonEmpty([json['venue_slug']]);
 
   return BookingSummaryDto(
     id: (json['id'] ?? json['booking_id'] ?? '').toString(),
@@ -351,6 +552,7 @@ BookingSummaryDto mapBookingSummary(Map<String, dynamic> json) {
           json['event_title'],
           json['title'],
           eventDetails['title'],
+          eventDetails['event_name'],
         ]) ??
         'Campus Event',
     renterName: _firstNonEmpty([
@@ -373,11 +575,18 @@ BookingSummaryDto mapBookingSummary(Map<String, dynamic> json) {
     escalationReason: escReasons.isNotEmpty
         ? escReasons.first
         : (sla['label'] as String?),
+    venueThumbUrl: explicitThumb ??
+        (venueSlug != null
+            ? fallbackCoverMediaForSlug(venueSlug).cardUrl
+            : null),
   );
 }
 
-BookingDetailDto mapBookingDetail(Map<String, dynamic> json) {
-  final summary = mapBookingSummary(json);
+BookingDetailDto mapBookingDetail(
+  Map<String, dynamic> json, {
+  String? originBaseUrl,
+}) {
+  final summary = mapBookingSummary(json, originBaseUrl: originBaseUrl);
   final eventDetails = json['event_details'] is Map
       ? asJsonMap(json['event_details'])
       : const <String, dynamic>{};
@@ -528,8 +737,9 @@ FormDefinitionDto mapFormDefinition(FormKey key, Map<String, dynamic> json) {
 }
 
 CustomiserRecommendationDto mapCustomiserRecommendation(
-  Map<String, dynamic> json,
-) {
+  Map<String, dynamic> json, {
+  String? originBaseUrl,
+}) {
   final venueJson = json['venue'] is Map
       ? asJsonMap(json['venue'])
       : const <String, dynamic>{};
@@ -540,7 +750,7 @@ CustomiserRecommendationDto mapCustomiserRecommendation(
       .toList();
 
   return CustomiserRecommendationDto(
-    venue: mapVenueSummary(venueJson),
+    venue: mapVenueSummary(venueJson, originBaseUrl: originBaseUrl),
     matchPercentage: (json['match_percent'] as num?)?.toInt() ?? 0,
     reasons: List<String>.from((json['reasons'] as List?) ?? const []),
     estimatedTotalPaise: (json['estimated_cost_paise'] as num?)?.toInt() ?? 0,
@@ -551,7 +761,10 @@ CustomiserRecommendationDto mapCustomiserRecommendation(
   );
 }
 
-StaffDashboardDto mapStaffDashboard(Map<String, dynamic> json) {
+StaffDashboardDto mapStaffDashboard(
+  Map<String, dynamic> json, {
+  String? originBaseUrl,
+}) {
   final rawKpis = json['kpis'] is Map
       ? asJsonMap(json['kpis'])
       : const <String, dynamic>{};
@@ -580,10 +793,10 @@ StaffDashboardDto mapStaffDashboard(Map<String, dynamic> json) {
   }
 
   final waiting = asJsonMapList(json['waiting_longer_than_sla'])
-      .map(mapBookingSummary)
+      .map((b) => mapBookingSummary(b, originBaseUrl: originBaseUrl))
       .toList();
   final today = asJsonMapList(json['todays_schedule'])
-      .map(mapBookingSummary)
+      .map((b) => mapBookingSummary(b, originBaseUrl: originBaseUrl))
       .toList();
 
   final exec = (json['executive_summary'] as String?) ??
@@ -601,8 +814,21 @@ StaffDashboardDto mapStaffDashboard(Map<String, dynamic> json) {
 MediaUploadTicketDto mapMediaUploadTicket(
   Map<String, dynamic> json, {
   required String defaultContentType,
+  String? originBaseUrl,
 }) {
-  final uploadUrl = (json['upload_url'] as String?) ?? '';
+  final rawUploadUrl = (json['upload_url'] as String?) ?? '';
+  final uploadUrl = normalizeOptionalUrl(
+        rawUploadUrl,
+        originBaseUrl: originBaseUrl,
+      ) ??
+      rawUploadUrl;
+  final rawPublicUrl =
+      _firstNonEmpty([json['public_url']]) ?? rawUploadUrl.split('?').first;
+  final publicUrl = normalizeOptionalUrl(
+        rawPublicUrl,
+        originBaseUrl: originBaseUrl,
+      ) ??
+      rawPublicUrl;
   final headersRaw = json['headers'] is Map
       ? asJsonMap(json['headers'])
       : const <String, dynamic>{};
@@ -614,7 +840,141 @@ MediaUploadTicketDto mapMediaUploadTicket(
   return MediaUploadTicketDto(
     uploadId: (json['storage_key'] as String?) ?? '',
     presignedPutUrl: uploadUrl,
-    publicUrl: (json['public_url'] as String?) ?? uploadUrl.split('?').first,
+    publicUrl: publicUrl,
     headers: headers,
+  );
+}
+
+UserProfileDto mapUserProfile(
+  Map<String, dynamic> json, {
+  String? originBaseUrl,
+}) {
+  final userMap =
+      json['user'] is Map ? asJsonMap(json['user']) : json;
+  final profileMap =
+      json['profile'] is Map ? asJsonMap(json['profile']) : json;
+  final rawExtra =
+      profileMap['extra'] ?? json['extra'] ?? json['extra_answers'];
+  final extra = rawExtra is Map
+      ? rawExtra.map((k, v) => MapEntry(k.toString(), v))
+      : const <String, dynamic>{};
+
+  return UserProfileDto(
+    id: (userMap['id'] ?? json['user_id'] ?? '').toString(),
+    name: _firstNonEmpty([
+          userMap['full_name'],
+          userMap['name'],
+          json['full_name'],
+          json['name'],
+        ]) ??
+        '',
+    email: userMap['email'] as String?,
+    phone: userMap['phone'] as String?,
+    renterType: RenterType.fromWire(
+      (userMap['renter_type'] as String?) ?? 'external_organisation',
+    ),
+    organisationName: _firstNonEmpty([
+      profileMap['organisation'],
+      profileMap['organisation_name'],
+      json['organisation'],
+      json['organisation_name'],
+    ]),
+    profession: _firstNonEmpty([profileMap['profession'], json['profession']]),
+    organisationDescription: _firstNonEmpty([
+      profileMap['org_description'],
+      profileMap['organisation_description'],
+      json['org_description'],
+      json['organisation_description'],
+    ]),
+    gstin: _firstNonEmpty([profileMap['gstin'], json['gstin']]),
+    billingStateCode: _firstNonEmpty([
+      profileMap['billing_state_code'],
+      json['billing_state_code'],
+    ]),
+    billingStateName: _firstNonEmpty([
+      profileMap['billing_state_name'],
+      json['billing_state_name'],
+    ]),
+    billingAddress: _firstNonEmpty([
+      profileMap['billing_address'],
+      json['billing_address'],
+    ]),
+    photoUrl: normalizeOptionalUrl(
+      _firstNonEmpty([
+        profileMap['photo_url'],
+        profileMap['avatar_url'],
+        json['photo_url'],
+        json['avatar_url'],
+      ]),
+      originBaseUrl: originBaseUrl,
+    ),
+    bannerUrl: normalizeOptionalUrl(
+      _firstNonEmpty([
+        profileMap['banner_url'],
+        profileMap['custom_banner_url'],
+        json['banner_url'],
+        json['custom_banner_url'],
+      ]),
+      originBaseUrl: originBaseUrl,
+    ),
+    locale: (userMap['locale'] as String?) ?? 'en',
+    isVerified: (userMap['is_verified'] as bool?) ?? false,
+    extra: extra,
+  );
+}
+
+DocumentRecordDto mapDocumentRecord(
+  Map<String, dynamic> json, {
+  String? originBaseUrl,
+}) {
+  return DocumentRecordDto(
+    id: (json['id'] ?? '').toString(),
+    kind: DocumentKind.fromWire((json['kind'] as String?) ?? 'other'),
+    fileName: _firstNonEmpty([json['filename'], json['file_name']]) ??
+        'document.pdf',
+    contentType:
+        _firstNonEmpty([json['mime'], json['content_type']]) ?? 'application/pdf',
+    byteSize: ((json['size'] ?? json['byte_size']) as num?)?.toInt() ?? 0,
+    status: DocumentStatus.fromWire((json['status'] as String?) ?? 'pending'),
+    createdAtUtc: _parseUtcDate(json['created_at'] ?? json['uploaded_at_iso']),
+    storageKey: _firstNonEmpty([json['storage_key']]),
+    downloadUrl: normalizeOptionalUrl(
+      _firstNonEmpty([
+        json['download_url'],
+        json['preview_url'],
+        json['public_url'],
+        json['url'],
+      ]),
+      originBaseUrl: originBaseUrl,
+    ),
+    rejectionReason: _firstNonEmpty([json['rejection_reason']]),
+    bookingId: _firstNonEmpty([json['booking_id']]),
+  );
+}
+
+UploadedUserMediaDto mapUploadedUserMedia(
+  Map<String, dynamic> json, {
+  required String fallbackPurpose,
+  String? originBaseUrl,
+}) {
+  final variants = json['url_variants'] is Map
+      ? asJsonMap(json['url_variants'])
+      : const <String, dynamic>{};
+  final rawUrl = _firstNonEmpty([
+        json['public_url'],
+        json['url'],
+        variants['card'],
+        variants['hero'],
+        variants['thumb'],
+      ]) ??
+      '';
+  final normalizedUrl =
+      normalizeOptionalUrl(rawUrl, originBaseUrl: originBaseUrl) ?? rawUrl;
+  return UploadedUserMediaDto(
+    storageKey: _firstNonEmpty([json['storage_key']]) ?? normalizedUrl,
+    publicUrl: normalizedUrl,
+    purpose: _firstNonEmpty([json['purpose']]) ?? fallbackPurpose,
+    mime: _firstNonEmpty([json['mime'], json['content_type']]),
+    byteSize: ((json['size_bytes'] ?? json['size']) as num?)?.toInt(),
   );
 }

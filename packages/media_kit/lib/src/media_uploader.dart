@@ -1,13 +1,34 @@
-import 'dart:typed_data';
-
 import 'package:api_client/api_client.dart';
 import 'package:core/core.dart';
 import 'package:design_system/design_system.dart';
 import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:media_kit/src/platform_file_io_stub.dart'
+    if (dart.library.io) 'package:media_kit/src/platform_file_io.dart';
 import 'package:media_kit/src/sjb_network_image.dart';
+
+/// Resolves exact MIME type from [fileName] extension.
+String detectMimeTypeFromFileName(
+  String fileName, {
+  String fallback = 'image/jpeg',
+}) {
+  final dot = fileName.lastIndexOf('.');
+  if (dot < 0 || dot == fileName.length - 1) return fallback;
+  final ext = fileName.substring(dot + 1).toLowerCase();
+  return switch (ext) {
+    'png' => 'image/png',
+    'jpg' || 'jpeg' => 'image/jpeg',
+    'webp' => 'image/webp',
+    'pdf' => 'application/pdf',
+    'doc' => 'application/msword',
+    'docx' =>
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    _ => fallback,
+  };
+}
 
 @immutable
 class UploadedMediaItem {
@@ -51,6 +72,10 @@ class UploadedMediaItem {
 }
 
 /// Presigned PUT upload coordinator against MinIO/S3 tickets from [MediaRepository].
+///
+/// Internally executes raw presigned PUT requests using an unauthenticated [Dio]
+/// instance (sharing `dio.httpClientAdapter`) so `AuthRefreshInterceptor` and
+/// `Authorization` headers never break MinIO AWSv4 signatures.
 class PresignedUploadService {
   PresignedUploadService({
     required this.mediaRepository,
@@ -60,11 +85,22 @@ class PresignedUploadService {
   final MediaRepository mediaRepository;
   final Dio dio;
 
+  Dio _buildRawPutDio() {
+    return Dio(
+      BaseOptions(
+        connectTimeout: dio.options.connectTimeout,
+        sendTimeout: dio.options.sendTimeout,
+        receiveTimeout: dio.options.receiveTimeout,
+      ),
+    )..httpClientAdapter = dio.httpClientAdapter;
+  }
+
   Future<Result<UploadedMediaItem, AppFailure>> uploadBytes({
     required String fileName,
     required String contentType,
     required Uint8List bytes,
     bool isPrivateDocument = false,
+    String? purpose,
     void Function(double progress)? onProgress,
   }) async {
     final ticketRes = await mediaRepository.createUploadTicket(
@@ -72,21 +108,26 @@ class PresignedUploadService {
       contentType: contentType,
       byteSize: bytes.length,
       isPrivateDocument: isPrivateDocument,
+      purpose: purpose,
     );
 
     return ticketRes.fold(
       err: Result.err,
       ok: (ticket) async {
         try {
-          await dio.put<void>(
+          final putHeaders = <String, dynamic>{
+            for (final entry in ticket.headers.entries)
+              if (entry.key.toLowerCase() != 'authorization')
+                entry.key: entry.value,
+            Headers.contentTypeHeader: contentType,
+            Headers.contentLengthHeader: bytes.length,
+          };
+
+          final rawPutDio = _buildRawPutDio();
+          await rawPutDio.put<void>(
             ticket.presignedPutUrl,
             data: Stream.fromIterable([bytes]),
-            options: Options(
-              headers: {
-                ...ticket.headers,
-                Headers.contentLengthHeader: bytes.length,
-              },
-            ),
+            options: Options(headers: putHeaders),
             onSendProgress: (sent, total) {
               if (total > 0) {
                 onProgress?.call((sent / total).clamp(0.0, 1.0));
@@ -111,7 +152,7 @@ class PresignedUploadService {
 }
 
 /// Reusable picker + progress-ring uploader for venue images or booking documents (PDF/images).
-class MediaUploadPicker extends StatelessWidget {
+class MediaUploadPicker extends StatefulWidget {
   const MediaUploadPicker({
     required this.onFilesPicked,
     this.allowDocuments = false,
@@ -126,14 +167,72 @@ class MediaUploadPicker extends StatelessWidget {
   final String label;
   final String subtitle;
 
+  @override
+  State<MediaUploadPicker> createState() => _MediaUploadPickerState();
+}
+
+class _MediaUploadPickerState extends State<MediaUploadPicker> {
+  Future<void> _pickFromCamera() async {
+    try {
+      final picker = ImagePicker();
+      final file = await picker.pickImage(
+        source: ImageSource.camera,
+        imageQuality: 90,
+      );
+      if (file == null) return;
+      final bytes = await file.readAsBytes();
+      final name = file.name.isEmpty ? 'capture.jpg' : file.name;
+      widget.onFilesPicked([
+        (
+          name: name,
+          mime: detectMimeTypeFromFileName(name),
+          bytes: bytes,
+        ),
+      ]);
+    } on Exception {
+      _notifyCameraUnavailable();
+    }
+  }
+
+  void _notifyCameraUnavailable() {
+    if (!mounted) return;
+    AppToast.show(
+      context,
+      message: 'Camera unavailable on this device. Choose Gallery or Files.',
+    );
+  }
+
   Future<void> _pickFromGallery() async {
-    final picker = ImagePicker();
-    final file = await picker.pickImage(source: ImageSource.gallery);
-    if (file == null) return;
-    final bytes = await file.readAsBytes();
-    onFilesPicked([
-      (name: file.name, mime: 'image/webp', bytes: bytes),
-    ]);
+    try {
+      final picker = ImagePicker();
+      final file = await picker.pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 92,
+      );
+      if (file == null) return;
+      final bytes = await file.readAsBytes();
+      final name = file.name.isEmpty ? 'photo.jpg' : file.name;
+      widget.onFilesPicked([
+        (
+          name: name,
+          mime: detectMimeTypeFromFileName(name),
+          bytes: bytes,
+        ),
+      ]);
+    } on PlatformException catch (err) {
+      if (!mounted) return;
+      AppToast.show(
+        context,
+        message: err.message ?? 'Could not open photo library.',
+        tone: AppToastTone.warning,
+      );
+    } on MissingPluginException {
+      if (!mounted) return;
+      AppToast.show(
+        context,
+        message: 'Photo library unavailable here. Use Choose File instead.',
+      );
+    }
   }
 
   Future<void> _pickFile() async {
@@ -141,19 +240,25 @@ class MediaUploadPicker extends StatelessWidget {
       allowMultiple: true,
       withData: true,
       type: FileType.custom,
-      allowedExtensions: allowDocuments
-          ? const ['pdf', 'png', 'jpg', 'jpeg', 'webp']
+      allowedExtensions: widget.allowDocuments
+          ? const ['pdf', 'png', 'jpg', 'jpeg', 'webp', 'doc', 'docx']
           : const ['png', 'jpg', 'jpeg', 'webp'],
     );
     if (res == null) return;
     final picked = <({String name, String mime, Uint8List bytes})>[];
     for (final f in res.files) {
-      if (f.bytes == null) continue;
-      final ext = (f.extension ?? 'webp').toLowerCase();
-      final mime = ext == 'pdf' ? 'application/pdf' : 'image/$ext';
-      picked.add((name: f.name, mime: mime, bytes: f.bytes!));
+      var bytes = f.bytes;
+      if (bytes == null && f.path != null) {
+        bytes = await readFileBytesAtPath(f.path!);
+      }
+      if (bytes == null) continue;
+      final mime = detectMimeTypeFromFileName(
+        f.name,
+        fallback: widget.allowDocuments ? 'application/pdf' : 'image/jpeg',
+      );
+      picked.add((name: f.name, mime: mime, bytes: bytes));
     }
-    if (picked.isNotEmpty) onFilesPicked(picked);
+    if (picked.isNotEmpty) widget.onFilesPicked(picked);
   }
 
   @override
@@ -174,14 +279,18 @@ class MediaUploadPicker extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           AppIcon(
-            allowDocuments ? AppIcons.file : AppIcons.upload,
+            widget.allowDocuments ? AppIcons.file : AppIcons.upload,
             size: 28,
             color: c.isDark ? c.brass500 : c.navy900,
           ),
           SizedBox(height: s.sm),
-          Text(label, style: t.bodyLarge.semibold),
+          Text(widget.label, style: t.bodyLarge.semibold),
           SizedBox(height: s.xxs),
-          Text(subtitle, style: t.caption),
+          Text(
+            widget.subtitle,
+            style: t.caption,
+            textAlign: TextAlign.center,
+          ),
           SizedBox(height: s.md),
           Wrap(
             spacing: s.sm,
@@ -189,16 +298,21 @@ class MediaUploadPicker extends StatelessWidget {
             alignment: WrapAlignment.center,
             children: [
               AppPrimaryButton(
-                label: allowDocuments ? 'Choose files' : 'Browse files',
-                leadingIcon: AppIcons.folder,
+                label: 'Camera',
+                leadingIcon: AppIcons.camera,
+                onPressed: _pickFromCamera,
+              ),
+              AppSecondaryButton(
+                label: 'Gallery',
+                leadingIcon: AppIcons.image,
+                onPressed: _pickFromGallery,
+              ),
+              AppSecondaryButton(
+                label: widget.allowDocuments ? 'Choose File / PDF' : 'Files',
+                leadingIcon:
+                    widget.allowDocuments ? AppIcons.file : AppIcons.folder,
                 onPressed: _pickFile,
               ),
-              if (!allowDocuments)
-                AppSecondaryButton(
-                  label: 'Photo library',
-                  leadingIcon: AppIcons.image,
-                  onPressed: _pickFromGallery,
-                ),
             ],
           ),
         ],

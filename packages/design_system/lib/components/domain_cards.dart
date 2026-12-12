@@ -174,7 +174,7 @@ class _VenueCardState extends State<VenueCard> {
                             Expanded(
                               child: Text(
                                 'Available on selected date',
-                                style: t.caption.withColor(c.brass500),
+                                style: t.caption.semibold.withColor(c.brassInk),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
@@ -237,30 +237,41 @@ class AppMetaTag extends StatelessWidget {
   }
 }
 
-/// Add-on selection row with 56 px visual tile, unit price, brass left rule when selected, and flip stepper.
+/// Add-on selection row with 64 px rounded thumbnail, unit price in brassInk, optional
+/// stock/included pills, tap ripple for detail preview, and direct-entry flip stepper.
 class AddonRow extends StatelessWidget {
   const AddonRow({
     required this.title,
     required this.unitPricePaise,
-    required this.unitLabel,
     required this.quantity,
     required this.onQuantityChanged,
+    this.unitLabel,
     this.description,
     this.icon = AppIcons.chair,
     this.thumbnail,
     this.maxQuantity = 500,
+    this.minQuantity = 1,
+    this.stockBadge,
+    this.isIncluded = false,
+    this.stepPresetsTrigger,
+    this.onTap,
     super.key,
   });
 
   final String title;
   final String? description;
   final int unitPricePaise;
-  final String unitLabel;
+  final String? unitLabel;
   final int quantity;
   final ValueChanged<int> onQuantityChanged;
   final AppIcons icon;
   final Widget? thumbnail;
   final int maxQuantity;
+  final int minQuantity;
+  final String? stockBadge;
+  final bool isIncluded;
+  final int? stepPresetsTrigger;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -269,74 +280,164 @@ class AddonRow extends StatelessWidget {
     final s = context.space;
     final r = context.radii;
     final selected = quantity > 0;
+    final effectiveMin = minQuantity.clamp(1, maxQuantity < 1 ? 1 : maxQuantity);
+    final presetThreshold = stepPresetsTrigger ?? 20;
+
+    final unitSuffix =
+        unitLabel != null && unitLabel!.trim().isNotEmpty ? ' / $unitLabel' : '';
+    final priceLabel = isIncluded && unitPricePaise == 0
+        ? 'Included with venue'
+        : isIncluded
+            ? 'Included · extra ${formatInrFromPaise(unitPricePaise)}$unitSuffix'
+            : '${formatInrFromPaise(unitPricePaise)}$unitSuffix';
+
+    final thumb = Container(
+      width: 64,
+      height: 64,
+      decoration: BoxDecoration(
+        color: c.ivory100,
+        borderRadius: r.smBorder,
+        border: Border.all(color: c.line),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: thumbnail ??
+          Center(
+            child: AppIcon(
+              icon,
+              color: c.isDark ? c.brass500 : c.navy900,
+            ),
+          ),
+    );
+
+    final details = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: s.xs,
+          runSpacing: s.xxs,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(title, style: t.body.semibold),
+            if (isIncluded)
+              Container(
+                padding: EdgeInsets.symmetric(horizontal: s.xs, vertical: 2),
+                decoration: BoxDecoration(
+                  color: c.successSoft,
+                  borderRadius: r.fullBorder,
+                ),
+                child: Text(
+                  'Included',
+                  style: t.caption.semibold.withColor(c.successInk),
+                ),
+              ),
+            if (stockBadge != null && stockBadge!.trim().isNotEmpty)
+              Container(
+                padding: EdgeInsets.symmetric(horizontal: s.xs, vertical: 2),
+                decoration: BoxDecoration(
+                  color: c.warningSoft,
+                  borderRadius: r.fullBorder,
+                ),
+                child: Text(
+                  stockBadge!,
+                  style: t.caption.semibold.withColor(c.warningInk),
+                ),
+              ),
+          ],
+        ),
+        if (description != null && description!.trim().isNotEmpty) ...[
+          SizedBox(height: s.xxs),
+          Text(
+            description!,
+            style: t.caption,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
+        SizedBox(height: s.xxs),
+        Text(
+          priceLabel,
+          style: t.caption.semibold.tabular.withColor(
+            isIncluded && unitPricePaise == 0 ? c.successInk : c.brassInk,
+          ),
+        ),
+      ],
+    );
+
+    final stepper = QuantityFlipStepper(
+      value: quantity,
+      max: maxQuantity,
+      minNonZero: effectiveMin,
+      allowQuickPresets: maxQuantity >= presetThreshold,
+      unitPricePaise: unitPricePaise,
+      onChanged: onQuantityChanged,
+    );
 
     return AnimatedContainer(
       duration: context.motion.fast,
       curve: context.motion.curveStandard,
-      padding: EdgeInsets.all(s.md),
       decoration: BoxDecoration(
         color: selected ? c.brass100.withValues(alpha: 0.35) : c.surface,
         borderRadius: r.mdBorder,
         border: Border.all(color: selected ? c.brass500 : c.line),
       ),
-      child: Row(
-        children: [
-          AnimatedContainer(
-            duration: context.motion.fast,
-            width: 3,
-            height: 44,
-            margin: EdgeInsets.only(right: s.sm),
-            decoration: BoxDecoration(
-              color: selected ? c.brass500 : Colors.transparent,
-              borderRadius: r.fullBorder,
-            ),
-          ),
-          Container(
-            width: 56,
-            height: 56,
-            decoration: BoxDecoration(
-              color: c.ivory100,
-              borderRadius: r.smBorder,
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: thumbnail ??
-                Center(
-                  child: AppIcon(
-                    icon,
-                    color: c.isDark ? c.brass500 : c.navy900,
+      clipBehavior: Clip.antiAlias,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: r.mdBorder,
+          child: Padding(
+            padding: EdgeInsets.all(s.md),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final rule = AnimatedContainer(
+                  duration: context.motion.fast,
+                  width: 3,
+                  height: 48,
+                  margin: EdgeInsets.only(right: s.sm),
+                  decoration: BoxDecoration(
+                    color: selected ? c.brass500 : Colors.transparent,
+                    borderRadius: r.fullBorder,
                   ),
-                ),
-          ),
-          SizedBox(width: s.md),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: t.body.semibold),
-                if (description != null) ...[
-                  SizedBox(height: s.xxs),
-                  Text(
-                    description!,
-                    style: t.caption,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-                SizedBox(height: s.xxs),
-                Text(
-                  '${formatInrFromPaise(unitPricePaise)} / $unitLabel',
-                  style: t.caption.semibold.tabular.withColor(c.brass500),
-                ),
-              ],
+                );
+
+                if (constraints.maxWidth < 420) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          rule,
+                          thumb,
+                          SizedBox(width: s.md),
+                          Expanded(child: details),
+                        ],
+                      ),
+                      SizedBox(height: s.sm),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: stepper,
+                      ),
+                    ],
+                  );
+                }
+
+                return Row(
+                  children: [
+                    rule,
+                    thumb,
+                    SizedBox(width: s.md),
+                    Expanded(child: details),
+                    SizedBox(width: s.sm),
+                    stepper,
+                  ],
+                );
+              },
             ),
           ),
-          SizedBox(width: s.sm),
-          QuantityFlipStepper(
-            value: quantity,
-            max: maxQuantity,
-            onChanged: onQuantityChanged,
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -483,8 +584,8 @@ class KpiTile extends StatelessWidget {
                   SizedBox(height: s.xs),
                   Text(
                     deltaLabel!,
-                    style: t.caption.withColor(
-                      deltaPositive ? c.success : c.danger,
+                    style: t.caption.semibold.withColor(
+                      deltaPositive ? c.successInk : c.dangerInk,
                     ),
                   ),
                 ],
@@ -599,7 +700,7 @@ class ApprovalCard extends StatelessWidget {
                           AppIcon(
                             AppIcons.shieldCheck,
                             size: 14,
-                            color: c.brass500,
+                            color: c.brassInk,
                           ),
                           SizedBox(width: s.xxs),
                           Flexible(
@@ -615,12 +716,12 @@ class ApprovalCard extends StatelessWidget {
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      AppIcon(AppIcons.clock, size: 14, color: c.warning),
+                      AppIcon(AppIcons.clock, size: 14, color: c.warningInk),
                       SizedBox(width: s.xxs),
                       Flexible(
                         child: Text(
                           waitingLabel,
-                          style: t.caption.semibold.withColor(c.warning),
+                          style: t.caption.semibold.withColor(c.warningInk),
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
@@ -942,7 +1043,7 @@ class BookingPassQrCard extends StatelessWidget {
                       SizedBox(height: s.xxs),
                       Text(
                         venueName,
-                        style: t.body.semibold.withColor(c.brass500),
+                        style: t.body.semibold.withColor(c.brassInk),
                       ),
                       SizedBox(height: s.xs),
                       Text(dateRangeLabel, style: t.caption.tabular),

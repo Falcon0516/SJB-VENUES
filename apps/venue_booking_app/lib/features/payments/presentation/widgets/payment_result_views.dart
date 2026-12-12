@@ -3,6 +3,7 @@ import 'package:core/core.dart';
 import 'package:design_system/design_system.dart';
 import 'package:flutter/material.dart';
 import 'package:venue_booking_app/features/booking_flow/presentation/widgets/booking_flow_assets.dart';
+import 'package:venue_booking_app/features/splash/presentation/widgets/atrium_asset_video.dart';
 
 /// Payment success view: brass ring draws (500 ms), check strokes in,
 /// INR amount settles, and the QR pass card rises with a gentle spring.
@@ -49,16 +50,19 @@ class _PaymentSuccessViewState extends State<PaymentSuccessView> {
 
     return Stack(
       children: [
-        // Architectural navy plaster backdrop with subtle arch window daylight
+        // Architectural navy plaster backdrop + glowing atrium confirmation loop
         Positioned.fill(
           child: ColoredBox(
             color: c.navy900,
             child: WindowLightOverlay(
               child: Opacity(
                 opacity: 0.45,
-                child: Image(
-                  image: AppDecorAssets.navyPlaster.fullImage(),
-                  fit: BoxFit.cover,
+                child: AtriumAssetVideoPlayer(
+                  assetPath: 'assets/videos/confirmation_atrium_glow.mp4',
+                  poster: Image(
+                    image: AppDecorAssets.navyPlaster.fullImage(),
+                    fit: BoxFit.cover,
+                  ),
                 ),
               ),
             ),
@@ -74,10 +78,34 @@ class _PaymentSuccessViewState extends State<PaymentSuccessView> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Center(
-                      child: AnimatedCheck(
-                        size: 88,
-                        ringColor: c.brass500,
-                        checkColor: c.onNavy,
+                      child: SizedBox(
+                        width: 112,
+                        height: 92,
+                        child: Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            Positioned(
+                              right: 0,
+                              bottom: 0,
+                              width: 52,
+                              height: 52,
+                              child: Opacity(
+                                opacity: 0.85,
+                                child: A08DecorAssetImage(
+                                  assetPath:
+                                      A08Assets.objectCard('wax_brass_seal'),
+                                  fallbackIcon: AppIcons.stampApproved,
+                                  darkSurface: true,
+                                ),
+                              ),
+                            ),
+                            AnimatedCheck(
+                              size: 88,
+                              ringColor: c.brass500,
+                              checkColor: c.onNavy,
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                     SizedBox(height: s.lg),

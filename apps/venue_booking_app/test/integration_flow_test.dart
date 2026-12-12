@@ -1,6 +1,6 @@
-import 'package:design_system/design_system.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:venue_booking_app/features/venues/presentation/venue_detail_page.dart';
 
 import 'test_helpers.dart';
 
@@ -47,9 +47,9 @@ void main() {
 
     expect(find.text('Check availability'), findsOneWidget);
 
-    // Record StickyPriceBar text before changing add-ons
+    // Record VenueStickyPriceBar total before changing add-ons
     final stickyBarBefore =
-        tester.widget<StickyPriceBar>(find.byType(StickyPriceBar));
+        tester.widget<VenueStickyPriceBar>(find.byType(VenueStickyPriceBar));
     final initialTotalPaise = stickyBarBefore.totalPaise;
 
     // 5. Switch to Add-ons tab and increase quantity of chairs (₹25)
@@ -62,9 +62,9 @@ void main() {
     await tester.tap(plusFinder);
     await tester.pumpAndSettle();
 
-    // 6. Verify live StickyPriceBar total increased
+    // 6. Verify live VenueStickyPriceBar total increased
     final stickyBarAfter =
-        tester.widget<StickyPriceBar>(find.byType(StickyPriceBar));
+        tester.widget<VenueStickyPriceBar>(find.byType(VenueStickyPriceBar));
     expect(stickyBarAfter.totalPaise, greaterThan(initialTotalPaise));
 
     // 7. Tap Check availability to hand off to live BookingFlowPage with prefilled params

@@ -5,6 +5,7 @@ import 'package:design_system/design_system.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:staff_console/features/shell/data/staff_console_repository.dart';
+import 'package:video_player/video_player.dart';
 
 /// Staff Console Login & 2FA Screen (`13_APP_B` §2 & `DESIGN_CONCEPT.md` §5):
 /// - Expanded split: quiet architectural navy left panel + LinenCard form right
@@ -273,15 +274,24 @@ class _StaffLoginScreenState extends ConsumerState<StaffLoginScreen> {
     final s = context.space;
     final auth = ref.watch(authControllerProvider);
     final env = ref.watch(appEnvProvider);
+    final apiConfig = ref.watch(apiConfigProvider);
+    final showDevHelpers = apiConfig.useFakeApi && env.isLocal;
     final isExpanded = context.isExpanded;
+    final isMedium = context.isMedium;
 
     final formWidget = ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 440),
-      child: LinenCard(
+      child: Container(
         padding: EdgeInsets.all(s.xl),
+        decoration: BoxDecoration(
+          color: c.surface,
+          borderRadius: context.radii.lgBorder,
+          border: Border.all(color: c.line),
+          boxShadow: context.elevation.e1,
+        ),
         child: auth.status == AuthStatus.twoFactorPending
-            ? _buildTwoFactorStep(context, auth, env)
-            : _buildCredentialsStep(context, auth, env),
+            ? _buildTwoFactorStep(context, auth, showDevHelpers)
+            : _buildCredentialsStep(context, auth, showDevHelpers),
       ),
     );
 
@@ -289,17 +299,21 @@ class _StaffLoginScreenState extends ConsumerState<StaffLoginScreen> {
       return Scaffold(
         backgroundColor: c.ivory50,
         body: SafeArea(
-          child: Center(
-            child: SingleChildScrollView(
-              padding: EdgeInsets.all(s.lg),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const BrandWordmark(showMark: true),
-                  SizedBox(height: s.lg),
-                  formWidget,
-                ],
-              ),
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(
+                  height: isMedium ? 210 : 136,
+                  child: const _StaffLoginArchitecturalPanel(bannerMode: true),
+                ),
+                Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(isMedium ? s.xl : s.lg),
+                    child: formWidget,
+                  ),
+                ),
+              ],
             ),
           ),
         ),
@@ -331,7 +345,7 @@ class _StaffLoginScreenState extends ConsumerState<StaffLoginScreen> {
   Widget _buildCredentialsStep(
     BuildContext context,
     AuthState auth,
-    AppEnv env,
+    bool showDevHelpers,
   ) {
     final c = context.colors;
     final t = context.text;
@@ -355,10 +369,11 @@ class _StaffLoginScreenState extends ConsumerState<StaffLoginScreen> {
             decoration: BoxDecoration(
               color: c.warningSoft,
               borderRadius: context.radii.smBorder,
+              border: Border.all(color: c.warningInk.withValues(alpha: 0.3)),
             ),
             child: Text(
               'Your session timed out after inactivity. Please sign in again.',
-              style: t.caption.withColor(c.warning),
+              style: t.caption.semibold.withColor(c.warningInk),
             ),
           ),
           SizedBox(height: s.md),
@@ -369,10 +384,11 @@ class _StaffLoginScreenState extends ConsumerState<StaffLoginScreen> {
             decoration: BoxDecoration(
               color: c.dangerSoft,
               borderRadius: context.radii.smBorder,
+              border: Border.all(color: c.dangerInk.withValues(alpha: 0.3)),
             ),
             child: Text(
               errMsg,
-              style: t.caption.withColor(c.danger),
+              style: t.caption.semibold.withColor(c.dangerInk),
             ),
           ),
           SizedBox(height: s.md),
@@ -413,7 +429,7 @@ class _StaffLoginScreenState extends ConsumerState<StaffLoginScreen> {
           isLoading: auth.isBusy,
           onPressed: _submitCredentials,
         ),
-        if (env.isLocal) ...[
+        if (showDevHelpers) ...[
           SizedBox(height: s.lg),
           Divider(color: c.line, height: 1),
           SizedBox(height: s.md),
@@ -449,7 +465,7 @@ class _StaffLoginScreenState extends ConsumerState<StaffLoginScreen> {
   Widget _buildTwoFactorStep(
     BuildContext context,
     AuthState auth,
-    AppEnv env,
+    bool showDevHelpers,
   ) {
     final c = context.colors;
     final t = context.text;
@@ -521,17 +537,18 @@ class _StaffLoginScreenState extends ConsumerState<StaffLoginScreen> {
             _twoFactorError = null;
           }),
         ),
-        if (env.isLocal) ...[
+        if (showDevHelpers) ...[
           SizedBox(height: s.md),
           Container(
             padding: EdgeInsets.all(s.sm),
             decoration: BoxDecoration(
               color: c.brass100,
               borderRadius: context.radii.smBorder,
+              border: Border.all(color: c.brass500.withValues(alpha: 0.45)),
             ),
             child: Text(
               'Local dev mode: enter 000000 to sign in.',
-              style: t.caption.semibold,
+              style: t.caption.semibold.withColor(c.ink),
             ),
           ),
         ],
@@ -540,16 +557,59 @@ class _StaffLoginScreenState extends ConsumerState<StaffLoginScreen> {
   }
 }
 
-/// Quiet left navy architectural panel matching `staff_login_loop_landscape.mp4`
-/// (stone surface, subtle hairline grid, drawing brass rule, institution wordmark, no marketing copy).
-class _StaffLoginArchitecturalPanel extends StatelessWidget {
-  const _StaffLoginArchitecturalPanel();
+/// Quiet left navy architectural panel running `staff_login_timeline_loop.mp4`
+/// with graceful `staff_home_stone.webp` poster fallback during init or tests.
+class _StaffLoginArchitecturalPanel extends StatefulWidget {
+  const _StaffLoginArchitecturalPanel({this.bannerMode = false});
+
+  final bool bannerMode;
+
+  @override
+  State<_StaffLoginArchitecturalPanel> createState() =>
+      _StaffLoginArchitecturalPanelState();
+}
+
+class _StaffLoginArchitecturalPanelState
+    extends State<_StaffLoginArchitecturalPanel> {
+  VideoPlayerController? _controller;
+  bool _videoReady = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _initVideo();
+  }
+
+  Future<void> _initVideo() async {
+    try {
+      final controller = VideoPlayerController.asset(
+        'assets/videos/staff_login_timeline_loop.mp4',
+      );
+      _controller = controller;
+      await controller.setLooping(true);
+      await controller.setVolume(0);
+      await controller.initialize();
+      await controller.play();
+      if (mounted) {
+        setState(() => _videoReady = true);
+      }
+    } catch (_) {
+      // Static architectural poster fallback remains visible seamlessly.
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller?.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
     final t = context.text;
     final s = context.space;
+    final reduceMotion = context.motionPrefs.reduceMotion;
 
     return ColoredBox(
       color: c.navy900,
@@ -557,15 +617,43 @@ class _StaffLoginArchitecturalPanel extends StatelessWidget {
         fit: StackFit.expand,
         children: [
           Opacity(
-            opacity: 0.35,
-            child: KenBurns(
-              child: Image.asset(
-                'assets/decor/banners/staff_home_stone.webp',
+            opacity: 0.42,
+            child: Image.asset(
+              'assets/decor/banners/staff_home_stone.webp',
+              fit: BoxFit.cover,
+              errorBuilder: (_, __, ___) => Image(
+                image: AppDecorAssets.stoneWallNavy.cardImage(),
                 fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => Image(
-                  image: AppDecorAssets.stoneWallNavy.cardImage(),
+              ),
+            ),
+          ),
+          if (_videoReady && !reduceMotion && _controller != null)
+            IgnorePointer(
+              child: Opacity(
+                opacity: 0.45,
+                child: FittedBox(
                   fit: BoxFit.cover,
+                  child: SizedBox(
+                    width: _controller!.value.size.width > 0
+                        ? _controller!.value.size.width
+                        : 1280,
+                    height: _controller!.value.size.height > 0
+                        ? _controller!.value.size.height
+                        : 720,
+                    child: VideoPlayer(_controller!),
+                  ),
                 ),
+              ),
+            ),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.bottomLeft,
+                end: Alignment.topRight,
+                colors: [
+                  c.navy950.withValues(alpha: 0.88),
+                  c.navy900.withValues(alpha: 0.42),
+                ],
               ),
             ),
           ),
@@ -575,7 +663,7 @@ class _StaffLoginArchitecturalPanel extends StatelessWidget {
             ),
           ),
           Padding(
-            padding: EdgeInsets.all(s.xxl),
+            padding: EdgeInsets.all(widget.bannerMode ? s.lg : s.xxl),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -585,16 +673,19 @@ class _StaffLoginArchitecturalPanel extends StatelessWidget {
                   animateRule: true,
                 ),
                 const Spacer(),
-                const DrawRule(),
-                SizedBox(height: s.md),
+                if (!widget.bannerMode) ...[
+                  const DrawRule(),
+                  SizedBox(height: s.md),
+                ],
                 Text(
                   'SJB Institute of Technology',
-                  style: t.h2.withColor(c.onNavy),
+                  style: (widget.bannerMode ? t.h3 : t.h2).withColor(c.onNavy),
                 ),
-                SizedBox(height: s.xs),
+                SizedBox(height: s.xxs),
                 Text(
                   'Staff Console · Kengeri, Bengaluru',
-                  style: t.body.withColor(c.onNavyMuted),
+                  style: (widget.bannerMode ? t.caption : t.body)
+                      .withColor(c.onNavyMuted),
                 ),
               ],
             ),

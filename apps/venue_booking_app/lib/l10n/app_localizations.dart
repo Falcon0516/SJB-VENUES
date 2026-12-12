@@ -145,7 +145,7 @@ abstract class AppLocalizations {
   /// No description provided for @searchHint.
   ///
   /// In en, this message translates to:
-  /// **'Search halls, capacity, or campus wings'**
+  /// **'Search halls, dates, seats...'**
   String get searchHint;
 
   /// No description provided for @featuredVenues.

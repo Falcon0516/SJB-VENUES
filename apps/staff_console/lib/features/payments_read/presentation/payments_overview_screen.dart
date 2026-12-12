@@ -5,7 +5,315 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:staff_console/features/payments_read/presentation/payments_controller.dart';
 import 'package:staff_console/features/requests/presentation/requests_controller.dart';
+import 'package:staff_console/features/shell/data/staff_console_repository.dart';
 import 'package:staff_console/features/shell/domain/staff_console_models.dart';
+import 'package:staff_console/features/shell/presentation/staff_ui_helpers.dart';
+
+/// Shared live Refund modal wired by both `PaymentsOverviewScreen` and `app_router.dart`.
+Future<void> showPaymentRefundDialog(
+  BuildContext context,
+  WidgetRef ref,
+  StaffPaymentRecord payment,
+) async {
+  final amountCtrl = TextEditingController(
+    text: (payment.amountPaise / 100).toStringAsFixed(0),
+  );
+  final reasonCtrl = TextEditingController();
+  String? err;
+  var saving = false;
+
+  await showDialog<void>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setDialogState) => AppDialog(
+        icon: AppIcons.rupee,
+        title: 'Issue refund · ${payment.bookingReference}',
+        body: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Captured amount: ${formatInrFromPaise(payment.amountPaise)}',
+              style: ctx.text.body.semibold.tabular,
+            ),
+            SizedBox(height: ctx.space.md),
+            AppTextField(
+              controller: amountCtrl,
+              label: 'Refund amount (₹)',
+              keyboardType: TextInputType.number,
+              errorText: err,
+            ),
+            SizedBox(height: ctx.space.sm),
+            AppTextArea(
+              controller: reasonCtrl,
+              label: 'Refund reason',
+              hintText: 'e.g. Cancelled per 7-day policy tier',
+              minLines: 2,
+              maxLines: 3,
+            ),
+          ],
+        ),
+        actions: [
+          AppSecondaryButton(
+            label: 'Cancel',
+            onPressed: () => Navigator.of(ctx).pop(),
+          ),
+          AppDestructiveButton(
+            label: 'Confirm refund',
+            filled: true,
+            isLoading: saving,
+            onPressed: () async {
+              final rupees = double.tryParse(amountCtrl.text.trim()) ?? 0;
+              final paise = (rupees * 100).round();
+              if (paise <= 0 || paise > payment.amountPaise) {
+                setDialogState(
+                  () => err = 'Enter an amount between ₹1 and captured total.',
+                );
+                return;
+              }
+              if (reasonCtrl.text.trim().length < 3) {
+                setDialogState(() => err = 'Enter a brief refund reason.');
+                return;
+              }
+              setDialogState(() => saving = true);
+              final auth = ref.read(authControllerProvider);
+              final res = await ref
+                  .read(staffConsoleRepositoryProvider)
+                  .refundPayment(
+                    paymentId: payment.id,
+                    amountPaise: paise,
+                    reason: reasonCtrl.text.trim(),
+                    staffMe: auth.staffMe,
+                  );
+              if (!ctx.mounted) return;
+              res.fold(
+                ok: (_) {
+                  ref.invalidate(paymentsTransactionsProvider);
+                  Navigator.of(ctx).pop();
+                  AppToast.show(
+                    context,
+                    message:
+                        'Refund of ${formatInrFromPaise(paise)} processed.',
+                    tone: AppToastTone.success,
+                  );
+                },
+                err: (f) => setDialogState(() {
+                  saving = false;
+                  err = f.message;
+                }),
+              );
+            },
+          ),
+        ],
+      ),
+    ),
+  );
+  amountCtrl.dispose();
+  reasonCtrl.dispose();
+}
+
+/// Shared live Security Deposit release modal.
+Future<void> showReleaseDepositDialog(
+  BuildContext context,
+  WidgetRef ref,
+  StaffDepositRecord deposit,
+) async {
+  final deductionCtrl = TextEditingController(text: '0');
+  final notesCtrl = TextEditingController();
+  String? err;
+  var saving = false;
+
+  await showDialog<void>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setDialogState) => AppDialog(
+        icon: AppIcons.deposit,
+        title: 'Release deposit · ${deposit.bookingReference}',
+        body: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Held deposit: ${formatInrFromPaise(deposit.amountPaise)}',
+              style: ctx.text.body.semibold.tabular,
+            ),
+            SizedBox(height: ctx.space.md),
+            AppTextField(
+              controller: deductionCtrl,
+              label: 'Deductions if any (₹)',
+              keyboardType: TextInputType.number,
+              errorText: err,
+            ),
+            SizedBox(height: ctx.space.sm),
+            AppTextArea(
+              controller: notesCtrl,
+              label: 'Inspection notes',
+              hintText: 'Hall inspected cleanly — full deposit released.',
+              minLines: 2,
+              maxLines: 3,
+            ),
+          ],
+        ),
+        actions: [
+          AppSecondaryButton(
+            label: 'Cancel',
+            onPressed: () => Navigator.of(ctx).pop(),
+          ),
+          AppPrimaryButton(
+            label: 'Release deposit',
+            isLoading: saving,
+            onPressed: () async {
+              final dedRupees = double.tryParse(deductionCtrl.text.trim()) ?? 0;
+              final dedPaise = (dedRupees * 100).round();
+              if (dedPaise < 0 || dedPaise > deposit.amountPaise) {
+                setDialogState(
+                  () => err = 'Deduction cannot exceed held deposit.',
+                );
+                return;
+              }
+              setDialogState(() => saving = true);
+              final auth = ref.read(authControllerProvider);
+              final res = await ref
+                  .read(staffConsoleRepositoryProvider)
+                  .releaseDeposit(
+                    depositId: deposit.id,
+                    deductionPaise: dedPaise,
+                    notes: notesCtrl.text.trim(),
+                    staffMe: auth.staffMe,
+                  );
+              if (!ctx.mounted) return;
+              res.fold(
+                ok: (_) {
+                  ref.invalidate(paymentsDepositsProvider);
+                  Navigator.of(ctx).pop();
+                  AppToast.show(
+                    context,
+                    message:
+                        'Released ${formatInrFromPaise(deposit.amountPaise - dedPaise)} deposit.',
+                    tone: AppToastTone.success,
+                  );
+                },
+                err: (f) => setDialogState(() {
+                  saving = false;
+                  err = f.message;
+                }),
+              );
+            },
+          ),
+        ],
+      ),
+    ),
+  );
+  deductionCtrl.dispose();
+  notesCtrl.dispose();
+}
+
+/// Shared live Invoice Reissue modal.
+Future<void> showReissueInvoiceDialog(
+  BuildContext context,
+  WidgetRef ref,
+  StaffInvoiceRecord invoice,
+) async {
+  final reasonCtrl = TextEditingController();
+  String? err;
+  var saving = false;
+
+  await showDialog<void>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setDialogState) => AppDialog(
+        icon: AppIcons.invoiceDesign,
+        title: 'Re-issue ${invoice.number}',
+        body: AppTextArea(
+          controller: reasonCtrl,
+          label: 'Reason for re-issue',
+          hintText: 'e.g. Updated organiser GSTIN or billing address.',
+          errorText: err,
+          minLines: 2,
+          maxLines: 3,
+        ),
+        actions: [
+          AppSecondaryButton(
+            label: 'Cancel',
+            onPressed: () => Navigator.of(ctx).pop(),
+          ),
+          AppPrimaryButton(
+            label: 'Re-issue invoice',
+            isLoading: saving,
+            onPressed: () async {
+              if (reasonCtrl.text.trim().length < 5) {
+                setDialogState(
+                  () => err = 'Enter at least 5 characters explaining why.',
+                );
+                return;
+              }
+              setDialogState(() => saving = true);
+              final auth = ref.read(authControllerProvider);
+              final res = await ref
+                  .read(staffConsoleRepositoryProvider)
+                  .reissueInvoice(
+                    invoiceId: invoice.id,
+                    reason: reasonCtrl.text.trim(),
+                    staffMe: auth.staffMe,
+                  );
+              if (!ctx.mounted) return;
+              res.fold(
+                ok: (_) {
+                  ref.invalidate(paymentsInvoicesProvider);
+                  Navigator.of(ctx).pop();
+                  AppToast.show(
+                    context,
+                    message: 'Invoice ${invoice.number} re-issued.',
+                    tone: AppToastTone.success,
+                  );
+                },
+                err: (f) => setDialogState(() {
+                  saving = false;
+                  err = f.message;
+                }),
+              );
+            },
+          ),
+        ],
+      ),
+    ),
+  );
+  reasonCtrl.dispose();
+}
+
+/// Shared real invoice PDF downloader saving to device Files / Downloads.
+Future<void> downloadAndSaveInvoicePdf(
+  BuildContext context,
+  WidgetRef ref,
+  StaffInvoiceRecord inv,
+) async {
+  final auth = ref.read(authControllerProvider);
+  final res = await ref
+      .read(staffConsoleRepositoryProvider)
+      .downloadInvoicePdfBytes(invoiceId: inv.id, staffMe: auth.staffMe);
+  if (!context.mounted) return;
+  await res.fold(
+    ok: (bytes) async {
+      final saver = ref.read(deviceFileSaverProvider);
+      await saveBytesWithFilesToast(
+        context,
+        saver,
+        bytes: bytes,
+        fileName: '${inv.number.isEmpty ? inv.id : inv.number}.pdf',
+        mimeType: 'application/pdf',
+        successLabel: 'Invoice ${inv.number}',
+      );
+    },
+    err: (f) async {
+      if (!context.mounted) return;
+      AppToast.show(
+        context,
+        message: f.message,
+        tone: AppToastTone.danger,
+      );
+    },
+  );
+}
 
 enum PaymentsOverviewTab {
   transactions('Transactions'),
@@ -29,6 +337,7 @@ class PaymentsOverviewScreen extends ConsumerStatefulWidget {
     this.onIssueRefund,
     this.onReleaseDeposit,
     this.onReissueInvoice,
+    this.onDownloadInvoicePdf,
     this.initialTab = PaymentsOverviewTab.transactions,
     this.isOffline = false,
     super.key,
@@ -39,6 +348,7 @@ class PaymentsOverviewScreen extends ConsumerStatefulWidget {
   final ValueChanged<StaffPaymentRecord>? onIssueRefund;
   final ValueChanged<StaffDepositRecord>? onReleaseDeposit;
   final ValueChanged<StaffInvoiceRecord>? onReissueInvoice;
+  final Future<void> Function(StaffInvoiceRecord inv)? onDownloadInvoicePdf;
   final PaymentsOverviewTab initialTab;
   final bool isOffline;
 
@@ -89,6 +399,25 @@ class _PaymentsOverviewScreenState
         canPaymentsView || auth.hasPermission(PermissionCode.depositsRelease);
     final canInvoices =
         canPaymentsView || auth.hasPermission(PermissionCode.invoicesView);
+    final canOpenBookings = auth.hasPermission(PermissionCode.bookingsView);
+    final effectiveOpenBooking = canOpenBookings ? widget.onOpenBooking : null;
+    final effectiveIssueRefund =
+        auth.hasPermission(PermissionCode.paymentsRefund)
+            ? (widget.onIssueRefund ??
+                (p) => showPaymentRefundDialog(context, ref, p))
+            : null;
+    final effectiveReleaseDeposit =
+        auth.hasPermission(PermissionCode.depositsRelease)
+            ? (widget.onReleaseDeposit ??
+                (d) => showReleaseDepositDialog(context, ref, d))
+            : null;
+    final effectiveReissueInvoice =
+        auth.hasPermission(PermissionCode.invoicesReissue)
+            ? (widget.onReissueInvoice ??
+                (inv) => showReissueInvoiceDialog(context, ref, inv))
+            : null;
+    final effectiveDownloadPdf = widget.onDownloadInvoicePdf ??
+        (inv) => downloadAndSaveInvoicePdf(context, ref, inv);
 
     final transactionsAsync = canPaymentsView
         ? ref.watch(paymentsTransactionsProvider)
@@ -184,12 +513,8 @@ class _PaymentsOverviewScreenState
                               _page = 0;
                             }),
                             onPageChanged: (p) => setState(() => _page = p),
-                            onOpenBooking: widget.onOpenBooking,
-                            onIssueRefund: auth.hasPermission(
-                              PermissionCode.paymentsRefund,
-                            )
-                                ? widget.onIssueRefund
-                                : null,
+                            onOpenBooking: effectiveOpenBooking,
+                            onIssueRefund: effectiveIssueRefund,
                             onRetry: () =>
                                 ref.invalidate(paymentsTransactionsProvider),
                           )
@@ -202,7 +527,7 @@ class _PaymentsOverviewScreenState
                         ? _PendingPaymentsSection(
                             transactionsAsync: transactionsAsync,
                             bookingsAsync: bookingsAsync,
-                            onOpenBooking: widget.onOpenBooking,
+                            onOpenBooking: effectiveOpenBooking,
                             onRetry: _refreshAll,
                           )
                         : ForbiddenStateView(
@@ -216,8 +541,8 @@ class _PaymentsOverviewScreenState
                             canRelease: auth.hasPermission(
                               PermissionCode.depositsRelease,
                             ),
-                            onReleaseDeposit: widget.onReleaseDeposit,
-                            onOpenBooking: widget.onOpenBooking,
+                            onReleaseDeposit: effectiveReleaseDeposit,
+                            onOpenBooking: effectiveOpenBooking,
                             onRetry: () =>
                                 ref.invalidate(paymentsDepositsProvider),
                           )
@@ -229,12 +554,9 @@ class _PaymentsOverviewScreenState
                     PaymentsOverviewTab.invoices => canInvoices
                         ? _InvoicesSection(
                             invoicesAsync: invoicesAsync,
-                            onOpenBooking: widget.onOpenBooking,
-                            onReissueInvoice: auth.hasPermission(
-                              PermissionCode.invoicesReissue,
-                            )
-                                ? widget.onReissueInvoice
-                                : null,
+                            onOpenBooking: effectiveOpenBooking,
+                            onReissueInvoice: effectiveReissueInvoice,
+                            onDownloadPdf: effectiveDownloadPdf,
                             onRetry: () =>
                                 ref.invalidate(paymentsInvoicesProvider),
                           )
@@ -465,68 +787,73 @@ class _TransactionsSection extends StatelessWidget {
               Column(
                 children: [
                   for (final row in pageRows) ...[
-                    _HairlineBox(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  row.bookingReference,
-                                  style: t.body.semibold.tabular,
-                                ),
-                              ),
-                              StatusPill(
-                                label: _paymentStatusLabel(row.status),
-                                tone: _paymentStatusTone(row.status),
-                              ),
-                            ],
-                          ),
-                          SizedBox(height: s.xs),
-                          Text(row.venueName, style: t.bodyLarge),
-                          Text(
-                            '${row.renterName} · ${row.method.wireValue.toUpperCase()}',
-                            style: t.caption.withColor(c.inkMuted),
-                          ),
-                          SizedBox(height: s.sm),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text(
-                                formatInrFromPaise(row.amountPaise),
-                                style: t.h3.tabular,
-                              ),
-                              Text(
-                                formatDateIst(
-                                  row.capturedAtUtc ?? row.createdAtUtc,
-                                  includeYear: true,
-                                ),
-                                style: t.caption.withColor(c.inkMuted),
-                              ),
-                            ],
-                          ),
-                          if (onOpenBooking != null || onIssueRefund != null) ...[
-                            SizedBox(height: s.sm),
-                            Wrap(
-                              spacing: s.xs,
+                    InkWell(
+                      onTap: () => _showTransactionDialog(context, row),
+                      borderRadius: context.radii.mdBorder,
+                      child: _HairlineBox(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
                               children: [
-                                if (onOpenBooking != null)
-                                  AppTextButton(
-                                    label: 'Open booking',
-                                    onPressed: () =>
-                                        onOpenBooking!(row.bookingId),
+                                Expanded(
+                                  child: Text(
+                                    row.bookingReference,
+                                    style: t.body.semibold.tabular,
                                   ),
-                                if (onIssueRefund != null &&
-                                    row.status == PaymentStatus.captured)
-                                  AppSecondaryButton(
-                                    label: 'Refund',
-                                    onPressed: () => onIssueRefund!(row),
-                                  ),
+                                ),
+                                StatusPill(
+                                  label: _paymentStatusLabel(row.status),
+                                  tone: _paymentStatusTone(row.status),
+                                ),
                               ],
                             ),
+                            SizedBox(height: s.xs),
+                            Text(row.venueName, style: t.bodyLarge),
+                            Text(
+                              '${row.renterName} · ${row.method.wireValue.toUpperCase()}',
+                              style: t.caption.withColor(c.inkMuted),
+                            ),
+                            SizedBox(height: s.sm),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  formatInrFromPaise(row.amountPaise),
+                                  style: t.h3.tabular,
+                                ),
+                                Text(
+                                  formatDateIst(
+                                    row.capturedAtUtc ?? row.createdAtUtc,
+                                    includeYear: true,
+                                  ),
+                                  style: t.caption.withColor(c.inkMuted),
+                                ),
+                              ],
+                            ),
+                            if (onOpenBooking != null ||
+                                onIssueRefund != null) ...[
+                              SizedBox(height: s.sm),
+                              Wrap(
+                                spacing: s.xs,
+                                children: [
+                                  if (onOpenBooking != null)
+                                    AppTextButton(
+                                      label: 'Open booking',
+                                      onPressed: () =>
+                                          onOpenBooking!(row.bookingId),
+                                    ),
+                                  if (onIssueRefund != null &&
+                                      row.status == PaymentStatus.captured)
+                                    AppSecondaryButton(
+                                      label: 'Refund',
+                                      onPressed: () => onIssueRefund!(row),
+                                    ),
+                                ],
+                              ),
+                            ],
                           ],
-                        ],
+                        ),
                       ),
                     ),
                     SizedBox(height: s.sm),
@@ -545,13 +872,7 @@ class _TransactionsSection extends StatelessWidget {
             else
               StaffDataTable<StaffPaymentRecord>(
                 rows: pageRows,
-                onRowOpen: (row) {
-                  if (onOpenBooking != null) {
-                    onOpenBooking!(row.bookingId);
-                  } else {
-                    _showTransactionDialog(context, row);
-                  }
-                },
+                onRowOpen: (row) => _showTransactionDialog(context, row),
                 columns: [
                   StaffTableColumn(
                     label: 'Booking',
@@ -645,8 +966,9 @@ class _TransactionsSection extends StatelessWidget {
                   children: [
                     if (onIssueRefund != null &&
                         row.status == PaymentStatus.captured)
-                      AppSecondaryButton(
-                        label: 'Refund',
+                      AppIconButton(
+                        icon: AppIcons.refund,
+                        tooltip: 'Issue refund',
                         onPressed: () => onIssueRefund!(row),
                       )
                     else
@@ -683,6 +1005,33 @@ class _TransactionsSection extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          Wrap(
+            spacing: s.xs,
+            runSpacing: s.xs,
+            children: [
+              AppChoiceChip(
+                label: 'Ref ${row.bookingReference} · Copy',
+                selected: false,
+                onSelected: () => copyWithFeedback(
+                  context,
+                  row.bookingReference,
+                  label: 'Reference copied',
+                ),
+              ),
+              if (row.providerOrderId != null)
+                AppChoiceChip(
+                  label: '${row.providerOrderId!} · Copy',
+                  selected: false,
+                  onSelected: () => copyWithFeedback(
+                    context,
+                    row.providerOrderId!,
+                    label: 'Gateway order ID',
+                  ),
+                ),
+            ],
+          ),
+          SizedBox(height: s.sm),
+          _KeyValueRow(label: 'Payment ID', value: row.id),
           _KeyValueRow(label: 'Venue', value: row.venueName),
           _KeyValueRow(label: 'Organiser', value: row.renterName),
           _KeyValueRow(
@@ -696,6 +1045,7 @@ class _TransactionsSection extends StatelessWidget {
           _KeyValueRow(
             label: 'Amount',
             value: formatInrFromPaise(row.amountPaise),
+            emphasize: true,
           ),
           if (row.providerOrderId != null)
             _KeyValueRow(label: 'Gateway order', value: row.providerOrderId!),
@@ -707,6 +1057,14 @@ class _TransactionsSection extends StatelessWidget {
         ],
       ),
       actions: [
+        if (onIssueRefund != null && row.status == PaymentStatus.captured)
+          AppDestructiveButton(
+            label: 'Refund',
+            onPressed: () {
+              Navigator.of(context).pop();
+              onIssueRefund!(row);
+            },
+          ),
         if (onOpenBooking != null)
           AppSecondaryButton(
             label: 'Open booking',
@@ -798,7 +1156,7 @@ class _PendingPaymentsSection extends StatelessWidget {
           for (final b in awaitingBookings) ...[
             _PendingBookingCard(
               booking: b,
-              onOpen: onOpenBooking == null ? null : () => onOpenBooking!(b.id),
+              onOpen: () => _openPendingBookingModal(context, b),
             ),
             SizedBox(height: s.sm),
           ],
@@ -811,60 +1169,176 @@ class _PendingPaymentsSection extends StatelessWidget {
           ),
           SizedBox(height: s.sm),
           for (final tx in pendingTx) ...[
-            _HairlineBox(
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+            InkWell(
+              onTap: () => _openPendingOrderModal(context, tx),
+              borderRadius: context.radii.mdBorder,
+              child: _HairlineBox(
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Text(
+                                tx.bookingReference,
+                                style: t.body.semibold.tabular,
+                              ),
+                              SizedBox(width: s.sm),
+                              StatusPill(
+                                label: _paymentStatusLabel(tx.status),
+                                tone: _paymentStatusTone(tx.status),
+                              ),
+                            ],
+                          ),
+                          SizedBox(height: s.xxs),
+                          Text(
+                            '${tx.venueName} · ${tx.renterName}',
+                            style: t.body.withColor(c.inkMuted),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
-                        Row(
-                          children: [
-                            Text(
-                              tx.bookingReference,
-                              style: t.body.semibold.tabular,
-                            ),
-                            SizedBox(width: s.sm),
-                            StatusPill(
-                              label: _paymentStatusLabel(tx.status),
-                              tone: _paymentStatusTone(tx.status),
-                            ),
-                          ],
-                        ),
-                        SizedBox(height: s.xxs),
                         Text(
-                          '${tx.venueName} · ${tx.renterName}',
-                          style: t.body.withColor(c.inkMuted),
+                          formatInrFromPaise(tx.amountPaise),
+                          style: t.h3.tabular,
+                        ),
+                        Text(
+                          'Created ${formatRelativeTime(tx.createdAtUtc)}',
+                          style: t.caption.withColor(c.inkMuted),
                         ),
                       ],
                     ),
-                  ),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Text(
-                        formatInrFromPaise(tx.amountPaise),
-                        style: t.h3.tabular,
-                      ),
-                      Text(
-                        'Created ${formatRelativeTime(tx.createdAtUtc)}',
-                        style: t.caption.withColor(c.inkMuted),
-                      ),
-                    ],
-                  ),
-                  if (onOpenBooking != null) ...[
-                    SizedBox(width: s.md),
-                    AppTextButton(
-                      label: 'Open',
-                      onPressed: () => onOpenBooking!(tx.bookingId),
+                    SizedBox(width: s.sm),
+                    AppIcon(
+                      AppIcons.chevronRight,
+                      size: 16,
+                      color: c.inkMuted,
                     ),
                   ],
-                ],
+                ),
               ),
             ),
             SizedBox(height: s.sm),
           ],
         ],
+      ],
+    );
+  }
+
+  void _openPendingBookingModal(
+    BuildContext context,
+    StaffConsoleBooking b,
+  ) {
+    final s = context.space;
+    AppDialog.show<void>(
+      context,
+      icon: AppIcons.hourglass,
+      title: 'Awaiting payment · ${b.referenceCode}',
+      body: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          AppChoiceChip(
+            label: 'Ref ${b.referenceCode} · Copy',
+            selected: false,
+            onSelected: () => copyWithFeedback(
+              context,
+              b.referenceCode,
+              label: 'Booking reference',
+            ),
+          ),
+          SizedBox(height: s.sm),
+          _KeyValueRow(label: 'Event', value: b.eventName),
+          _KeyValueRow(label: 'Venue', value: b.venueName),
+          _KeyValueRow(label: 'Organiser', value: b.organisationName),
+          _KeyValueRow(
+            label: 'Total payable',
+            value: formatInrFromPaise(b.totalPayablePaise),
+            emphasize: true,
+          ),
+        ],
+      ),
+      actions: [
+        if (onOpenBooking != null)
+          AppSecondaryButton(
+            label: 'Open booking',
+            onPressed: () {
+              Navigator.of(context).pop();
+              onOpenBooking!(b.id);
+            },
+          ),
+        AppPrimaryButton(
+          label: 'Close',
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+      ],
+    );
+  }
+
+  void _openPendingOrderModal(BuildContext context, StaffPaymentRecord tx) {
+    final s = context.space;
+    AppDialog.show<void>(
+      context,
+      icon: AppIcons.receipt,
+      title: 'Open order · ${tx.bookingReference}',
+      body: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: s.xs,
+            runSpacing: s.xs,
+            children: [
+              AppChoiceChip(
+                label: 'Ref ${tx.bookingReference} · Copy',
+                selected: false,
+                onSelected: () => copyWithFeedback(
+                  context,
+                  tx.bookingReference,
+                  label: 'Reference copied',
+                ),
+              ),
+              if (tx.providerOrderId != null)
+                AppChoiceChip(
+                  label: '${tx.providerOrderId!} · Copy',
+                  selected: false,
+                  onSelected: () => copyWithFeedback(
+                    context,
+                    tx.providerOrderId!,
+                    label: 'Order ID copied',
+                  ),
+                ),
+            ],
+          ),
+          SizedBox(height: s.sm),
+          _KeyValueRow(label: 'Order ID', value: tx.providerOrderId ?? tx.id),
+          _KeyValueRow(label: 'Venue', value: tx.venueName),
+          _KeyValueRow(label: 'Organiser', value: tx.renterName),
+          _KeyValueRow(
+            label: 'Amount',
+            value: formatInrFromPaise(tx.amountPaise),
+            emphasize: true,
+          ),
+        ],
+      ),
+      actions: [
+        if (onOpenBooking != null)
+          AppSecondaryButton(
+            label: 'Open booking',
+            onPressed: () {
+              Navigator.of(context).pop();
+              onOpenBooking!(tx.bookingId);
+            },
+          ),
+        AppPrimaryButton(
+          label: 'Close',
+          onPressed: () => Navigator.of(context).pop(),
+        ),
       ],
     );
   }
@@ -888,8 +1362,11 @@ class _PendingBookingCard extends StatelessWidget {
     final remaining = deadline.difference(DateTime.now().toUtc());
     final urgent = remaining.inHours < 6;
 
-    return LinenCard(
-      child: Row(
+    return InkWell(
+      onTap: onOpen,
+      borderRadius: context.radii.mdBorder,
+      child: LinenCard(
+        child: Row(
         children: [
           Expanded(
             child: Column(
@@ -934,7 +1411,7 @@ class _PendingBookingCard extends StatelessWidget {
                 formatInrFromPaise(booking.totalPayablePaise),
                 style: t.h3.tabular,
               ),
-              if (onOpen != null) ...[
+                if (onOpen != null) ...[
                 SizedBox(height: s.xs),
                 AppSecondaryButton(
                   label: 'Inspect booking',
@@ -945,6 +1422,7 @@ class _PendingBookingCard extends StatelessWidget {
           ),
         ],
       ),
+    ),
     );
   }
 }
@@ -997,58 +1475,62 @@ class _DepositsDueSection extends StatelessWidget {
           return Column(
             children: [
               for (final dep in sorted) ...[
-                _HairlineBox(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              dep.bookingReference,
-                              style: t.body.semibold.tabular,
+                InkWell(
+                  onTap: () => _openDepositDetail(context, dep),
+                  borderRadius: context.radii.mdBorder,
+                  child: _HairlineBox(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                dep.bookingReference,
+                                style: t.body.semibold.tabular,
+                              ),
                             ),
-                          ),
-                          StatusPill(
-                            label: dep.isDue && dep.status == DepositStatus.held
-                                ? 'Due for release'
-                                : _depositStatusLabel(dep.status),
-                            tone: dep.isDue && dep.status == DepositStatus.held
-                                ? StatusTone.warning
-                                : _depositStatusTone(dep.status),
-                          ),
-                        ],
-                      ),
-                      SizedBox(height: s.xs),
-                      Text(dep.venueName, style: t.bodyLarge),
-                      Text(
-                        dep.renterName,
-                        style: t.caption.withColor(c.inkMuted),
-                      ),
-                      SizedBox(height: s.sm),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            formatInrFromPaise(dep.amountPaise),
-                            style: t.h3.tabular,
-                          ),
-                          Text(
-                            'Eligible ${formatDateIst(dep.eligibleAtUtc, includeYear: true)}',
-                            style: t.caption.withColor(c.inkMuted),
-                          ),
-                        ],
-                      ),
-                      if (canRelease &&
-                          onReleaseDeposit != null &&
-                          dep.status == DepositStatus.held) ...[
-                        SizedBox(height: s.sm),
-                        AppSecondaryButton(
-                          label: 'Release deposit',
-                          onPressed: () => onReleaseDeposit!(dep),
+                            StatusPill(
+                              label: dep.isDue && dep.status == DepositStatus.held
+                                  ? 'Due for release'
+                                  : _depositStatusLabel(dep.status),
+                              tone: dep.isDue && dep.status == DepositStatus.held
+                                  ? StatusTone.warning
+                                  : _depositStatusTone(dep.status),
+                            ),
+                          ],
                         ),
+                        SizedBox(height: s.xs),
+                        Text(dep.venueName, style: t.bodyLarge),
+                        Text(
+                          dep.renterName,
+                          style: t.caption.withColor(c.inkMuted),
+                        ),
+                        SizedBox(height: s.sm),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              formatInrFromPaise(dep.amountPaise),
+                              style: t.h3.tabular,
+                            ),
+                            Text(
+                              'Eligible ${formatDateIst(dep.eligibleAtUtc, includeYear: true)}',
+                              style: t.caption.withColor(c.inkMuted),
+                            ),
+                          ],
+                        ),
+                        if (canRelease &&
+                            onReleaseDeposit != null &&
+                            dep.status == DepositStatus.held) ...[
+                          SizedBox(height: s.sm),
+                          AppSecondaryButton(
+                            label: 'Release deposit',
+                            onPressed: () => onReleaseDeposit!(dep),
+                          ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ),
                 SizedBox(height: s.sm),
@@ -1059,7 +1541,7 @@ class _DepositsDueSection extends StatelessWidget {
 
         return StaffDataTable<StaffDepositRecord>(
           rows: sorted,
-          onRowOpen: (row) => onOpenBooking?.call(row.bookingId),
+          onRowOpen: (row) => _openDepositDetail(context, row),
           columns: [
             StaffTableColumn(
               label: 'Booking',
@@ -1144,6 +1626,85 @@ class _DepositsDueSection extends StatelessWidget {
       },
     );
   }
+
+  void _openDepositDetail(BuildContext context, StaffDepositRecord dep) {
+    final s = context.space;
+    AppDialog.show<void>(
+      context,
+      icon: AppIcons.deposit,
+      title: 'Security deposit · ${dep.bookingReference}',
+      body: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: s.xs,
+            runSpacing: s.xs,
+            children: [
+              AppChoiceChip(
+                label: 'Ref ${dep.bookingReference} · Copy',
+                selected: false,
+                onSelected: () => copyWithFeedback(
+                  context,
+                  dep.bookingReference,
+                  label: 'Reference copied',
+                ),
+              ),
+              AppChoiceChip(
+                label: 'ID ${dep.id} · Copy',
+                selected: false,
+                onSelected: () => copyWithFeedback(
+                  context,
+                  dep.id,
+                  label: 'Deposit ID copied',
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: s.sm),
+          _KeyValueRow(label: 'Venue', value: dep.venueName),
+          _KeyValueRow(label: 'Organiser', value: dep.renterName),
+          _KeyValueRow(
+            label: 'Held amount',
+            value: formatInrFromPaise(dep.amountPaise),
+            emphasize: true,
+          ),
+          _KeyValueRow(
+            label: 'Eligible release',
+            value: formatDateIst(dep.eligibleAtUtc, includeYear: true),
+          ),
+          _KeyValueRow(
+            label: 'Status',
+            value: _depositStatusLabel(dep.status),
+          ),
+        ],
+      ),
+      actions: [
+        if (canRelease &&
+            onReleaseDeposit != null &&
+            dep.status == DepositStatus.held)
+          AppSecondaryButton(
+            label: 'Release deposit',
+            onPressed: () {
+              Navigator.of(context).pop();
+              onReleaseDeposit!(dep);
+            },
+          ),
+        if (onOpenBooking != null)
+          AppSecondaryButton(
+            label: 'Open booking',
+            onPressed: () {
+              Navigator.of(context).pop();
+              onOpenBooking!(dep.bookingId);
+            },
+          ),
+        AppPrimaryButton(
+          label: 'Close',
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+      ],
+    );
+  }
 }
 
 class _InvoicesSection extends StatelessWidget {
@@ -1152,12 +1713,14 @@ class _InvoicesSection extends StatelessWidget {
     required this.onRetry,
     this.onOpenBooking,
     this.onReissueInvoice,
+    this.onDownloadPdf,
   });
 
   final AsyncValue<List<StaffInvoiceRecord>> invoicesAsync;
   final VoidCallback onRetry;
   final ValueChanged<String>? onOpenBooking;
   final ValueChanged<StaffInvoiceRecord>? onReissueInvoice;
+  final Future<void> Function(StaffInvoiceRecord inv)? onDownloadPdf;
 
   @override
   Widget build(BuildContext context) {
@@ -1186,46 +1749,50 @@ class _InvoicesSection extends StatelessWidget {
           return Column(
             children: [
               for (final inv in invoices) ...[
-                _HairlineBox(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              inv.number,
-                              style: t.body.semibold.tabular,
+                InkWell(
+                  onTap: () => _openInvoicePreview(context, inv),
+                  borderRadius: context.radii.mdBorder,
+                  child: _HairlineBox(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                inv.number,
+                                style: t.body.semibold.tabular,
+                              ),
                             ),
-                          ),
-                          StatusPill(
-                            label: inv.gstSplitLabel,
-                            tone: StatusTone.info,
-                          ),
-                        ],
-                      ),
-                      SizedBox(height: s.xs),
-                      Text(inv.venueName, style: t.bodyLarge),
-                      Text(
-                        '${inv.bookingReference} · ${inv.renterName}',
-                        style: t.caption.withColor(c.inkMuted),
-                      ),
-                      SizedBox(height: s.sm),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            formatInrFromPaise(inv.totalPaise),
-                            style: t.h3.tabular,
-                          ),
-                          AppSecondaryButton(
-                            label: 'View PDF',
-                            leadingIcon: AppIcons.download,
-                            onPressed: () => _openInvoicePreview(context, inv),
-                          ),
-                        ],
-                      ),
-                    ],
+                            StatusPill(
+                              label: inv.gstSplitLabel,
+                              tone: StatusTone.info,
+                            ),
+                          ],
+                        ),
+                        SizedBox(height: s.xs),
+                        Text(inv.venueName, style: t.bodyLarge),
+                        Text(
+                          '${inv.bookingReference} · ${inv.renterName}',
+                          style: t.caption.withColor(c.inkMuted),
+                        ),
+                        SizedBox(height: s.sm),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              formatInrFromPaise(inv.totalPaise),
+                              style: t.h3.tabular,
+                            ),
+                            AppSecondaryButton(
+                              label: 'View PDF',
+                              leadingIcon: AppIcons.download,
+                              onPressed: () => _openInvoicePreview(context, inv),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
                 ),
                 SizedBox(height: s.sm),
@@ -1348,6 +1915,31 @@ class _InvoicesSection extends StatelessWidget {
                 'GSTIN 29AABCS0000A1Z5 · HSN/SAC 997212',
                 style: t.caption.withColor(c.inkMuted),
               ),
+              SizedBox(height: s.xs),
+              Wrap(
+                spacing: s.xs,
+                runSpacing: s.xs,
+                children: [
+                  AppChoiceChip(
+                    label: '${inv.number} · Copy',
+                    selected: false,
+                    onSelected: () => copyWithFeedback(
+                      context,
+                      inv.number,
+                      label: 'Invoice number',
+                    ),
+                  ),
+                  AppChoiceChip(
+                    label: '${inv.bookingReference} · Copy',
+                    selected: false,
+                    onSelected: () => copyWithFeedback(
+                      context,
+                      inv.bookingReference,
+                      label: 'Booking ref',
+                    ),
+                  ),
+                ],
+              ),
               SizedBox(height: s.md),
               _HairlineBox(
                 child: Column(
@@ -1411,11 +2003,15 @@ class _InvoicesSection extends StatelessWidget {
           leadingIcon: AppIcons.download,
           onPressed: () {
             Navigator.of(context).pop();
-            AppToast.show(
-              context,
-              message: 'Prepared ${inv.number}.pdf for download.',
-              tone: AppToastTone.success,
-            );
+            if (onDownloadPdf != null) {
+              onDownloadPdf!(inv);
+            } else {
+              AppToast.show(
+                context,
+                message: 'Prepared ${inv.number}.pdf for download.',
+                tone: AppToastTone.success,
+              );
+            }
           },
         ),
       ],
@@ -1588,8 +2184,10 @@ class _KeyValueRow extends StatelessWidget {
     return Padding(
       padding: EdgeInsets.symmetric(vertical: context.space.xxs),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
+            flex: 2,
             child: Text(
               label,
               style: emphasize
@@ -1597,9 +2195,14 @@ class _KeyValueRow extends StatelessWidget {
                   : t.body.withColor(c.inkMuted),
             ),
           ),
-          Text(
-            value,
-            style: emphasize ? t.body.semibold.tabular : t.body.tabular,
+          SizedBox(width: context.space.sm),
+          Expanded(
+            flex: 3,
+            child: Text(
+              value,
+              textAlign: TextAlign.right,
+              style: emphasize ? t.body.semibold.tabular : t.body.tabular,
+            ),
           ),
         ],
       ),

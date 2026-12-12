@@ -1,12 +1,16 @@
+import 'package:api_client/api_client.dart';
 import 'package:auth/auth.dart';
 import 'package:core/core.dart';
 import 'package:design_system/design_system.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:staff_console/features/calendar/presentation/calendar_controller.dart';
 import 'package:staff_console/features/requests/presentation/requests_controller.dart';
 import 'package:staff_console/features/requests/presentation/widgets/document_preview_dialog.dart';
 import 'package:staff_console/features/requests/presentation/widgets/stamp_seal.dart';
 import 'package:staff_console/features/shell/domain/staff_console_models.dart';
+import 'package:staff_console/features/shell/presentation/staff_ui_helpers.dart';
 
 /// Request Detail & Decision Screen (F-B3) — the most important screen in Staff Console.
 ///
@@ -836,6 +840,7 @@ class _RequestDecisionScreenState extends ConsumerState<RequestDecisionScreen> {
             child: _DecisionButtonBar(
               canFinalize: canFinalize,
               isSubmitting: _isSubmitting,
+              compactSingleBar: true,
               onApprove: () => _handleApprove(booking),
               onRequestChanges: () => _handleRequestChanges(booking),
               onReject: () => _handleReject(booking),
@@ -851,6 +856,8 @@ class _RequestDecisionScreenState extends ConsumerState<RequestDecisionScreen> {
 
   void _handleOverflow(String action, StaffConsoleBooking booking) {
     switch (action) {
+      case 'reject':
+        _handleReject(booking);
       case 'conditions':
         _handleApproveWithConditions(booking);
       case 'forward':
@@ -918,12 +925,16 @@ class _StoryColumn extends StatelessWidget {
                 pastAsWaiting: booking.needsDecision,
               ),
               style: t.caption.semibold.withColor(
-                booking.needsDecision ? c.warning : c.inkMuted,
+                booking.needsDecision ? c.warningInk : c.inkMuted,
               ),
             ),
           ],
         ),
         SizedBox(height: s.md),
+
+        // 0. Venue Overview Header + Mini Day-Timeline Strip
+        _VenueOverviewHeaderCard(booking: booking),
+        SizedBox(height: s.lg),
 
         // 1. Plain-English summary sentence in large Fraunces
         Text(
@@ -931,9 +942,25 @@ class _StoryColumn extends StatelessWidget {
           style: t.h1,
         ),
         SizedBox(height: s.xs),
-        Text(
-          '${booking.referenceCode} · ${booking.eventName}',
-          style: t.bodyLarge.withColor(c.inkMuted),
+        Wrap(
+          spacing: s.xs,
+          runSpacing: s.xs,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            AppChoiceChip(
+              label: '${booking.referenceCode} · Copy ref',
+              selected: false,
+              onSelected: () => copyWithFeedback(
+                context,
+                booking.referenceCode,
+                label: 'Booking reference',
+              ),
+            ),
+            Text(
+              booking.eventName,
+              style: t.bodyLarge.withColor(c.inkMuted),
+            ),
+          ],
         ),
         SizedBox(height: s.lg),
 
@@ -1026,29 +1053,64 @@ class _StoryColumn extends StatelessWidget {
         // 3. Event details
         OpenSection(
           title: 'Event details',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _DetailRow(label: 'Event name', value: booking.eventName),
-              _DetailRow(label: 'Category', value: booking.eventType),
-              _DetailRow(
-                label: 'Attendance',
-                value:
-                    '${formatGuests(booking.attendees)} (capacity ${booking.venueCapacity})',
-              ),
-              _DetailRow(label: 'Layout', value: booking.layoutLabel),
-              _DetailRow(
-                label: 'Schedule',
-                value: formatDateTimeRangeIst(
-                  booking.startsAtUtc,
-                  booking.endsAtUtc,
+          child: Container(
+            padding: EdgeInsets.all(s.md),
+            decoration: BoxDecoration(
+              color: c.surface,
+              borderRadius: r.mdBorder,
+              border: Border.all(color: c.line),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: s.xs,
+                  runSpacing: s.xs,
+                  children: [
+                    AppChoiceChip(
+                      label: 'Ref: ${booking.referenceCode}',
+                      selected: false,
+                      onSelected: () => copyWithFeedback(
+                        context,
+                        booking.referenceCode,
+                        label: 'Reference copied',
+                      ),
+                    ),
+                    AppChoiceChip(
+                      label: 'ID: ${booking.id}',
+                      selected: false,
+                      onSelected: () => copyWithFeedback(
+                        context,
+                        booking.id,
+                        label: 'Booking ID copied',
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-              SizedBox(height: s.sm),
-              Text('Purpose', style: t.caption.semibold),
-              SizedBox(height: s.xxs),
-              Text(booking.purpose, style: t.body),
-            ],
+                SizedBox(height: s.sm),
+                _DetailRow(label: 'Event name', value: booking.eventName),
+                _DetailRow(label: 'Category', value: booking.eventType),
+                _DetailRow(
+                  label: 'Attendance',
+                  value:
+                      '${formatGuests(booking.attendees)} (capacity ${booking.venueCapacity})',
+                ),
+                _DetailRow(label: 'Layout', value: booking.layoutLabel),
+                _DetailRow(
+                  label: 'Schedule',
+                  value: formatDateTimeRangeIst(
+                    booking.startsAtUtc,
+                    booking.endsAtUtc,
+                  ),
+                ),
+                if (booking.purpose.trim().isNotEmpty) ...[
+                  SizedBox(height: s.sm),
+                  Text('Purpose', style: t.caption.semibold),
+                  SizedBox(height: s.xxs),
+                  Text(booking.purpose, style: t.body),
+                ],
+              ],
+            ),
           ),
         ),
         SizedBox(height: s.lg),
@@ -1056,7 +1118,7 @@ class _StoryColumn extends StatelessWidget {
         // 4. Documents (thumbnails opening in-page viewer)
         OpenSection(
           title: 'Documents',
-          subtitle: 'Select any attachment to inspect inside this page.',
+          subtitle: 'Tap any document to zoom, verify, or save to phone Files.',
           child: booking.documents.isEmpty
               ? Text(
                   'No supporting documents attached.',
@@ -1071,12 +1133,13 @@ class _StoryColumn extends StatelessWidget {
                         onTap: () => DocumentPreviewDialog.show(
                           context,
                           document: doc,
+                          bookingId: booking.id,
                           referenceCode: booking.referenceCode,
                           organiserName: booking.displayOrganiser,
                         ),
                         borderRadius: r.mdBorder,
                         child: Container(
-                          width: 240,
+                          width: 248,
                           padding: EdgeInsets.all(s.sm),
                           decoration: BoxDecoration(
                             color: c.surface,
@@ -1086,21 +1149,32 @@ class _StoryColumn extends StatelessWidget {
                           child: Row(
                             children: [
                               Container(
-                                width: 44,
-                                height: 44,
+                                width: 48,
+                                height: 48,
                                 decoration: BoxDecoration(
                                   color: c.ivory100,
                                   borderRadius: r.smBorder,
+                                  border: Border.all(color: c.line),
                                 ),
-                                child: Center(
-                                  child: AppIcon(
-                                    doc.mime.startsWith('image/')
-                                        ? AppIcons.image
-                                        : AppIcons.file,
-                                    size: 20,
-                                    color: c.navy900,
-                                  ),
-                                ),
+                                clipBehavior: Clip.antiAlias,
+                                child: (doc.mime.startsWith('image/') ||
+                                            isImageFileNameOrUrl(
+                                              doc.filename,
+                                              url: doc.previewUrl,
+                                            )) &&
+                                        doc.previewUrl.isNotEmpty
+                                    ? SjbNetworkImage(
+                                        url: doc.previewUrl,
+                                      )
+                                    : Center(
+                                        child: AppIcon(
+                                          doc.mime.startsWith('image/')
+                                              ? AppIcons.image
+                                              : AppIcons.file,
+                                          size: 20,
+                                          color: c.navy900,
+                                        ),
+                                      ),
                               ),
                               SizedBox(width: s.sm),
                               Expanded(
@@ -1115,12 +1189,17 @@ class _StoryColumn extends StatelessWidget {
                                     ),
                                     Text(
                                       doc.status == DocumentStatus.verified
-                                          ? 'Verified · Tap to view'
-                                          : 'Pending · Tap to view',
+                                          ? 'Verified · Tap to inspect'
+                                          : (doc.status == DocumentStatus.rejected
+                                              ? 'Rejected · Tap to inspect'
+                                              : 'Pending · Tap to verify'),
                                       style: t.caption.withColor(
                                         doc.status == DocumentStatus.verified
-                                            ? c.success
-                                            : c.warning,
+                                            ? c.successInk
+                                            : (doc.status ==
+                                                    DocumentStatus.rejected
+                                                ? c.dangerInk
+                                                : c.warningInk),
                                       ),
                                     ),
                                   ],
@@ -1162,24 +1241,37 @@ class _StoryColumn extends StatelessWidget {
                 ),
               ),
               SizedBox(height: s.sm),
-              for (final addon in booking.addons)
-                Padding(
-                  padding: EdgeInsets.symmetric(vertical: s.xxs),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          '${addon.quantity} × ${addon.name}',
-                          style: t.body,
-                        ),
+              if (booking.addons.isEmpty)
+                Text(
+                  'No optional equipment or add-ons requested.',
+                  style: t.body.withColor(c.inkMuted),
+                )
+              else
+                for (final addon in booking.addons) ...[
+                  AddonRow(
+                    title: addon.name,
+                    description:
+                        '${addon.quantity} × ${formatInrFromPaise(addon.unitPricePaise)} · Subtotal ${formatInrFromPaise(addon.totalPaise)}',
+                    unitPricePaise: addon.unitPricePaise,
+                    unitLabel: addon.unit.wireValue,
+                    quantity: addon.quantity,
+                    minQuantity: addon.quantity,
+                    maxQuantity: addon.quantity,
+                    onQuantityChanged: (_) {},
+                    thumbnail: Image.asset(
+                      staffAddonCardAsset(
+                        addon.id,
+                        addonName: addon.name,
                       ),
-                      Text(
-                        formatInrFromPaise(addon.totalPaise),
-                        style: t.body.semibold.tabular,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => Center(
+                        child: AppIcon(AppIcons.chair, color: c.brassInk),
                       ),
-                    ],
+                    ),
+                    onTap: () => _openAddonModal(context, addon),
                   ),
-                ),
+                  SizedBox(height: s.sm),
+                ],
             ],
           ),
         ),
@@ -1593,6 +1685,7 @@ class _DecisionButtonBar extends StatelessWidget {
     required this.onForwardToPrincipal,
     required this.onOverflowSelected,
     this.showOverride = false,
+    this.compactSingleBar = false,
   });
 
   final bool canFinalize;
@@ -1603,11 +1696,109 @@ class _DecisionButtonBar extends StatelessWidget {
   final VoidCallback onForwardToPrincipal;
   final ValueChanged<String> onOverflowSelected;
   final bool showOverride;
+  final bool compactSingleBar;
+
+  Future<void> _openCompactMoreSheet(BuildContext context) async {
+    final s = context.space;
+    final choice = await AppBottomSheet.show<String>(
+      context,
+      title: 'More actions',
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          AppDestructiveButton(
+            label: 'Reject request',
+            leadingIcon: AppIcons.close,
+            expanded: true,
+            onPressed: () => Navigator.of(context).pop('reject'),
+          ),
+          SizedBox(height: s.sm),
+          if (canFinalize) ...[
+            AppSecondaryButton(
+              label: 'Approve with conditions',
+              leadingIcon: AppIcons.checkCircle,
+              expanded: true,
+              onPressed: () => Navigator.of(context).pop('conditions'),
+            ),
+            SizedBox(height: s.sm),
+          ],
+          AppSecondaryButton(
+            label: 'Forward to Principal',
+            leadingIcon: AppIcons.forwardToPrincipal,
+            expanded: true,
+            onPressed: () => Navigator.of(context).pop('forward'),
+          ),
+          if (showOverride) ...[
+            SizedBox(height: s.sm),
+            AppSecondaryButton(
+              label: 'Principal override',
+              leadingIcon: AppIcons.shieldCheck,
+              expanded: true,
+              onPressed: () => Navigator.of(context).pop('override'),
+            ),
+          ],
+          SizedBox(height: s.sm),
+          AppTextButton(
+            label: 'Log a call',
+            leadingIcon: AppIcons.callLog,
+            onPressed: () => Navigator.of(context).pop('call'),
+          ),
+        ],
+      ),
+    );
+    if (choice != null) {
+      onOverflowSelected(choice);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final s = context.space;
     final c = context.colors;
+
+    if (compactSingleBar) {
+      return Row(
+        children: [
+          Expanded(
+            flex: 5,
+            child: canFinalize
+                ? AppPrimaryButton(
+                    label: 'Approve',
+                    leadingIcon: AppIcons.check,
+                    expanded: true,
+                    isLoading: isSubmitting,
+                    onPressed: onApprove,
+                  )
+                : AppPrimaryButton(
+                    label: 'Forward',
+                    leadingIcon: AppIcons.forwardToPrincipal,
+                    expanded: true,
+                    isLoading: isSubmitting,
+                    onPressed: onForwardToPrincipal,
+                  ),
+          ),
+          SizedBox(width: s.xs),
+          Expanded(
+            flex: 4,
+            child: AppSecondaryButton(
+              label: 'Changes',
+              leadingIcon: AppIcons.requestChanges,
+              expanded: true,
+              onPressed: isSubmitting ? null : onRequestChanges,
+            ),
+          ),
+          SizedBox(width: s.xs),
+          AppIconButton(
+            icon: AppIcons.moreHorizontal,
+            tooltip: 'More actions',
+            onPressed: isSubmitting
+                ? null
+                : () => _openCompactMoreSheet(context),
+          ),
+        ],
+      );
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1805,6 +1996,233 @@ class _RequestDecisionSkeleton extends StatelessWidget {
               ],
             )
           : const ApprovalCardSkeleton(),
+    );
+  }
+}
+
+void _openAddonModal(BuildContext context, StaffBookingAddonItem addon) {
+  final c = context.colors;
+  final s = context.space;
+  final assetPath = staffAddonCardAsset(addon.id, addonName: addon.name);
+
+  AppDialog.show<void>(
+    context,
+    icon: AppIcons.chair,
+    title: addon.name,
+    body: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ClipRRect(
+          borderRadius: context.radii.mdBorder,
+          child: AspectRatio(
+            aspectRatio: 16 / 10,
+            child: Image.asset(
+              assetPath,
+              fit: BoxFit.cover,
+              errorBuilder: (_, __, ___) => ColoredBox(
+                color: c.ivory100,
+                child: Center(
+                  child: AppIcon(AppIcons.chair, size: 40, color: c.brassInk),
+                ),
+              ),
+            ),
+          ),
+        ),
+        SizedBox(height: s.md),
+        _DetailRow(label: 'Quantity', value: '${addon.quantity} ${addon.unit.wireValue}'),
+        _DetailRow(
+          label: 'Unit price',
+          value: formatInrFromPaise(addon.unitPricePaise),
+        ),
+        _DetailRow(
+          label: 'Line subtotal',
+          value: formatInrFromPaise(addon.totalPaise),
+        ),
+      ],
+    ),
+    actions: [
+      AppPrimaryButton(
+        label: 'Close',
+        onPressed: () => Navigator.of(context).pop(),
+      ),
+    ],
+  );
+}
+
+class _VenueOverviewHeaderCard extends ConsumerWidget {
+  const _VenueOverviewHeaderCard({required this.booking});
+
+  final StaffConsoleBooking booking;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.colors;
+    final t = context.text;
+    final s = context.space;
+    final r = context.radii;
+
+    final bundledAsset = staffVenueCardAsset(
+      booking.venueId,
+      venueName: booking.venueName,
+    );
+    final coverUrl = (booking.venueThumbUrl?.trim().isNotEmpty ?? false)
+        ? booking.venueThumbUrl!
+        : 'asset://$bundledAsset';
+
+    final calEvents = ref.watch(staffCalendarProvider).valueOrNull?.events ??
+        const <StaffCalendarEvent>[];
+    final targetIst = toIstWallClock(booking.startsAtUtc);
+    final sameDayEvents = calEvents.where((ev) {
+      if (ev.venueId != booking.venueId) return false;
+      final evIst = toIstWallClock(ev.startsAtUtc);
+      return evIst.year == targetIst.year &&
+          evIst.month == targetIst.month &&
+          evIst.day == targetIst.day;
+    }).toList();
+
+    return Container(
+      padding: EdgeInsets.all(s.md),
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: r.mdBorder,
+        border: Border.all(color: c.line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              InkWell(
+                onTap: () => FullScreenGalleryViewer.open(
+                  context,
+                  items: [
+                    VenueMediaDto(
+                      id: 'venue-${booking.venueId}',
+                      thumbUrl: coverUrl,
+                      cardUrl: coverUrl,
+                      heroUrl: coverUrl,
+                      fullUrl: coverUrl,
+                      blurhash: '',
+                      kind: MediaKind.photo,
+                      caption: booking.venueName,
+                    ),
+                  ],
+                  captions: [booking.venueName],
+                ),
+                borderRadius: r.smBorder,
+                child: ClipRRect(
+                  borderRadius: r.smBorder,
+                  child: SizedBox(
+                    width: 64,
+                    height: 64,
+                    child: booking.venueThumbUrl != null &&
+                            booking.venueThumbUrl!.isNotEmpty
+                        ? SjbNetworkImage(
+                            url: booking.venueThumbUrl!,
+                          )
+                        : Image.asset(
+                            bundledAsset,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) => ColoredBox(
+                              color: c.ivory100,
+                              child: Center(
+                                child: AppIcon(
+                                  AppIcons.venueAdmin,
+                                  color: c.brassInk,
+                                ),
+                              ),
+                            ),
+                          ),
+                  ),
+                ),
+              ),
+              SizedBox(width: s.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(booking.venueName, style: t.h3),
+                    SizedBox(height: s.xxs),
+                    Text(
+                      formatDateTimeRangeIst(
+                        booking.startsAtUtc,
+                        booking.endsAtUtc,
+                      ),
+                      style: t.caption.tabular.withColor(c.inkMuted),
+                    ),
+                    if (booking.venueCapacity > 0) ...[
+                      SizedBox(height: s.xxs),
+                      Text(
+                        'Capacity ${booking.venueCapacity} · ${formatGuests(booking.attendees)} expected',
+                        style: t.caption.withColor(c.brassInk),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: s.sm),
+          Divider(color: c.line, height: 1),
+          SizedBox(height: s.sm),
+          Text(
+            'Day schedule strip · ${formatDateIst(booking.startsAtUtc, includeYear: true)}',
+            style: t.caption.semibold.withColor(c.inkMuted),
+          ),
+          SizedBox(height: s.xs),
+          Wrap(
+            spacing: s.xs,
+            runSpacing: s.xs,
+            children: [
+              Container(
+                padding: EdgeInsets.symmetric(horizontal: s.sm, vertical: s.xxs),
+                decoration: BoxDecoration(
+                  color: c.brass100,
+                  borderRadius: r.fullBorder,
+                  border: Border.all(color: c.brass500),
+                ),
+                child: Text(
+                  'This request · ${formatTimeIst(booking.startsAtUtc, includeIstSuffix: false)}–${formatTimeIst(booking.endsAtUtc)}',
+                  style: t.caption.semibold.tabular.withColor(c.ink),
+                ),
+              ),
+              if (sameDayEvents.isEmpty)
+                Container(
+                  padding:
+                      EdgeInsets.symmetric(horizontal: s.sm, vertical: s.xxs),
+                  decoration: BoxDecoration(
+                    color: c.successSoft,
+                    borderRadius: r.fullBorder,
+                  ),
+                  child: Text(
+                    'No adjacent events · Buffer clear',
+                    style: t.caption.semibold.withColor(c.successInk),
+                  ),
+                )
+              else
+                for (final ev in sameDayEvents.where(
+                  (e) => e.bookingId != booking.id,
+                ))
+                  Container(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: s.sm,
+                      vertical: s.xxs,
+                    ),
+                    decoration: BoxDecoration(
+                      color: c.ivory100,
+                      borderRadius: r.fullBorder,
+                      border: Border.all(color: c.line),
+                    ),
+                    child: Text(
+                      '${ev.title} (${formatTimeIst(ev.startsAtUtc, includeIstSuffix: false)}–${formatTimeIst(ev.endsAtUtc)})',
+                      style: t.caption.tabular,
+                    ),
+                  ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

@@ -493,6 +493,8 @@ async def test_protected_staff_routes_require_staff_and_permissions(
         ("POST", "/api/v1/staff/bookings/{booking_id}/notes", f"/api/v1/staff/bookings/{rand_id}/notes", {"note": "Staff note"}, super_token, finance_token),
         ("POST", "/api/v1/staff/bookings/{booking_id}/override", f"/api/v1/staff/bookings/{rand_id}/override", {"action": "force_approve", "reason": "Principal override"}, super_token, coord_token),
         ("POST", "/api/v1/staff/bookings/{booking_id}/review", f"/api/v1/staff/bookings/{rand_id}/review", None, super_token, coord_token),
+        ("GET", "/api/v1/staff/documents/{document_id}/download", f"/api/v1/staff/documents/{rand_id}/download", None, super_token, finance_token),
+        ("PATCH", "/api/v1/staff/documents/{document_id}", f"/api/v1/staff/documents/{rand_id}", {"verified": True}, super_token, coord_token),
         ("GET", "/api/v1/staff/saved-views", "/api/v1/staff/saved-views", None, super_token, finance_token),
         ("POST", "/api/v1/staff/saved-views", "/api/v1/staff/saved-views", {"name": "Pending Queue"}, super_token, finance_token),
         ("DELETE", "/api/v1/staff/saved-views/{view_id}", f"/api/v1/staff/saved-views/{rand_id}", None, super_token, finance_token),

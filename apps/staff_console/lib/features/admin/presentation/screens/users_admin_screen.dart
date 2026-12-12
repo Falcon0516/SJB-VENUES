@@ -7,6 +7,8 @@ import 'package:staff_console/bootstrap/app_bootstrap.dart';
 import 'package:staff_console/features/admin/domain/admin_models.dart';
 import 'package:staff_console/features/admin/presentation/admin_providers.dart';
 import 'package:staff_console/features/admin/presentation/widgets/admin_shared_widgets.dart';
+import 'package:staff_console/features/requests/presentation/widgets/document_preview_dialog.dart';
+import 'package:staff_console/features/shell/domain/staff_console_models.dart';
 
 /// Admin Panel — Renters & Staff Accounts Management (prompt 14 §2.8).
 class UsersAdminScreen extends ConsumerStatefulWidget {
@@ -175,7 +177,7 @@ class _UsersAdminScreenState extends ConsumerState<UsersAdminScreen> {
                                 ),
                                 SizedBox(height: s.md),
                               ],
-                              if (_selected!.documents.isNotEmpty) ...[
+                                if (_selected!.documents.isNotEmpty) ...[
                                 Text(
                                   'Verification documents',
                                   style: context.text.h3,
@@ -184,50 +186,85 @@ class _UsersAdminScreenState extends ConsumerState<UsersAdminScreen> {
                                 for (final doc in _selected!.documents)
                                   Padding(
                                     padding: EdgeInsets.only(bottom: s.xs),
-                                    child: Row(
-                                      children: [
-                                        Expanded(
-                                          child: Text(
-                                            '${doc.kind.wireValue} — ${doc.fileName}',
-                                            style: context.text.body,
+                                    child: InkWell(
+                                      onTap: () => _openKycDocModal(
+                                        context,
+                                        doc,
+                                        canEdit: canEdit,
+                                      ),
+                                      borderRadius: context.radii.smBorder,
+                                      child: Container(
+                                        padding: EdgeInsets.all(s.sm),
+                                        decoration: BoxDecoration(
+                                          color: context.colors.surface,
+                                          borderRadius: context.radii.smBorder,
+                                          border: Border.all(
+                                            color: context.colors.line,
                                           ),
                                         ),
-                                        StatusPill(
-                                          label: doc.status.wireValue,
-                                          tone: doc.status ==
-                                                  DocumentStatus.verified
-                                              ? StatusTone.success
-                                              : StatusTone.warning,
+                                        child: Row(
+                                          children: [
+                                            Container(
+                                              width: 36,
+                                              height: 36,
+                                              decoration: BoxDecoration(
+                                                color: context.colors.ivory100,
+                                                borderRadius:
+                                                    context.radii.smBorder,
+                                              ),
+                                              child: Center(
+                                                child: AppIcon(
+                                                  AppIcons.file,
+                                                  size: 18,
+                                                  color:
+                                                      context.colors.navy900,
+                                                ),
+                                              ),
+                                            ),
+                                            SizedBox(width: s.sm),
+                                            Expanded(
+                                              child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  Text(
+                                                    doc.fileName,
+                                                    style: context
+                                                        .text.body.semibold,
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                  ),
+                                                  Text(
+                                                    doc.kind.wireValue
+                                                        .replaceAll('_', ' '),
+                                                    style: context.text.caption
+                                                        .withColor(
+                                                      context.colors.inkMuted,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                            StatusPill(
+                                              label: doc.status.wireValue,
+                                              tone: doc.status ==
+                                                      DocumentStatus.verified
+                                                  ? StatusTone.success
+                                                  : (doc.status ==
+                                                          DocumentStatus.rejected
+                                                      ? StatusTone.danger
+                                                      : StatusTone.warning),
+                                            ),
+                                            SizedBox(width: s.xs),
+                                            AppIcon(
+                                              AppIcons.chevronRight,
+                                              size: 16,
+                                              color: context.colors.inkMuted,
+                                            ),
+                                          ],
                                         ),
-                                        if (canEdit &&
-                                            doc.status !=
-                                                DocumentStatus.verified)
-                                          AppTextButton(
-                                            label: 'Verify',
-                                            onPressed: () async {
-                                              final updatedDocs = [
-                                                for (final d
-                                                    in _selected!.documents)
-                                                  if (d.id == doc.id)
-                                                    d.copyWith(
-                                                      status: DocumentStatus
-                                                          .verified,
-                                                    )
-                                                  else
-                                                    d,
-                                              ];
-                                              final next = _selected!.copyWith(
-                                                documents: updatedDocs,
-                                                isVerified: true,
-                                              );
-                                              await ref
-                                                  .read(adminRepositoryProvider)
-                                                  .updateUser(next);
-                                              setState(() => _selected = next);
-                                              ref.invalidate(adminUsersProvider);
-                                            },
-                                          ),
-                                      ],
+                                      ),
                                     ),
                                   ),
                                 SizedBox(height: s.md),
@@ -379,5 +416,159 @@ class _UsersAdminScreenState extends ConsumerState<UsersAdminScreen> {
           );
       ref.invalidate(adminUsersProvider);
     }
+  }
+
+  Future<void> _openKycDocModal(
+    BuildContext context,
+    UserDocumentItem doc, {
+    required bool canEdit,
+  }) async {
+    final user = _selected;
+    if (user == null) return;
+    final staffDoc = StaffBookingDocument(
+      id: doc.id,
+      kind: doc.kind,
+      filename: doc.fileName,
+      mime: doc.fileName.toLowerCase().endsWith('.pdf')
+          ? 'application/pdf'
+          : 'image/webp',
+      sizeBytes: 184320,
+      status: doc.status,
+      previewUrl: '',
+      summaryNote:
+          'Uploaded by ${user.name} (${user.organisationName ?? user.email}) for account verification.',
+    );
+
+    if (!canEdit) {
+      await DocumentPreviewDialog.show(
+        context,
+        document: staffDoc,
+        referenceCode: user.email,
+        organiserName: user.name,
+      );
+      return;
+    }
+
+    await AppDialog.show<void>(
+      context,
+      icon: AppIcons.documentId,
+      title: doc.fileName,
+      body: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: context.space.xs,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              StatusPill(
+                label: doc.status.wireValue,
+                tone: doc.status == DocumentStatus.verified
+                    ? StatusTone.success
+                    : (doc.status == DocumentStatus.rejected
+                        ? StatusTone.danger
+                        : StatusTone.warning),
+              ),
+              Text(
+                doc.kind.wireValue.replaceAll('_', ' '),
+                style: context.text.caption.withColor(context.colors.inkMuted),
+              ),
+            ],
+          ),
+          SizedBox(height: context.space.md),
+          LinenCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(user.name, style: context.text.bodyLarge.semibold),
+                Text(user.email, style: context.text.caption),
+                if (user.organisationName != null)
+                  Text(user.organisationName!, style: context.text.caption),
+                SizedBox(height: context.space.sm),
+                Text(
+                  staffDoc.summaryNote ?? '',
+                  style: context.text.body,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        AppSecondaryButton(
+          label: 'Inspect file',
+          leadingIcon: AppIcons.eye,
+          onPressed: () {
+            Navigator.of(context).pop();
+            DocumentPreviewDialog.show(
+              context,
+              document: staffDoc,
+              referenceCode: user.email,
+              organiserName: user.name,
+            );
+          },
+        ),
+        if (doc.status != DocumentStatus.rejected)
+          AppDestructiveButton(
+            label: 'Reject',
+            onPressed: () async {
+              Navigator.of(context).pop();
+              await _setDocStatus(doc, DocumentStatus.rejected);
+            },
+          ),
+        if (doc.status != DocumentStatus.verified)
+          AppPrimaryButton(
+            label: 'Verify',
+            leadingIcon: AppIcons.shieldCheck,
+            onPressed: () async {
+              Navigator.of(context).pop();
+              await _setDocStatus(doc, DocumentStatus.verified);
+            },
+          ),
+      ],
+    );
+  }
+
+  Future<void> _setDocStatus(
+    UserDocumentItem doc,
+    DocumentStatus nextStatus,
+  ) async {
+    final user = _selected;
+    if (user == null) return;
+    final res = await ref.read(adminRepositoryProvider).verifyUserDocument(
+          documentId: doc.id,
+          verified: nextStatus == DocumentStatus.verified,
+        );
+    if (!mounted) return;
+    res.fold(
+      ok: (_) async {
+        final updatedDocs = [
+          for (final d in user.documents)
+            if (d.id == doc.id) d.copyWith(status: nextStatus) else d,
+        ];
+        final nextUser = user.copyWith(
+          documents: updatedDocs,
+          isVerified: updatedDocs.any((d) => d.status == DocumentStatus.verified),
+        );
+        await ref.read(adminRepositoryProvider).updateUser(nextUser);
+        if (!mounted) return;
+        setState(() => _selected = nextUser);
+        ref.invalidate(adminUsersProvider);
+        AppToast.show(
+          context,
+          message: nextStatus == DocumentStatus.verified
+              ? '${doc.fileName} verified.'
+              : '${doc.fileName} rejected.',
+          tone: nextStatus == DocumentStatus.verified
+              ? AppToastTone.success
+              : AppToastTone.warning,
+        );
+      },
+      err: (f) => AppToast.show(
+        context,
+        message: f.message,
+        tone: AppToastTone.danger,
+      ),
+    );
   }
 }

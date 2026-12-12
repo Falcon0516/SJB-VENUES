@@ -9,6 +9,7 @@ import 'package:staff_console/features/admin/presentation/widgets/admin_shared_w
 import 'package:staff_console/features/reports_executive/domain/reports_models.dart';
 import 'package:staff_console/features/reports_executive/presentation/reports_providers.dart';
 import 'package:staff_console/features/reports_executive/presentation/widgets/calm_charts.dart';
+import 'package:staff_console/features/shell/presentation/staff_ui_helpers.dart';
 
 enum ReportDatePreset { thisMonth, last30Days, thisQuarter, financialYear }
 
@@ -187,25 +188,162 @@ class _ReportsExecutiveScreenState
     String format,
     ({DateTime from, DateTime to}) range,
   ) async {
-    final res = await ref.read(reportsExecutiveRepositoryProvider).exportReport(
-          type: type,
-          format: format,
-          fromUtc: range.from,
-          toUtc: range.to,
-          venueId: _venueId,
-        );
+    final res =
+        await ref.read(reportsExecutiveRepositoryProvider).exportReportBytes(
+              type: type,
+              format: format,
+              fromUtc: range.from,
+              toUtc: range.to,
+              venueId: _venueId,
+            );
     if (!mounted) return;
-    res.fold(
-      ok: (msg) => AppToast.show(
-        context,
-        message: msg,
-        tone: AppToastTone.success,
+    await res.fold(
+      ok: (file) async {
+        final saver = ref.read(deviceFileSaverProvider);
+        await saveBytesWithFilesToast(
+          context,
+          saver,
+          bytes: file.bytes,
+          fileName: file.fileName,
+          mimeType: file.mimeType,
+          successLabel: type.label,
+        );
+      },
+      err: (f) async {
+        if (!mounted) return;
+        AppToast.show(
+          context,
+          message: f.message,
+          tone: AppToastTone.danger,
+        );
+      },
+    );
+  }
+
+  Future<void> _openTurnaroundDetail(
+    BuildContext context,
+    ({String role, String medianHours, String p90Hours}) row,
+  ) {
+    final s = context.space;
+    final c = context.colors;
+    return AppDialog.show<void>(
+      context,
+      icon: AppIcons.clock,
+      title: '${row.role} approval turnaround',
+      body: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: EdgeInsets.all(s.md),
+            decoration: BoxDecoration(
+              color: c.ivory100,
+              borderRadius: context.radii.mdBorder,
+              border: Border.all(color: c.line),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Median decision time: ${row.medianHours}',
+                  style: context.text.body.semibold.tabular,
+                ),
+                SizedBox(height: s.xs),
+                Text(
+                  '90th percentile (P90): ${row.p90Hours}',
+                  style: context.text.body.tabular,
+                ),
+                SizedBox(height: s.xs),
+                Text(
+                  'Measured against the 48-hour institutional SLA window from request submission.',
+                  style: context.text.caption.withColor(c.inkMuted),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
-      err: (f) => AppToast.show(
-        context,
-        message: f.message,
-        tone: AppToastTone.danger,
+      actions: [
+        AppSecondaryButton(
+          label: 'Copy stats',
+          leadingIcon: AppIcons.copy,
+          onPressed: () {
+            copyWithFeedback(
+              context,
+              '${row.role}: Median ${row.medianHours}, P90 ${row.p90Hours}',
+              label: 'Turnaround copied',
+            );
+          },
+        ),
+        AppPrimaryButton(
+          label: 'Close',
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _openReportRowDialog(
+    BuildContext context,
+    OperationalReportData rep,
+    List<String> row,
+  ) {
+    final s = context.space;
+    final c = context.colors;
+    final title = row.isNotEmpty ? row.first : rep.title;
+    final summaryLine = [
+      for (var i = 0; i < rep.tableHeaders.length; i++)
+        if (i < row.length) '${rep.tableHeaders[i]}: ${row[i]}',
+    ].join(' · ');
+
+    return AppDialog.show<void>(
+      context,
+      icon: AppIcons.reports,
+      title: title,
+      body: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(rep.title, style: context.text.caption.withColor(c.inkMuted)),
+          SizedBox(height: s.sm),
+          for (var i = 0; i < rep.tableHeaders.length; i++)
+            Container(
+              padding: EdgeInsets.symmetric(vertical: s.xs),
+              decoration: BoxDecoration(
+                border: Border(bottom: BorderSide(color: c.line)),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      rep.tableHeaders[i],
+                      style: context.text.caption.semibold,
+                    ),
+                  ),
+                  Text(
+                    i < row.length ? row[i] : '—',
+                    style: context.text.body.tabular,
+                  ),
+                ],
+              ),
+            ),
+        ],
       ),
+      actions: [
+        AppSecondaryButton(
+          label: 'Copy row',
+          leadingIcon: AppIcons.copy,
+          onPressed: () => copyWithFeedback(
+            context,
+            summaryLine,
+            label: 'Report row copied',
+          ),
+        ),
+        AppPrimaryButton(
+          label: 'Close',
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+      ],
     );
   }
 
@@ -308,25 +446,37 @@ class _ReportsExecutiveScreenState
             child: Column(
               children: [
                 for (final row in exec.turnaroundRows)
-                  Container(
-                    padding: EdgeInsets.symmetric(vertical: s.sm),
-                    decoration: BoxDecoration(
-                      border: Border(bottom: BorderSide(color: c.line)),
-                    ),
-                    child: Wrap(
-                      spacing: s.md,
-                      runSpacing: s.xs,
-                      alignment: WrapAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          row.role,
-                          style: context.text.body.semibold,
-                        ),
-                        Text(
-                          'Median ${row.medianHours} · P90 ${row.p90Hours}',
-                          style: context.text.body.tabular,
-                        ),
-                      ],
+                  InkWell(
+                    onTap: () => _openTurnaroundDetail(context, row),
+                    borderRadius: context.radii.smBorder,
+                    child: Container(
+                      padding: EdgeInsets.symmetric(
+                        vertical: s.sm,
+                        horizontal: s.xs,
+                      ),
+                      decoration: BoxDecoration(
+                        border: Border(bottom: BorderSide(color: c.line)),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              row.role,
+                              style: context.text.body.semibold,
+                            ),
+                          ),
+                          Text(
+                            'Median ${row.medianHours} · P90 ${row.p90Hours}',
+                            style: context.text.body.tabular,
+                          ),
+                          SizedBox(width: s.xs),
+                          AppIcon(
+                            AppIcons.chevronRight,
+                            size: 16,
+                            color: c.inkMuted,
+                          ),
+                        ],
+                      ),
                     ),
                   ),
               ],
@@ -389,7 +539,7 @@ class _ReportsExecutiveScreenState
               SizedBox(height: s.lg),
               StaffDataTable<List<String>>(
                 rows: rep.tableRows,
-                onRowOpen: (_) {},
+                onRowOpen: (row) => _openReportRowDialog(context, rep, row),
                 columns: [
                   for (var i = 0; i < rep.tableHeaders.length; i++)
                     StaffTableColumn<List<String>>(

@@ -162,6 +162,45 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Create block'), findsOneWidget);
+
+    // Compact (390x844) & Medium (800x1280) tap event -> opens AppBottomSheet with top ×
+    for (final viewport in const [Size(390, 844), Size(800, 1280)]) {
+      tester.view.physicalSize = viewport;
+      tester.view.devicePixelRatio = 1;
+      await tester.pumpWidget(
+        _wrap(
+          container: container,
+          child: MasterCalendarScreen(onOpenBooking: (_) {}),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      final eventTap = find.text('VTU Autonomous Inspection');
+      if (eventTap.evaluate().isNotEmpty) {
+        final scrollables = find.byWidgetPredicate(
+          (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+        );
+        if (scrollables.evaluate().isNotEmpty) {
+          await tester.scrollUntilVisible(
+            eventTap.first,
+            120,
+            scrollable: scrollables.last,
+          );
+          await tester.pumpAndSettle();
+        } else {
+          await tester.ensureVisible(eventTap.first);
+          await tester.pumpAndSettle();
+        }
+        await tester.tap(eventTap.first);
+        await tester.pumpAndSettle();
+        expect(find.text('Event detail'), findsOneWidget);
+        expect(find.byTooltip('Close'), findsWidgets);
+        await tester.tap(find.byTooltip('Close').last);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      }
+    }
   });
 
   testWidgets(
@@ -249,6 +288,15 @@ void main() {
 
     expect(find.text('Payments overview'), findsOneWidget);
     expect(find.text('Transactions'), findsWidgets);
+
+    // Clicking a transaction row opens the Payment detail modal with top Close button
+    final txRow = find.textContaining('VH-2026-').first;
+    await tester.tap(txRow);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Payment '), findsWidgets);
+    expect(find.byTooltip('Close dialog'), findsWidgets);
+    await tester.tap(find.byTooltip('Close dialog').first);
+    await tester.pumpAndSettle();
 
     await tester.tap(find.text('Pending payments'));
     await tester.pumpAndSettle();

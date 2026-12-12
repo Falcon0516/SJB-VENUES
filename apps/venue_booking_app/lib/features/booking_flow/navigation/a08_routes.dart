@@ -280,8 +280,6 @@ class _PaymentRouteHost extends ConsumerWidget {
       bookingId: bookingId,
       onBack: onBack,
       onViewBooking: onViewBooking,
-      onDownloadInvoice: onViewBooking,
-      onAddToCalendar: onViewBooking,
     );
   }
 }

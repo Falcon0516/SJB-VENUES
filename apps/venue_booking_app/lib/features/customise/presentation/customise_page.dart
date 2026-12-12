@@ -226,7 +226,6 @@ class _CustomisePageState extends ConsumerState<CustomisePage> {
     return DynamicFormRenderer(
       schema: schema,
       answers: state.guidedAnswers,
-      mode: FormPresentationMode.stepperCards,
       submitLabel: state.isOffline ? 'Offline — connect to match' : 'Find matching venues',
       onChanged: controller.updateGuidedAnswers,
       onSubmit: state.isOffline ? null : controller.findVenuesFromGuided,
@@ -251,13 +250,16 @@ class _CustomisePageState extends ConsumerState<CustomisePage> {
           crossFadeState: state.describeCollapsed
               ? CrossFadeState.showSecond
               : CrossFadeState.showFirst,
-          firstChild: LinenCard(
+          firstChild: OpenSection(
+            title: 'Describe your event',
+            subtitle: 'Include guest count, AV equipment, or budget preference.',
+            showTopRule: false,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 AppTextArea(
                   controller: _describeCtrl,
-                  label: 'Describe your event',
+                  label: 'Event brief',
                   hintText:
                       'Tell us about your event: who is coming, what you need, your budget',
                   minLines: 4,

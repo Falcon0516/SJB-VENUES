@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:api_client/api_client.dart';
 import 'package:core/core.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -99,6 +102,57 @@ void main() {
       expect(adminMe.permissions.length, 24);
       expect(adminMe.hasPermission(PermissionCode.venuesEdit), isTrue);
       expect(adminMe.hasPermission(PermissionCode.configEscalation), isFalse);
+    });
+
+    test('venues and add-ons use bundled assets and FakeApi supports ProfileRepository',
+        () async {
+      final list = (await api.listVenues()).getOrNull!.items;
+      for (final v in list) {
+        expect(v.coverMedia.cardUrl, startsWith('asset://assets/venues/'));
+        expect(v.coverMedia.cardUrl, isNot(contains('arch_light_on_wall')));
+      }
+
+      final detail = (await api.getVenueBySlug('main-auditorium')).getOrNull!;
+      expect(detail.media.length, 3);
+      for (final addon in detail.addons) {
+        expect(addon.slug, isNotNull);
+        expect(addon.imageUrl, isNotNull);
+        expect(addon.imageUrl, startsWith('asset://assets/addons/'));
+      }
+
+      final profile = (await api.getProfile()).getOrNull!;
+      expect(profile.name, 'Meera Kulkarni');
+      final updated = (await api.updateProfile(
+        organisationName: 'Rotary District 3191',
+        gstin: '29AAACR1234F1Z5',
+      ))
+          .getOrNull!;
+      expect(updated.organisationName, 'Rotary District 3191');
+      expect(updated.gstin, '29AAACR1234F1Z5');
+
+      final uploadedMedia = (await api.uploadProfileMedia(
+        bytes: Uint8List.fromList([1, 2, 3]),
+        fileName: 'avatar.webp',
+        contentType: 'image/webp',
+      ))
+          .getOrNull!;
+      expect(uploadedMedia.purpose, 'profile_photo');
+
+      final doc = (await api.uploadDocument(
+        bytes: Uint8List.fromList(utf8.encode('%PDF-1.4 Test')),
+        fileName: 'letter.pdf',
+        contentType: 'application/pdf',
+        kind: DocumentKind.orgLetter,
+      ))
+          .getOrNull!;
+      expect(doc.fileName, 'letter.pdf');
+      expect((await api.listDocuments()).getOrNull!.any((d) => d.id == doc.id), isTrue);
+      expect((await api.deleteDocument(doc.id)).isOk, isTrue);
+      expect((await api.listDocuments()).getOrNull!.any((d) => d.id == doc.id), isFalse);
+      expect(
+        api.bookingInvoicePdfUrl('bk-001'),
+        'http://localhost:8000/api/v1/bookings/bk-001/invoice/pdf',
+      );
     });
   });
 }

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:auth/auth.dart';
 import 'package:core/core.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:staff_console/features/shell/data/staff_console_repository.dart';
 import 'package:staff_console/features/shell/domain/staff_console_models.dart';
@@ -227,5 +228,39 @@ class RequestActions {
         ..invalidate(requestsQueueProvider);
     }
     return res;
+  }
+
+  Future<Result<StaffBookingDocument, AppFailure>> verifyDocument({
+    required String bookingId,
+    required String documentId,
+    required bool verified,
+    String? note,
+  }) async {
+    final auth = _ref.read(authControllerProvider);
+    final res = await _ref.read(staffConsoleRepositoryProvider).verifyDocument(
+          bookingId: bookingId,
+          documentId: documentId,
+          verified: verified,
+          note: note,
+          staffMe: auth.staffMe,
+        );
+    if (res.isOk) {
+      _ref
+        ..invalidate(requestDetailProvider(bookingId))
+        ..invalidate(requestsQueueProvider);
+    }
+    return res;
+  }
+
+  Future<Result<Uint8List, AppFailure>> downloadDocumentBytes({
+    required String documentId,
+    String? fallbackUrl,
+  }) {
+    final auth = _ref.read(authControllerProvider);
+    return _ref.read(staffConsoleRepositoryProvider).downloadDocumentBytes(
+          documentId: documentId,
+          fallbackUrl: fallbackUrl,
+          staffMe: auth.staffMe,
+        );
   }
 }

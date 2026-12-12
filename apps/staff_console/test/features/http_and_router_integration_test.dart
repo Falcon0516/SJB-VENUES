@@ -17,6 +17,9 @@ import 'package:staff_console/features/auth_staff/presentation/staff_login_scree
 import 'package:staff_console/features/calendar/presentation/master_calendar_screen.dart';
 import 'package:staff_console/features/dashboard/presentation/staff_dashboard_screen.dart';
 import 'package:staff_console/features/payments_read/presentation/payments_overview_screen.dart';
+import 'package:staff_console/features/reports_executive/data/reports_repository.dart';
+import 'package:staff_console/features/reports_executive/domain/reports_models.dart';
+import 'package:staff_console/features/reports_executive/presentation/reports_providers.dart';
 import 'package:staff_console/features/reports_executive/presentation/screens/priority_reservation_screen.dart';
 import 'package:staff_console/features/reports_executive/presentation/screens/reports_executive_screen.dart';
 import 'package:staff_console/features/requests/presentation/request_decision_screen.dart';
@@ -40,6 +43,15 @@ class _StubHttpClientAdapter implements HttpClientAdapter {
   ) async {
     requests.add(options);
     final res = responder(options);
+    if (res.body is Uint8List) {
+      return ResponseBody.fromBytes(
+        res.body as Uint8List,
+        res.status,
+        headers: <String, List<String>>{
+          Headers.contentTypeHeader: <String>['application/pdf'],
+        },
+      );
+    }
     final bytes = utf8.encode(jsonEncode(res.body));
     return ResponseBody.fromBytes(
       bytes,
@@ -406,6 +418,78 @@ void main() {
             },
           );
         }
+        if (path == '/staff/reports/approval_turnaround') {
+          return (
+            status: 200,
+            body: {
+              'data': {
+                'median_hours': 3.5,
+                'p95_hours': 18.0,
+                'within_sla_percent': 92.0,
+                'by_role': [
+                  {
+                    'role': 'principal',
+                    'count': 14,
+                    'median_hours': 3.5,
+                    'p95_hours': 18.0,
+                    'sla_percent': 92.0,
+                  },
+                ],
+              },
+            },
+          );
+        }
+        if (path == '/staff/priority-reservations/preview' &&
+            opts.method == 'POST') {
+          return (
+            status: 200,
+            body: {
+              'impacted_bookings': [
+                {
+                  'booking_id': 'bk-99',
+                  'reference': 'VH-2026-0999',
+                  'venue_name': 'Main Auditorium',
+                  'event_title': 'External Hackathon',
+                  'renter_name': 'Tech Club',
+                  'starts_at': '2026-12-20T04:00:00Z',
+                  'ends_at': '2026-12-20T09:00:00Z',
+                  'status': 'approved',
+                  'amount_paise': 2500000,
+                },
+              ],
+            },
+          );
+        }
+        if (path == '/staff/documents/doc-1' && opts.method == 'PATCH') {
+          return (
+            status: 200,
+            body: {
+              'id': 'doc-1',
+              'kind': 'org_letter',
+              'filename': 'ieee_letter.pdf',
+              'mime': 'application/pdf',
+              'size': 20480,
+              'status': 'verified',
+              'summary_note': 'Verified seal',
+              'preview_url': 'https://example.invalid/doc.pdf',
+            },
+          );
+        }
+        if (path == '/staff/payments/pay-1/refund' && opts.method == 'POST') {
+          return (status: 200, body: {'ok': true});
+        }
+        if (path == '/staff/deposits/dep-1/release' && opts.method == 'POST') {
+          return (status: 200, body: {'ok': true});
+        }
+        if (path == '/staff/invoices/inv-1/reissue' && opts.method == 'POST') {
+          return (status: 200, body: {'ok': true});
+        }
+        if (path == '/staff/invoices/inv-1/pdf' && opts.method == 'GET') {
+          return (
+            status: 200,
+            body: Uint8List.fromList(<int>[37, 80, 68, 70, 45, 49, 46, 52]),
+          );
+        }
         if (path == '/staff/payments/reconciliation') {
           return (
             status: 200,
@@ -464,7 +548,11 @@ void main() {
           PermissionCode.bookingsOverride,
           PermissionCode.reportsView,
           PermissionCode.reportsExecutive,
+          PermissionCode.priorityReserve,
           PermissionCode.paymentsView,
+          PermissionCode.paymentsRefund,
+          PermissionCode.depositsRelease,
+          PermissionCode.invoicesView,
         ],
       );
 
@@ -475,6 +563,12 @@ void main() {
       expect(dash.executiveSummaryParagraph, 'Campus utilisation stands at 74%.');
       expect(dash.heatmap.single.intensity, 1.0);
       expect(dash.revenueSeries.single.netPaise, 8400000);
+      expect(dash.recentActivity.single.bookingId, 'bk-10');
+
+      final detail = (await repo.getBookingDetail('bk-1', staffMe: me)).getOrNull!;
+      expect(detail.venueCapacity, 850);
+      expect(detail.purpose, 'Annual technical keynote and exhibition.');
+      expect(detail.documents.single.previewUrl, 'https://example.invalid/doc.pdf');
 
       final outcome = (await repo.decideBooking(
         bookingId: 'bk-1',
@@ -529,6 +623,70 @@ void main() {
           (await repo.verifyPass('PASS-999', staffMe: me)).getOrNull!;
       expect(pass.valid, isTrue);
       expect(pass.referenceCode, 'VH-2026-0101');
+
+      // Live document verification, payment refund, deposit release, invoice reissue & PDF bytes
+      final verifiedDoc = (await repo.verifyDocument(
+        bookingId: 'bk-1',
+        documentId: 'doc-1',
+        verified: true,
+        note: 'Verified seal',
+        staffMe: me,
+      ))
+          .getOrNull!;
+      expect(verifiedDoc.status, DocumentStatus.verified);
+      expect(verifiedDoc.summaryNote, 'Verified seal');
+
+      final refundRes = await repo.refundPayment(
+        paymentId: 'pay-1',
+        amountPaise: 500000,
+        reason: 'Event postponed by college',
+        staffMe: me,
+      );
+      expect(refundRes.isOk, isTrue);
+
+      final depRes = await repo.releaseDeposit(
+        depositId: 'dep-1',
+        deductionPaise: 0,
+        notes: 'Clear handback',
+        staffMe: me,
+      );
+      expect(depRes.isOk, isTrue);
+
+      final reissueRes = await repo.reissueInvoice(
+        invoiceId: 'inv-1',
+        reason: 'Updated GSTIN address',
+        staffMe: me,
+      );
+      expect(reissueRes.isOk, isTrue);
+
+      final pdfBytes = (await repo.downloadInvoicePdfBytes(
+        invoiceId: 'inv-1',
+        staffMe: me,
+      ))
+          .getOrNull!;
+      expect(String.fromCharCodes(pdfBytes.take(4)), '%PDF');
+
+      // Live ReportsExecutiveApiRepository parsing (executive_summary + operational + priority preview)
+      final reportsRepo = container.read(reportsExecutiveRepositoryProvider);
+      expect(reportsRepo, isA<ReportsExecutiveApiRepository>());
+
+      final exec = (await reportsRepo.getExecutiveOverview()).getOrNull!;
+      expect(exec.summaryParagraph, 'Campus utilisation stands at 74%.');
+      expect(exec.kpis, isNotEmpty);
+
+      final turnaroundReport = (await reportsRepo.getOperationalReport(
+        type: CanonicalReportType.approvalTurnaround,
+      ))
+          .getOrNull!;
+      expect(turnaroundReport.tableRows, isNotEmpty);
+
+      final impact = (await reportsRepo.previewPriorityImpact(
+        venueId: 'ven-1',
+        startsAtUtc: DateTime.utc(2026, 12, 20, 4),
+        endsAtUtc: DateTime.utc(2026, 12, 20, 9),
+      ))
+          .getOrNull!;
+      expect(impact.single.referenceCode, 'VH-2026-0999');
     });
   });
 

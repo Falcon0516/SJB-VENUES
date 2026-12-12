@@ -14,6 +14,7 @@ abstract final class StaffConsoleRoutes {
   static const String pricing = '/pricing';
   static const String payments = '/payments';
   static const String reports = '/reports';
+  static const String priority = '/priority';
   static const String users = '/users';
   static const String roles = '/roles';
   static const String audit = '/audit';
@@ -117,6 +118,13 @@ final List<StaffNavEntry> allStaffNavEntries = [
     ]),
   ),
   StaffNavEntry(
+    route: StaffConsoleRoutes.priority,
+    label: 'Priority reserve',
+    group: 'Operations',
+    icon: AppIcons.shieldCheck,
+    isVisible: (me) => me.hasPermission(PermissionCode.priorityReserve),
+  ),
+  StaffNavEntry(
     route: StaffConsoleRoutes.users,
     label: 'Users',
     group: 'Admin',
@@ -164,11 +172,11 @@ final List<StaffNavEntry> allStaffNavEntries = [
 ];
 
 /// Returns only the navigation items permitted for [staffMe].
-/// - Principal sees ONLY Home, Requests, Calendar, Reports.
+/// - Principal sees Home, Requests, Calendar, Reports, Priority reserve.
 /// - Finance sees ONLY Home, Payments, Reports.
 /// - Venue Coordinator sees ONLY Home, Requests, Calendar.
 /// - Administration sees Operations + Manage + Insights + Users.
-/// - Super Admin sees all 12 navigation items.
+/// - Super Admin sees all 13 navigation items.
 List<StaffNavEntry> visibleStaffNavEntries(StaffMeDto? staffMe) {
   if (staffMe == null) return const [];
   return allStaffNavEntries

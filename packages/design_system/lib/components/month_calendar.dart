@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:design_system/components/buttons.dart';
 import 'package:design_system/icons/app_icons.dart';
 import 'package:design_system/theme/app_theme.dart';
+import 'package:design_system/tokens/colors.dart';
 import 'package:design_system/tokens/typography.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -225,8 +226,10 @@ class _MonthCalendarState extends State<MonthCalendar> {
                                       selected
                                           ? c.onNavy
                                           : (disabled
-                                              ? c.inkMuted
-                                                  .withValues(alpha: 0.38)
+                                              ? c.inkMuted.withValues(
+                                                  alpha:
+                                                      AppColors.disabledOpacity,
+                                                )
                                               : c.ink),
                                     ),
                                   ),

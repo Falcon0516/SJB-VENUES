@@ -1,27 +1,36 @@
+import 'package:api_client/api_client.dart';
+import 'package:auth/auth.dart';
 import 'package:core/core.dart';
 import 'package:design_system/design_system.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:staff_console/features/requests/presentation/requests_controller.dart';
 import 'package:staff_console/features/shell/domain/staff_console_models.dart';
+import 'package:staff_console/features/shell/presentation/staff_ui_helpers.dart';
 
-/// In-page document preview modal for PDFs & images using signed URLs (`13_APP_B` §5).
-class DocumentPreviewDialog extends StatelessWidget {
+/// In-page document preview modal with pinch-zoom gallery, staff Verify/Reject
+/// controls, and real Download to Phone Files App.
+class DocumentPreviewDialog extends ConsumerStatefulWidget {
   const DocumentPreviewDialog({
     required this.document,
     required this.referenceCode,
     required this.organiserName,
+    this.bookingId,
     super.key,
   });
 
   final StaffBookingDocument document;
   final String referenceCode;
   final String organiserName;
+  final String? bookingId;
 
   static Future<void> show(
     BuildContext context, {
     required StaffBookingDocument document,
     required String referenceCode,
     required String organiserName,
+    String? bookingId,
   }) {
     return showDialog<void>(
       context: context,
@@ -29,9 +38,21 @@ class DocumentPreviewDialog extends StatelessWidget {
         document: document,
         referenceCode: referenceCode,
         organiserName: organiserName,
+        bookingId: bookingId,
       ),
     );
   }
+
+  @override
+  ConsumerState<DocumentPreviewDialog> createState() =>
+      _DocumentPreviewDialogState();
+}
+
+class _DocumentPreviewDialogState extends ConsumerState<DocumentPreviewDialog> {
+  late DocumentStatus _status = widget.document.status;
+  late String? _note = widget.document.summaryNote;
+  bool _verifying = false;
+  bool _downloading = false;
 
   String _formatSize(int bytes) {
     if (bytes < 1024) return '$bytes B';
@@ -47,13 +68,116 @@ class DocumentPreviewDialog extends StatelessWidget {
         DocumentKind.other => 'Supporting document',
       };
 
+  Future<void> _verify(bool verified) async {
+    final bookingId = widget.bookingId;
+    if (bookingId == null || bookingId.isEmpty) return;
+
+    String? rejectionNote;
+    if (!verified) {
+      final ctrl = TextEditingController();
+      final ok = await AppDialog.show<bool>(
+        context,
+        icon: AppIcons.alert,
+        title: 'Reject ${widget.document.filename}?',
+        body: AppTextArea(
+          controller: ctrl,
+          label: 'Reason shown to staff & organiser',
+          hintText: 'e.g. Blurry ID number — please upload a clearer scan.',
+          minLines: 2,
+          maxLines: 3,
+        ),
+        actions: [
+          AppSecondaryButton(
+            label: 'Cancel',
+            onPressed: () => Navigator.of(context).pop(false),
+          ),
+          AppDestructiveButton(
+            label: 'Reject document',
+            onPressed: () => Navigator.of(context).pop(true),
+          ),
+        ],
+      );
+      rejectionNote = ctrl.text.trim();
+      ctrl.dispose();
+      if (ok != true || !mounted) return;
+    }
+
+    setState(() => _verifying = true);
+    final res = await ref.read(requestActionsProvider).verifyDocument(
+          bookingId: bookingId,
+          documentId: widget.document.id,
+          verified: verified,
+          note: rejectionNote,
+        );
+    if (!mounted) return;
+    setState(() => _verifying = false);
+    res.fold(
+      ok: (updated) {
+        setState(() {
+          _status = updated.status;
+          _note = updated.summaryNote ?? rejectionNote ?? _note;
+        });
+        AppToast.show(
+          context,
+          message: verified
+              ? '${widget.document.filename} marked as verified.'
+              : '${widget.document.filename} marked as rejected.',
+          tone: verified ? AppToastTone.success : AppToastTone.warning,
+        );
+      },
+      err: (f) => AppToast.show(
+        context,
+        message: f.message,
+        tone: AppToastTone.danger,
+      ),
+    );
+  }
+
+  Future<void> _download() async {
+    setState(() => _downloading = true);
+    final res = await ref.read(requestActionsProvider).downloadDocumentBytes(
+          documentId: widget.document.id,
+          fallbackUrl: widget.document.previewUrl,
+        );
+    if (!mounted) return;
+    setState(() => _downloading = false);
+    await res.fold(
+      ok: (bytes) async {
+        final saver = ref.read(deviceFileSaverProvider);
+        await saveBytesWithFilesToast(
+          context,
+          saver,
+          bytes: bytes,
+          fileName: widget.document.filename,
+          mimeType: widget.document.mime,
+          successLabel: widget.document.filename,
+        );
+      },
+      err: (f) async {
+        if (!mounted) return;
+        AppToast.show(
+          context,
+          message: f.message,
+          tone: AppToastTone.danger,
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
     final t = context.text;
     final s = context.space;
     final r = context.radii;
-    final isImage = document.mime.startsWith('image/');
+    final doc = widget.document;
+    final auth = ref.watch(authControllerProvider);
+    final canVerify = widget.bookingId != null &&
+        widget.bookingId!.isNotEmpty &&
+        (auth.hasPermission(PermissionCode.bookingsApprove) ||
+            auth.hasPermission(PermissionCode.usersManage));
+    final isImage = doc.mime.startsWith('image/') ||
+        isImageFileNameOrUrl(doc.filename, url: doc.previewUrl);
 
     return Dialog(
       backgroundColor: c.surfaceRaised,
@@ -62,7 +186,7 @@ class DocumentPreviewDialog extends StatelessWidget {
         side: BorderSide(color: c.line),
       ),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 680, maxHeight: 620),
+        constraints: const BoxConstraints(maxWidth: 680, maxHeight: 660),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -73,7 +197,7 @@ class DocumentPreviewDialog extends StatelessWidget {
                   AppIcon(
                     isImage ? AppIcons.image : AppIcons.file,
                     size: 20,
-                    color: c.brass500,
+                    color: c.brassInk,
                   ),
                   SizedBox(width: s.sm),
                   Expanded(
@@ -81,27 +205,27 @@ class DocumentPreviewDialog extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          document.filename,
+                          doc.filename,
                           style: t.h3,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
                         Text(
-                          '${_kindLabel(document.kind)} · ${_formatSize(document.sizeBytes)}',
+                          '${_kindLabel(doc.kind)} · ${_formatSize(doc.sizeBytes)}',
                           style: t.caption,
                         ),
                       ],
                     ),
                   ),
                   StatusPill(
-                    label: document.status == DocumentStatus.verified
+                    label: _status == DocumentStatus.verified
                         ? 'Verified'
-                        : (document.status == DocumentStatus.rejected
+                        : (_status == DocumentStatus.rejected
                             ? 'Rejected'
                             : 'Pending check'),
-                    tone: document.status == DocumentStatus.verified
+                    tone: _status == DocumentStatus.verified
                         ? StatusTone.success
-                        : (document.status == DocumentStatus.rejected
+                        : (_status == DocumentStatus.rejected
                             ? StatusTone.danger
                             : StatusTone.warning),
                   ),
@@ -119,14 +243,56 @@ class DocumentPreviewDialog extends StatelessWidget {
               child: SingleChildScrollView(
                 padding: EdgeInsets.all(s.lg),
                 child: isImage
-                    ? ClipRRect(
+                    ? InkWell(
+                        onTap: doc.previewUrl.isEmpty
+                            ? null
+                            : () => FullScreenGalleryViewer.open(
+                                  context,
+                                  items: [
+                                    VenueMediaDto(
+                                      id: doc.id,
+                                      thumbUrl: doc.previewUrl,
+                                      cardUrl: doc.previewUrl,
+                                      heroUrl: doc.previewUrl,
+                                      fullUrl: doc.previewUrl,
+                                      blurhash: '',
+                                      kind: MediaKind.photo,
+                                      caption: doc.filename,
+                                    ),
+                                  ],
+                                  captions: [doc.filename],
+                                ),
                         borderRadius: r.mdBorder,
-                        child: AspectRatio(
-                          aspectRatio: 16 / 10,
-                          child: SjbNetworkImage(
-                            url: document.previewUrl,
-                            semanticLabel: document.filename,
-                          ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            ClipRRect(
+                              borderRadius: r.mdBorder,
+                              child: AspectRatio(
+                                aspectRatio: 16 / 10,
+                                child: SjbNetworkImage(
+                                  url: doc.previewUrl,
+                                  semanticLabel: doc.filename,
+                                ),
+                              ),
+                            ),
+                            SizedBox(height: s.xs),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                AppIcon(
+                                  AppIcons.eye,
+                                  size: 14,
+                                  color: c.inkMuted,
+                                ),
+                                SizedBox(width: s.xxs),
+                                Text(
+                                  'Tap image to open full-screen zoom viewer',
+                                  style: t.caption.withColor(c.inkMuted),
+                                ),
+                              ],
+                            ),
+                          ],
                         ),
                       )
                     : LinenCard(
@@ -140,7 +306,7 @@ class DocumentPreviewDialog extends StatelessWidget {
                                 SizedBox(width: s.sm),
                                 Expanded(
                                   child: Text(
-                                    'Signed PDF Document Preview',
+                                    'Signed Document Preview',
                                     style: t.h3,
                                   ),
                                 ),
@@ -150,17 +316,17 @@ class DocumentPreviewDialog extends StatelessWidget {
                             Divider(color: c.line, height: 1),
                             SizedBox(height: s.md),
                             Text(
-                              'Organiser: $organiserName',
+                              'Organiser: ${widget.organiserName}',
                               style: t.bodyLarge.semibold,
                             ),
                             SizedBox(height: s.xs),
                             Text(
-                              'Booking Reference: $referenceCode',
+                              'Booking Reference: ${widget.referenceCode}',
                               style: t.body.tabular,
                             ),
                             SizedBox(height: s.md),
                             Text(
-                              document.summaryNote ??
+                              _note ??
                                   'Submitted authorisation document attached for institutional review.',
                               style: t.body,
                             ),
@@ -177,7 +343,7 @@ class DocumentPreviewDialog extends StatelessWidget {
                                   AppIcon(
                                     AppIcons.lock,
                                     size: 16,
-                                    color: c.brass500,
+                                    color: c.brassInk,
                                   ),
                                   SizedBox(width: s.sm),
                                   Expanded(
@@ -197,12 +363,39 @@ class DocumentPreviewDialog extends StatelessWidget {
             Divider(color: c.line, height: 1),
             Padding(
               padding: EdgeInsets.all(s.md),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
+              child: Wrap(
+                spacing: s.xs,
+                runSpacing: s.xs,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   AppSecondaryButton(
-                    label: 'Close',
-                    onPressed: () => Navigator.of(context).pop(),
+                    label: 'Download',
+                    leadingIcon: AppIcons.download,
+                    isLoading: _downloading,
+                    onPressed: _download,
+                  ),
+                  Wrap(
+                    spacing: s.xs,
+                    runSpacing: s.xs,
+                    children: [
+                      if (canVerify && _status != DocumentStatus.rejected)
+                        AppDestructiveButton(
+                          label: 'Reject',
+                          onPressed: _verifying ? null : () => _verify(false),
+                        ),
+                      if (canVerify && _status != DocumentStatus.verified)
+                        AppPrimaryButton(
+                          label: 'Verify',
+                          leadingIcon: AppIcons.shieldCheck,
+                          isLoading: _verifying,
+                          onPressed: () => _verify(true),
+                        ),
+                      AppSecondaryButton(
+                        label: 'Close',
+                        onPressed: () => Navigator.of(context).pop(),
+                      ),
+                    ],
                   ),
                 ],
               ),

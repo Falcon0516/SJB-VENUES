@@ -23,6 +23,9 @@ dependencies:
   go_router: ^14.8.1
   intl: ^0.20.2
   media_kit: ^0.1.0
+  open_filex: ^4.7.0
+  path_provider: ^2.1.5
+  share_plus: ^12.0.2
   shared_preferences: ^2.5.3
   video_player: ^2.9.2
 
@@ -37,6 +40,9 @@ flutter:
   assets:
     - assets/hero/
     - assets/categories/
+    - assets/venues/
+    - assets/addons/
+    - assets/layouts/
     - assets/decor/onboarding/
     - assets/decor/banners/
     - assets/decor/events/

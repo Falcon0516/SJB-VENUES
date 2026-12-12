@@ -234,30 +234,66 @@ class _PricingRulesTab extends ConsumerWidget {
           for (final rule in rules)
             Padding(
               padding: EdgeInsets.only(bottom: s.md),
-              child: SummaryCard(
-                overline: '${rule.scope.toUpperCase()} · ${rule.type.toUpperCase()}',
-                title: rule.name,
-                trailing: Switch(
-                  value: rule.isActive,
-                  onChanged: !canEdit
-                      ? null
-                      : (active) async {
-                          await ref
-                              .read(adminRepositoryProvider)
-                              .savePricingRule(rule.copyWith(isActive: active));
-                          ref.invalidate(adminPricingRulesProvider);
-                        },
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(rule.plainSummary, style: context.text.bodyLarge),
-                    SizedBox(height: s.xs),
-                    Text(
-                      'Priority ${rule.priority} · ${rule.type == 'discount' ? '-' : '+'}${rule.percentage}%',
-                      style: context.text.caption.tabular,
+              child: InkWell(
+                onTap: () => AppDialog.show<void>(
+                  context,
+                  icon: AppIcons.discount,
+                  title: rule.name,
+                  body: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      StatusPill(
+                        label: '${rule.scope} · ${rule.type}',
+                        tone: rule.isActive
+                            ? StatusTone.success
+                            : StatusTone.neutral,
+                      ),
+                      SizedBox(height: s.sm),
+                      Text(rule.plainSummary, style: context.text.body),
+                      SizedBox(height: s.xs),
+                      Text(
+                        'Priority ${rule.priority} · Adjustment ${rule.type == 'discount' ? '-' : '+'}${rule.percentage}%',
+                        style: context.text.caption.tabular,
+                      ),
+                    ],
+                  ),
+                  actions: [
+                    AppPrimaryButton(
+                      label: 'Close',
+                      onPressed: () => Navigator.of(context).pop(),
                     ),
                   ],
+                ),
+                borderRadius: context.radii.mdBorder,
+                child: SummaryCard(
+                  overline:
+                      '${rule.scope.toUpperCase()} · ${rule.type.toUpperCase()}',
+                  title: rule.name,
+                  trailing: Switch(
+                    value: rule.isActive,
+                    onChanged: !canEdit
+                        ? null
+                        : (active) async {
+                            await ref
+                                .read(adminRepositoryProvider)
+                                .savePricingRule(
+                                  rule.copyWith(isActive: active),
+                                );
+                            ref.invalidate(adminPricingRulesProvider);
+                          },
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(rule.plainSummary, style: context.text.bodyLarge),
+                      SizedBox(height: s.xs),
+                      Text(
+                        'Priority ${rule.priority} · ${rule.type == 'discount' ? '-' : '+'}${rule.percentage}%',
+                        style: context.text.caption.tabular,
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -741,32 +777,83 @@ class _BookingRulesAndBlackoutsTabState
                   ...(asyncBlackouts.valueOrNull ?? const <BlackoutItem>[]).map(
                     (b) => Padding(
                       padding: EdgeInsets.only(bottom: s.xs),
-                      child: Row(
-                        children: [
-                          StatusPill(
-                            label: b.dateIso,
-                            tone: StatusTone.neutral,
+                      child: InkWell(
+                        onTap: () => AppDialog.show<void>(
+                          context,
+                          icon: AppIcons.calendarX,
+                          title: b.title,
+                          body: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              StatusPill(
+                                label: '${b.dateIso} · ${b.reason.wireValue}',
+                                tone: StatusTone.warning,
+                              ),
+                              SizedBox(height: s.sm),
+                              Text(
+                                b.venueName ?? 'Applies across all campus venues.',
+                                style: context.text.body,
+                              ),
+                            ],
                           ),
-                          SizedBox(width: s.sm),
-                          Expanded(
-                            child: Text(
-                              '${b.title} (${b.reason.wireValue})',
-                              style: context.text.body,
+                          actions: [
+                            if (widget.canEdit)
+                              AppDestructiveButton(
+                                label: 'Remove blackout',
+                                onPressed: () async {
+                                  Navigator.of(context).pop();
+                                  await ref
+                                      .read(adminRepositoryProvider)
+                                      .deleteBlackout(b.id);
+                                  ref.invalidate(adminBlackoutsProvider);
+                                },
+                              ),
+                            AppPrimaryButton(
+                              label: 'Close',
+                              onPressed: () => Navigator.of(context).pop(),
                             ),
+                          ],
+                        ),
+                        borderRadius: context.radii.smBorder,
+                        child: Container(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: s.sm,
+                            vertical: s.xs,
                           ),
-                          if (widget.canEdit)
-                            AppIconButton(
-                              icon: AppIcons.trash,
-                              tooltip: 'Remove blackout',
-                              color: context.colors.danger,
-                              onPressed: () async {
-                                await ref
-                                    .read(adminRepositoryProvider)
-                                    .deleteBlackout(b.id);
-                                ref.invalidate(adminBlackoutsProvider);
-                              },
-                            ),
-                        ],
+                          decoration: BoxDecoration(
+                            color: context.colors.surface,
+                            borderRadius: context.radii.smBorder,
+                            border: Border.all(color: context.colors.line),
+                          ),
+                          child: Row(
+                            children: [
+                              StatusPill(
+                                label: b.dateIso,
+                                tone: StatusTone.neutral,
+                              ),
+                              SizedBox(width: s.sm),
+                              Expanded(
+                                child: Text(
+                                  '${b.title} (${b.reason.wireValue})',
+                                  style: context.text.body,
+                                ),
+                              ),
+                              if (widget.canEdit)
+                                AppIconButton(
+                                  icon: AppIcons.trash,
+                                  tooltip: 'Remove blackout',
+                                  color: context.colors.dangerInk,
+                                  onPressed: () async {
+                                    await ref
+                                        .read(adminRepositoryProvider)
+                                        .deleteBlackout(b.id);
+                                    ref.invalidate(adminBlackoutsProvider);
+                                  },
+                                ),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
                   ),

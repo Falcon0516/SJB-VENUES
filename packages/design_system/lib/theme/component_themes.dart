@@ -76,6 +76,8 @@ abstract final class AppComponentThemes {
     return OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         foregroundColor: c.ink,
+        disabledForegroundColor:
+            c.ink.withValues(alpha: AppColors.disabledOpacity),
         side: BorderSide(color: c.isDark ? c.lineOnDark : c.navy900),
         minimumSize: Size(s.minTouchTarget, s.buttonHeight),
         padding: EdgeInsets.symmetric(horizontal: s.lg, vertical: s.sm),
@@ -94,6 +96,8 @@ abstract final class AppComponentThemes {
     return TextButtonThemeData(
       style: TextButton.styleFrom(
         foregroundColor: c.isDark ? c.brass500 : c.navy900,
+        disabledForegroundColor: (c.isDark ? c.brass500 : c.navy900)
+            .withValues(alpha: AppColors.disabledOpacity),
         minimumSize: Size(s.minTouchTarget, s.minTouchTarget),
         padding: EdgeInsets.symmetric(horizontal: s.md, vertical: s.xs),
         shape: RoundedRectangleBorder(borderRadius: r.smBorder),

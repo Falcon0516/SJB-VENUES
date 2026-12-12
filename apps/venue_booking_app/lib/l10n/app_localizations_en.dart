@@ -33,7 +33,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get navProfile => 'Profile';
 
   @override
-  String get searchHint => 'Search halls, capacity, or campus wings';
+  String get searchHint => 'Search halls, dates, seats...';
 
   @override
   String get featuredVenues => 'Featured venues';

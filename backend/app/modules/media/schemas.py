@@ -16,6 +16,7 @@ MediaPurpose = Literal[
     "addon_photo",
     "banner",
     "logo",
+    "signature",
     "profile_photo",
     "institution_banner",
 ]

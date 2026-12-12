@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:staff_console/bootstrap/app_bootstrap.dart';
 import 'package:staff_console/features/admin/presentation/widgets/admin_shared_widgets.dart';
+import 'package:staff_console/features/shell/presentation/staff_ui_helpers.dart';
 import 'package:staff_console/features/super_admin/domain/super_admin_models.dart';
 import 'package:staff_console/features/super_admin/presentation/super_admin_providers.dart';
 
@@ -115,9 +116,99 @@ class SystemStatusScreen extends ConsumerWidget {
                     : Column(
                         children: [
                           for (final d in sys.deadLetters)
-                            ListTile(
-                              title: Text(d.jobName),
-                              subtitle: Text('${d.error} · ${d.failedAt}'),
+                            Padding(
+                              padding: EdgeInsets.only(bottom: s.xs),
+                              child: InkWell(
+                                onTap: () => AppDialog.show<void>(
+                                  context,
+                                  icon: AppIcons.alert,
+                                  title: d.jobName,
+                                  body: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      AppChoiceChip(
+                                        label: 'Job ${d.jobId} · Copy',
+                                        selected: false,
+                                        onSelected: () => copyWithFeedback(
+                                          context,
+                                          d.jobId,
+                                          label: 'Job ID copied',
+                                        ),
+                                      ),
+                                      SizedBox(height: s.sm),
+                                      Text(
+                                        'Failed at: ${d.failedAt}',
+                                        style: context.text.caption.tabular,
+                                      ),
+                                      SizedBox(height: s.xs),
+                                      Container(
+                                        width: double.infinity,
+                                        padding: EdgeInsets.all(s.sm),
+                                        decoration: BoxDecoration(
+                                          color: c.dangerSoft,
+                                          borderRadius: context.radii.smBorder,
+                                        ),
+                                        child: Text(
+                                          d.error,
+                                          style: context.text.caption
+                                              .withColor(c.dangerInk),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  actions: [
+                                    AppPrimaryButton(
+                                      label: 'Close',
+                                      onPressed: () =>
+                                          Navigator.of(context).pop(),
+                                    ),
+                                  ],
+                                ),
+                                borderRadius: context.radii.smBorder,
+                                child: Container(
+                                  padding: EdgeInsets.all(s.sm),
+                                  decoration: BoxDecoration(
+                                    color: c.surface,
+                                    borderRadius: context.radii.smBorder,
+                                    border: Border.all(color: c.line),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      AppIcon(
+                                        AppIcons.alert,
+                                        size: 18,
+                                        color: c.dangerInk,
+                                      ),
+                                      SizedBox(width: s.sm),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              d.jobName,
+                                              style: context.text.body.semibold,
+                                            ),
+                                            Text(
+                                              '${d.error} · ${d.failedAt}',
+                                              style: context.text.caption,
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      AppIcon(
+                                        AppIcons.chevronRight,
+                                        size: 16,
+                                        color: c.inkMuted,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
                             ),
                         ],
                       ),

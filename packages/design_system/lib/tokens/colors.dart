@@ -11,16 +11,20 @@ class AppColors extends ThemeExtension<AppColors> {
     required this.navy700,
     required this.navy950,
     required this.brass500,
+    required this.brassInk,
     required this.brass100,
     required this.ivory50,
     required this.ivory100,
     required this.surface,
     required this.surfaceRaised,
     required this.line,
+    required this.lineStrong,
     required this.lineOnDark,
     required this.success,
+    required this.successInk,
     required this.successSoft,
     required this.warning,
+    required this.warningInk,
     required this.warningSoft,
     required this.danger,
     required this.dangerSoft,
@@ -34,26 +38,30 @@ class AppColors extends ThemeExtension<AppColors> {
 
   static const double hoverOpacity = 0.04;
   static const double pressedOpacity = 0.08;
-  static const double disabledOpacity = 0.38;
+  static const double disabledOpacity = 0.54;
 
   static const AppColors light = AppColors(
     brightness: Brightness.light,
-    ink: Color(0xFF14202E),
-    inkMuted: Color(0xFF5B6573),
+    ink: Color(0xFF111824),
+    inkMuted: Color(0xFF434D5B),
     navy900: Color(0xFF0F2238),
     navy700: Color(0xFF1B3A5C),
     navy950: Color(0xFF0A1827),
     brass500: Color(0xFFB08D57),
+    brassInk: Color(0xFF7A5C29),
     brass100: Color(0xFFF1E9DA),
-    ivory50: Color(0xFFFAF8F4),
-    ivory100: Color(0xFFF3EFE6),
+    ivory50: Color(0xFFF6F2EA),
+    ivory100: Color(0xFFECE6D8),
     surface: Color(0xFFFFFFFF),
     surfaceRaised: Color(0xFFFFFFFF),
-    line: Color(0xFFD9D2C3),
+    line: Color(0xFFCFC6B4),
+    lineStrong: Color(0xFFB7AC98),
     lineOnDark: Color(0xFF2A4260),
     success: Color(0xFF2F7D5B),
+    successInk: Color(0xFF1E6346),
     successSoft: Color(0xFFE7F2EC),
     warning: Color(0xFFB7791F),
+    warningInk: Color(0xFF85530E),
     warningSoft: Color(0xFFF7EEDF),
     danger: Color(0xFFB83A3A),
     dangerSoft: Color(0xFFF8E7E7),
@@ -67,31 +75,35 @@ class AppColors extends ThemeExtension<AppColors> {
 
   static const AppColors dark = AppColors(
     brightness: Brightness.dark,
-    ink: Color(0xFFF2EEE6),
-    inkMuted: Color(0xFFA9B1BC),
-    navy900: Color(0xFF0B1726),
+    ink: Color(0xFFF5F2EB),
+    inkMuted: Color(0xFFB0BCCB),
+    navy900: Color(0xFF09111E),
     navy700: Color(0xFF26486E),
     navy950: Color(0xFF060E18),
-    brass500: Color(0xFFC6A56F),
+    brass500: Color(0xFFD4B377),
+    brassInk: Color(0xFFE4C78F),
     brass100: Color(0xFF2B2417),
-    ivory50: Color(0xFF0D1117),
-    ivory100: Color(0xFF151B24),
-    surface: Color(0xFF151B24),
-    surfaceRaised: Color(0xFF1B2330),
-    line: Color(0xFF2A323E),
+    ivory50: Color(0xFF0A1320),
+    ivory100: Color(0xFF0F1A2B),
+    surface: Color(0xFF132136),
+    surfaceRaised: Color(0xFF1B2D47),
+    line: Color(0xFF273A54),
+    lineStrong: Color(0xFF395275),
     lineOnDark: Color(0xFF2A4260),
     success: Color(0xFF4FA57F),
+    successInk: Color(0xFF7FD1AC),
     successSoft: Color(0xFF162A22),
     warning: Color(0xFFD9A248),
+    warningInk: Color(0xFFF0C276),
     warningSoft: Color(0xFF2B2214),
     danger: Color(0xFFE06A6A),
     dangerSoft: Color(0xFF2D191B),
     info: Color(0xFF6D9BC9),
     infoSoft: Color(0xFF172534),
-    onNavy: Color(0xFFF2EEE6),
-    onNavyMuted: Color(0xFFA9B1BC),
-    scrimTop: Color(0x000B1726),
-    scrimBottom: Color(0xC20B1726),
+    onNavy: Color(0xFFF5F2EB),
+    onNavyMuted: Color(0xFFB0BCCB),
+    scrimTop: Color(0x0009111E),
+    scrimBottom: Color(0xC209111E),
   );
 
   final Brightness brightness;
@@ -101,16 +113,20 @@ class AppColors extends ThemeExtension<AppColors> {
   final Color navy700;
   final Color navy950;
   final Color brass500;
+  final Color brassInk;
   final Color brass100;
   final Color ivory50;
   final Color ivory100;
   final Color surface;
   final Color surfaceRaised;
   final Color line;
+  final Color lineStrong;
   final Color lineOnDark;
   final Color success;
+  final Color successInk;
   final Color successSoft;
   final Color warning;
+  final Color warningInk;
   final Color warningSoft;
   final Color danger;
   final Color dangerSoft;
@@ -128,6 +144,8 @@ class AppColors extends ThemeExtension<AppColors> {
   Color get primaryButtonFill => isDark ? brass500 : navy900;
   Color get primaryButtonText => isDark ? navy950 : onNavy;
   Color get focusRing => isDark ? brass500 : navy900;
+  Color get dangerInk =>
+      isDark ? const Color(0xFFF39A9A) : const Color(0xFF962525);
 
   @override
   AppColors copyWith({
@@ -138,16 +156,20 @@ class AppColors extends ThemeExtension<AppColors> {
     Color? navy700,
     Color? navy950,
     Color? brass500,
+    Color? brassInk,
     Color? brass100,
     Color? ivory50,
     Color? ivory100,
     Color? surface,
     Color? surfaceRaised,
     Color? line,
+    Color? lineStrong,
     Color? lineOnDark,
     Color? success,
+    Color? successInk,
     Color? successSoft,
     Color? warning,
+    Color? warningInk,
     Color? warningSoft,
     Color? danger,
     Color? dangerSoft,
@@ -166,16 +188,20 @@ class AppColors extends ThemeExtension<AppColors> {
       navy700: navy700 ?? this.navy700,
       navy950: navy950 ?? this.navy950,
       brass500: brass500 ?? this.brass500,
+      brassInk: brassInk ?? this.brassInk,
       brass100: brass100 ?? this.brass100,
       ivory50: ivory50 ?? this.ivory50,
       ivory100: ivory100 ?? this.ivory100,
       surface: surface ?? this.surface,
       surfaceRaised: surfaceRaised ?? this.surfaceRaised,
       line: line ?? this.line,
+      lineStrong: lineStrong ?? this.lineStrong,
       lineOnDark: lineOnDark ?? this.lineOnDark,
       success: success ?? this.success,
+      successInk: successInk ?? this.successInk,
       successSoft: successSoft ?? this.successSoft,
       warning: warning ?? this.warning,
+      warningInk: warningInk ?? this.warningInk,
       warningSoft: warningSoft ?? this.warningSoft,
       danger: danger ?? this.danger,
       dangerSoft: dangerSoft ?? this.dangerSoft,
@@ -199,16 +225,20 @@ class AppColors extends ThemeExtension<AppColors> {
       navy700: Color.lerp(navy700, other.navy700, t)!,
       navy950: Color.lerp(navy950, other.navy950, t)!,
       brass500: Color.lerp(brass500, other.brass500, t)!,
+      brassInk: Color.lerp(brassInk, other.brassInk, t)!,
       brass100: Color.lerp(brass100, other.brass100, t)!,
       ivory50: Color.lerp(ivory50, other.ivory50, t)!,
       ivory100: Color.lerp(ivory100, other.ivory100, t)!,
       surface: Color.lerp(surface, other.surface, t)!,
       surfaceRaised: Color.lerp(surfaceRaised, other.surfaceRaised, t)!,
       line: Color.lerp(line, other.line, t)!,
+      lineStrong: Color.lerp(lineStrong, other.lineStrong, t)!,
       lineOnDark: Color.lerp(lineOnDark, other.lineOnDark, t)!,
       success: Color.lerp(success, other.success, t)!,
+      successInk: Color.lerp(successInk, other.successInk, t)!,
       successSoft: Color.lerp(successSoft, other.successSoft, t)!,
       warning: Color.lerp(warning, other.warning, t)!,
+      warningInk: Color.lerp(warningInk, other.warningInk, t)!,
       warningSoft: Color.lerp(warningSoft, other.warningSoft, t)!,
       danger: Color.lerp(danger, other.danger, t)!,
       dangerSoft: Color.lerp(dangerSoft, other.dangerSoft, t)!,

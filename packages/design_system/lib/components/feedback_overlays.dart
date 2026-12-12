@@ -68,13 +68,15 @@ abstract final class AppToast {
   }
 }
 
-/// Calm editorial modal dialog.
+/// Calm editorial modal dialog with mandatory top-right close button.
 class AppDialog extends StatelessWidget {
   const AppDialog({
     required this.title,
     required this.body,
     required this.actions,
     this.icon,
+    this.showCloseButton = true,
+    this.onClose,
     super.key,
   });
 
@@ -82,6 +84,8 @@ class AppDialog extends StatelessWidget {
   final Widget body;
   final List<Widget> actions;
   final AppIcons? icon;
+  final bool showCloseButton;
+  final VoidCallback? onClose;
 
   static Future<T?> show<T>(
     BuildContext context, {
@@ -89,14 +93,20 @@ class AppDialog extends StatelessWidget {
     required Widget body,
     required List<Widget> actions,
     AppIcons? icon,
+    bool showCloseButton = true,
+    bool dismissible = true,
+    VoidCallback? onClose,
   }) {
     return showDialog<T>(
       context: context,
+      barrierDismissible: dismissible,
       builder: (_) => AppDialog(
         title: title,
         body: body,
         actions: actions,
         icon: icon,
+        showCloseButton: showCloseButton,
+        onClose: onClose,
       ),
     );
   }
@@ -107,6 +117,16 @@ class AppDialog extends StatelessWidget {
     final t = context.text;
     final s = context.space;
     final r = context.radii;
+
+    final closeButton = AppIconButton(
+      icon: AppIcons.close,
+      tooltip: 'Close dialog',
+      size: 18,
+      color: c.ink,
+      backgroundColor: c.ivory100,
+      borderColor: c.line,
+      onPressed: onClose ?? () => Navigator.of(context).maybePop(),
+    );
 
     return Dialog(
       backgroundColor: c.surfaceRaised,
@@ -123,22 +143,46 @@ class AppDialog extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               if (icon != null) ...[
-                AppIcon(icon!, size: 28, color: c.brass500),
-                SizedBox(height: s.sm),
-              ],
-              Text(title, style: t.h2),
-              SizedBox(height: s.sm),
-              body,
-              SizedBox(height: s.lg),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  for (var i = 0; i < actions.length; i++) ...[
-                    if (i > 0) SizedBox(width: s.sm),
-                    actions[i],
+                Row(
+                  children: [
+                    AppIcon(icon!, size: 28, color: c.brassInk),
+                    const Spacer(),
+                    if (showCloseButton) closeButton,
                   ],
-                ],
-              ),
+                ),
+                SizedBox(height: s.sm),
+                Text(title, style: t.h2),
+              ] else ...[
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Padding(
+                        padding: EdgeInsets.only(top: s.xs),
+                        child: Text(title, style: t.h2),
+                      ),
+                    ),
+                    if (showCloseButton) ...[
+                      SizedBox(width: s.sm),
+                      closeButton,
+                    ],
+                  ],
+                ),
+              ],
+              SizedBox(height: s.sm),
+              Flexible(child: body),
+              if (actions.isNotEmpty) ...[
+                SizedBox(height: s.lg),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Wrap(
+                    alignment: WrapAlignment.end,
+                    spacing: s.sm,
+                    runSpacing: s.xs,
+                    children: actions,
+                  ),
+                ),
+              ],
             ],
           ),
         ),
@@ -147,13 +191,15 @@ class AppDialog extends StatelessWidget {
   }
 }
 
-/// Modal bottom sheet with grab handle & Fraunces heading.
+/// Modal bottom sheet with grab handle, Fraunces heading, and top-right close affordance.
 class AppBottomSheet extends StatelessWidget {
   const AppBottomSheet({
     required this.title,
     required this.child,
     this.subtitle,
     this.footer,
+    this.showCloseButton = true,
+    this.onClose,
     super.key,
   });
 
@@ -161,6 +207,8 @@ class AppBottomSheet extends StatelessWidget {
   final String? subtitle;
   final Widget child;
   final Widget? footer;
+  final bool showCloseButton;
+  final VoidCallback? onClose;
 
   static Future<T?> show<T>(
     BuildContext context, {
@@ -168,15 +216,22 @@ class AppBottomSheet extends StatelessWidget {
     required Widget child,
     String? subtitle,
     Widget? footer,
+    bool showCloseButton = true,
+    bool dismissible = true,
+    VoidCallback? onClose,
   }) {
     return showModalBottomSheet<T>(
       context: context,
       isScrollControlled: true,
+      isDismissible: dismissible,
+      enableDrag: dismissible,
       useSafeArea: true,
       builder: (_) => AppBottomSheet(
         title: title,
         subtitle: subtitle,
         footer: footer,
+        showCloseButton: showCloseButton,
+        onClose: onClose,
         child: child,
       ),
     );
@@ -218,11 +273,16 @@ class AppBottomSheet extends StatelessWidget {
           Row(
             children: [
               Expanded(child: Text(title, style: t.h2)),
-              AppIconButton(
-                icon: AppIcons.close,
-                tooltip: 'Close',
-                onPressed: () => Navigator.of(context).pop(),
-              ),
+              if (showCloseButton)
+                AppIconButton(
+                  icon: AppIcons.close,
+                  tooltip: 'Close',
+                  size: 18,
+                  color: c.ink,
+                  backgroundColor: c.ivory100,
+                  borderColor: c.line,
+                  onPressed: onClose ?? () => Navigator.of(context).maybePop(),
+                ),
             ],
           ),
           if (subtitle != null) ...[

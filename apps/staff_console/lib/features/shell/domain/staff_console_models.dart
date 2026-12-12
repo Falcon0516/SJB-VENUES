@@ -149,6 +149,7 @@ class StaffTimelineEntry {
     required this.type,
     required this.title,
     required this.occurredAtUtc,
+    this.bookingId,
     this.actorName,
     this.note,
     this.metadata = const <String, dynamic>{},
@@ -158,6 +159,7 @@ class StaffTimelineEntry {
   final BookingEventType type;
   final String title;
   final DateTime occurredAtUtc;
+  final String? bookingId;
   final String? actorName;
   final String? note;
   final Map<String, dynamic> metadata;

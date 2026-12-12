@@ -78,6 +78,10 @@ class BrandWordmark extends StatelessWidget {
             fontFamily: AppTypography.serifFontFamily,
             package: AppTypography.fontPackage,
             fontWeight: FontWeight.w500,
+            fontVariations: AppTypography.frauncesVariations(
+              t.h3.fontSize ?? 18,
+            ),
+            letterSpacing: -(t.h3.fontSize ?? 18) * 0.02,
           )
           .withColor(textColor),
     };

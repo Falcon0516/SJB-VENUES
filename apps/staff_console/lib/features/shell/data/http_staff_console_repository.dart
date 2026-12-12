@@ -1358,6 +1358,156 @@ class HttpStaffConsoleRepository implements StaffConsoleRepository {
       });
 
   @override
+  Future<Result<StaffBookingDocument, AppFailure>> verifyDocument({
+    required String bookingId,
+    required String documentId,
+    required bool verified,
+    required StaffMeDto? staffMe,
+    String? note,
+  }) =>
+      _guard(() async {
+        final res = await _dio.patch<dynamic>(
+          _v1('/staff/documents/$documentId'),
+          data: <String, dynamic>{
+            'verified': verified,
+            if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+          },
+        );
+        final d = _asMap(res.data);
+        final rawUrl = _firstNonEmpty([
+              d['preview_url'],
+              d['presigned_url'],
+              d['download_url'],
+              d['url'],
+            ]) ??
+            '';
+        return StaffBookingDocument(
+          id: (d['id'] ?? documentId).toString(),
+          kind: DocumentKind.fromWire((d['kind'] as String?) ?? 'other'),
+          filename: _firstNonEmpty([d['filename'], d['file_name']]) ?? 'Document',
+          mime: _firstNonEmpty([d['mime'], d['content_type']]) ?? 'application/pdf',
+          sizeBytes: ((d['size'] ?? d['byte_size']) as num?)?.toInt() ?? 0,
+          status: DocumentStatus.fromWire(
+            (d['status'] as String?) ?? (verified ? 'verified' : 'rejected'),
+          ),
+          previewUrl: rawUrl,
+          summaryNote: _firstNonEmpty([
+            d['summary_note'],
+            d['note'],
+            note,
+          ]),
+        );
+      });
+
+  @override
+  Future<Result<Uint8List, AppFailure>> downloadDocumentBytes({
+    required String documentId,
+    required StaffMeDto? staffMe,
+    String? fallbackUrl,
+  }) =>
+      _guard(() async {
+        try {
+          final res = await _dio.get<List<int>>(
+            _v1('/staff/documents/$documentId/download'),
+            options: Options(responseType: ResponseType.bytes),
+          );
+          final data = res.data;
+          if (data != null && data.isNotEmpty) {
+            return Uint8List.fromList(data);
+          }
+        } on DioException catch (e) {
+          if (fallbackUrl == null || fallbackUrl.isEmpty) rethrow;
+          if (e.response?.statusCode != 404 && e.response?.statusCode != 405) {
+            rethrow;
+          }
+        }
+        if (fallbackUrl != null && fallbackUrl.isNotEmpty) {
+          final res = await _dio.get<List<int>>(
+            fallbackUrl,
+            options: Options(responseType: ResponseType.bytes),
+          );
+          final data = res.data;
+          if (data != null && data.isNotEmpty) {
+            return Uint8List.fromList(data);
+          }
+        }
+        throw const UnexpectedFailure(message: 'Document file is empty.');
+      });
+
+  @override
+  Future<Result<void, AppFailure>> refundPayment({
+    required String paymentId,
+    required int amountPaise,
+    required String reason,
+    required StaffMeDto? staffMe,
+  }) =>
+      _guard(() async {
+        await _dio.post<dynamic>(
+          _v1('/staff/payments/$paymentId/refund'),
+          data: <String, dynamic>{
+            'amount_paise': amountPaise,
+            'reason': reason.trim(),
+          },
+        );
+      });
+
+  @override
+  Future<Result<void, AppFailure>> releaseDeposit({
+    required String depositId,
+    required int deductionPaise,
+    required StaffMeDto? staffMe,
+    String? notes,
+  }) =>
+      _guard(() async {
+        await _dio.post<dynamic>(
+          _v1('/staff/deposits/$depositId/release'),
+          data: <String, dynamic>{
+            'deductions': deductionPaise > 0
+                ? <Map<String, dynamic>>[
+                    <String, dynamic>{
+                      'reason': (notes != null && notes.trim().isNotEmpty)
+                          ? notes.trim()
+                          : 'Post-event settlement deduction',
+                      'amount_paise': deductionPaise,
+                    },
+                  ]
+                : const <Object>[],
+            if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
+          },
+        );
+      });
+
+  @override
+  Future<Result<void, AppFailure>> reissueInvoice({
+    required String invoiceId,
+    required String reason,
+    required StaffMeDto? staffMe,
+  }) =>
+      _guard(() async {
+        await _dio.post<dynamic>(
+          _v1('/staff/invoices/$invoiceId/reissue'),
+          data: <String, dynamic>{'reason': reason.trim()},
+        );
+      });
+
+  @override
+  Future<Result<Uint8List, AppFailure>> downloadInvoicePdfBytes({
+    required String invoiceId,
+    required StaffMeDto? staffMe,
+  }) =>
+      _guard(() async {
+        final res = await _dio.get<List<int>>(
+          _v1('/staff/invoices/$invoiceId/pdf'),
+          options: Options(responseType: ResponseType.bytes),
+        );
+        final data = res.data;
+        if (data == null || data.isEmpty) {
+          throw const UnexpectedFailure(message: 'Invoice PDF was empty.');
+        }
+        return Uint8List.fromList(data);
+      });
+
+  @override
   Future<Result<void, AppFailure>> requestEmailTwoFactorCode(
     String tempToken,
   ) =>
@@ -1497,6 +1647,7 @@ class HttpStaffConsoleRepository implements StaffConsoleRepository {
         : baseTitle;
     return StaffTimelineEntry(
       id: (row['id'] ?? '').toString(),
+      bookingId: _firstNonEmpty([row['booking_id']?.toString()]),
       type: BookingEventType.fromWire(evType),
       title: label,
       occurredAtUtc: _parseUtc(row['created_at']),
@@ -1532,17 +1683,51 @@ class HttpStaffConsoleRepository implements StaffConsoleRepository {
       );
     }
 
+    final eventDetails = json['event_details'] is Map
+        ? _asMap(json['event_details'])
+        : const <String, dynamic>{};
+    final venueIdStr = (json['venue_id'] ?? '').toString();
+    final rawVenueThumb = _firstNonEmpty([
+      json['venue_cover_url'],
+      json['venue_thumb_url'],
+      json['venue_image_url'],
+    ]);
+    final normalizedVenueThumb = rawVenueThumb == null
+        ? null
+        : normalizeRemoteUrl(
+            rawVenueThumb,
+            originBaseUrl: normalizeOriginBaseUrl(_dio.options.baseUrl),
+          );
+
     return StaffConsoleBooking(
       id: id,
       referenceCode: ref,
-      venueId: (json['venue_id'] ?? '').toString(),
+      venueId: venueIdStr,
       venueName: venueName,
-      venueCapacity: 0,
-      eventName: _firstNonEmpty([json['event_title'], json['title']]) ??
+      venueCapacity: (json['venue_capacity'] as num?)?.toInt() ?? 0,
+      venueThumbUrl: normalizedVenueThumb,
+      eventName: _firstNonEmpty([
+            json['event_title'],
+            eventDetails['title'],
+            json['title'],
+          ]) ??
           'Campus Event',
-      eventType: category == RenterCategory.internal ? 'Internal' : 'External',
-      purpose: '',
-      layoutLabel: 'Standard seating',
+      eventType: _firstNonEmpty([
+            eventDetails['event_type'],
+            json['event_type'],
+          ]) ??
+          (category == RenterCategory.internal ? 'Internal' : 'External'),
+      purpose: _firstNonEmpty([
+            json['purpose'],
+            eventDetails['purpose'],
+            eventDetails['description'],
+          ]) ??
+          '',
+      layoutLabel: _firstNonEmpty([
+            eventDetails['layout'],
+            json['layout'],
+          ]) ??
+          'Standard seating',
       renterId: (json['user_id'] ?? '').toString(),
       renterName: renterName,
       organisationName: org,
@@ -1695,14 +1880,33 @@ class HttpStaffConsoleRepository implements StaffConsoleRepository {
     }).toList(growable: false);
 
     final documents = _asMapList(json['documents']).map((d) {
+      final rawDocUrl = _firstNonEmpty([
+            d['preview_url'],
+            d['presigned_url'],
+            d['download_url'],
+            d['public_url'],
+            d['url'],
+          ]) ??
+          '';
+      final resolvedUrl = rawDocUrl.isEmpty
+          ? ''
+          : normalizeRemoteUrl(
+              rawDocUrl,
+              originBaseUrl: normalizeOriginBaseUrl(_dio.options.baseUrl),
+            );
       return StaffBookingDocument(
         id: (d['id'] ?? '').toString(),
         kind: DocumentKind.fromWire((d['kind'] as String?) ?? 'other'),
-        filename: (d['filename'] as String?) ?? 'Document',
-        mime: (d['mime'] as String?) ?? 'application/pdf',
-        sizeBytes: (d['size'] as num?)?.toInt() ?? 0,
+        filename: _firstNonEmpty([d['filename'], d['file_name']]) ?? 'Document',
+        mime: _firstNonEmpty([d['mime'], d['content_type']]) ?? 'application/pdf',
+        sizeBytes: ((d['size'] ?? d['byte_size']) as num?)?.toInt() ?? 0,
         status: DocumentStatus.fromWire((d['status'] as String?) ?? 'pending'),
-        previewUrl: (d['preview_url'] as String?) ?? '',
+        previewUrl: resolvedUrl,
+        summaryNote: _firstNonEmpty([
+          d['summary_note'],
+          d['rejection_reason'],
+          d['note'],
+        ]),
       );
     }).toList(growable: false);
 
@@ -1725,12 +1929,25 @@ class HttpStaffConsoleRepository implements StaffConsoleRepository {
         ? _asMap(json['price_snapshot'])
         : const <String, dynamic>{};
 
+    final rawDetailThumb = _firstNonEmpty([
+      json['venue_cover_url'],
+      json['venue_thumb_url'],
+      json['venue_image_url'],
+    ]);
+    final detailThumbUrl = rawDetailThumb == null
+        ? null
+        : normalizeRemoteUrl(
+            rawDetailThumb,
+            originBaseUrl: normalizeOriginBaseUrl(_dio.options.baseUrl),
+          );
+
     return StaffConsoleBooking(
       id: id,
       referenceCode: ref,
       venueId: (json['venue_id'] ?? '').toString(),
       venueName: venueName,
       venueCapacity: (json['venue_capacity'] as num?)?.toInt() ?? 0,
+      venueThumbUrl: detailThumbUrl,
       eventName: _firstNonEmpty([
             eventDetails['title'],
             eventDetails['name'],

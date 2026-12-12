@@ -19,7 +19,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.registry import AdapterRegistry
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 from app.core.enums import (
     SLOT_BLOCKING_BOOKING_STATUSES,
     BlockReason,
@@ -271,8 +271,9 @@ async def _attach_documents_to_booking(
 
 
 async def _build_renter_booking_detail(
-    db: AsyncSession, booking_id: uuid.UUID
+    db: AsyncSession, booking_id: uuid.UUID, *, settings: Settings | None = None
 ) -> RenterBookingDetailRead:
+    cfg = settings or get_settings()
     parts = await repository.get_booking_detail_parts(db, booking_id)
     if parts is None:
         raise AppError(ErrorCode.NOT_FOUND, "Booking not found.", status_code=404)
@@ -347,7 +348,11 @@ async def _build_renter_booking_detail(
         }
         if deposit
         else None,
-        invoice_url=invoice.pdf_url if invoice else None,
+        invoice_url=(
+            f"{cfg.public_base_url.rstrip('/')}{cfg.api_prefix}/bookings/{booking.id}/invoice/pdf"
+            if invoice is not None
+            else None
+        ),
         qr_token=qr_token,
         approval_summary=approval_summary,
         timeline=[
@@ -752,14 +757,18 @@ async def list_my_bookings(
 
 
 async def get_my_booking_detail(
-    db: AsyncSession, *, user: User, booking_id: uuid.UUID
+    db: AsyncSession,
+    *,
+    user: User,
+    booking_id: uuid.UUID,
+    settings: Settings | None = None,
 ) -> RenterBookingDetailRead:
     booking = await repository.get_booking_by_id(db, booking_id)
     if booking is None:
         raise AppError(ErrorCode.NOT_FOUND, "Booking not found.", status_code=404)
     if booking.user_id != user.id:
         raise AppError(ErrorCode.FORBIDDEN, "You do not have access to this booking.", status_code=403)
-    return await _build_renter_booking_detail(db, booking.id)
+    return await _build_renter_booking_detail(db, booking.id, settings=settings)
 
 
 async def update_booking(

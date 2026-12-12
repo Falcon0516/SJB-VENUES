@@ -256,6 +256,7 @@ class BookingDraft {
     this.eventType = BookingEventKind.conference,
     this.attendees = 50,
     this.purpose = '',
+    this.organiserNotes = '',
     this.documents = const <DraftDocumentItem>[],
     this.billingName = '',
     this.billingGstin = '',
@@ -375,6 +376,7 @@ class BookingDraft {
       eventType: BookingEventKind.fromWire(json['event_type'] as String?),
       attendees: (json['attendees'] as num?)?.toInt() ?? 50,
       purpose: (json['purpose'] as String?) ?? '',
+      organiserNotes: (json['organiser_notes'] as String?) ?? '',
       documents: docs,
       billingName: (json['billing_name'] as String?) ?? '',
       billingGstin: (json['billing_gstin'] as String?) ?? '',
@@ -424,6 +426,7 @@ class BookingDraft {
   final BookingEventKind eventType;
   final int attendees;
   final String purpose;
+  final String organiserNotes;
   final List<DraftDocumentItem> documents;
 
   final String billingName;
@@ -520,6 +523,7 @@ class BookingDraft {
     BookingEventKind? eventType,
     int? attendees,
     String? purpose,
+    String? organiserNotes,
     List<DraftDocumentItem>? documents,
     String? billingName,
     String? billingGstin,
@@ -566,6 +570,7 @@ class BookingDraft {
       eventType: eventType ?? this.eventType,
       attendees: attendees ?? this.attendees,
       purpose: purpose ?? this.purpose,
+      organiserNotes: organiserNotes ?? this.organiserNotes,
       documents: documents ?? this.documents,
       billingName: billingName ?? this.billingName,
       billingGstin: billingGstin ?? this.billingGstin,
@@ -615,6 +620,7 @@ class BookingDraft {
         'event_type': eventType.wireValue,
         'attendees': attendees,
         'purpose': purpose,
+        'organiser_notes': organiserNotes,
         'documents': documents.map((d) => d.toJson()).toList(),
         'billing_name': billingName,
         'billing_gstin': billingGstin,

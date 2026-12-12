@@ -8,6 +8,7 @@ from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.registry import AdapterRegistry, get_adapters
+from app.core.config import Settings, get_settings
 from app.core.database import get_db
 from app.core.enums import ErrorCode, PermissionCode
 from app.core.errors import AppError
@@ -103,8 +104,11 @@ async def get_booking_detail(
     booking_id: uuid.UUID,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
 ) -> RenterBookingDetailRead:
-    return await service.get_my_booking_detail(db, user=user, booking_id=booking_id)
+    return await service.get_my_booking_detail(
+        db, user=user, booking_id=booking_id, settings=settings
+    )
 
 
 @router.patch("/{booking_id}", response_model=RenterBookingDetailRead)

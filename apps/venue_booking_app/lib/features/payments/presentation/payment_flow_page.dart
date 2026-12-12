@@ -5,6 +5,8 @@ import 'package:design_system/design_system.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:venue_booking_app/features/booking_flow/models/booking_draft.dart';
+import 'package:venue_booking_app/features/bookings/data/booking_file_actions.dart';
+import 'package:venue_booking_app/features/bookings/data/renter_bookings_service.dart';
 import 'package:venue_booking_app/features/payments/controllers/payment_controller.dart';
 import 'package:venue_booking_app/features/payments/models/payment_models.dart';
 import 'package:venue_booking_app/features/payments/presentation/widgets/mock_checkout_sheet.dart';
@@ -17,16 +19,16 @@ class PaymentFlowPage extends ConsumerStatefulWidget {
     required this.bookingId,
     required this.onBack,
     required this.onViewBooking,
-    required this.onDownloadInvoice,
-    required this.onAddToCalendar,
+    this.onDownloadInvoice,
+    this.onAddToCalendar,
     super.key,
   });
 
   final String bookingId;
   final VoidCallback onBack;
   final ValueChanged<String> onViewBooking;
-  final ValueChanged<String> onDownloadInvoice;
-  final ValueChanged<String> onAddToCalendar;
+  final ValueChanged<String>? onDownloadInvoice;
+  final ValueChanged<String>? onAddToCalendar;
 
   @override
   ConsumerState<PaymentFlowPage> createState() => _PaymentFlowPageState();
@@ -128,8 +130,40 @@ class _PaymentFlowPageState extends ConsumerState<PaymentFlowPage> {
         backgroundColor: c.navy900,
         body: PaymentSuccessView(
           booking: b,
-          onDownloadInvoice: () => widget.onDownloadInvoice(b.summary.id),
-          onAddToCalendar: () => widget.onAddToCalendar(b.summary.id),
+          onDownloadInvoice: () async {
+            if (widget.onDownloadInvoice != null) {
+              widget.onDownloadInvoice!(b.summary.id);
+              return;
+            }
+            final bundleRes = await ref
+                .read(renterBookingsServiceProvider)
+                .fetchInvoiceBundle(b);
+            if (!context.mounted) return;
+            final bundle = bundleRes.getOrNull;
+            await BookingFileActions.downloadAndSaveInvoicePdf(
+              context,
+              ref,
+              bookingId: b.summary.id,
+              invoiceNumber: bundle?.invoiceNumber ?? 'SJB-${b.summary.referenceCode}',
+              fallbackPdfUrl: bundle?.downloadUrl,
+            );
+          },
+          onAddToCalendar: () {
+            if (widget.onAddToCalendar != null) {
+              widget.onAddToCalendar!(b.summary.id);
+              return;
+            }
+            BookingFileActions.saveAndExportBookingIcs(
+              context,
+              ref,
+              referenceCode: b.summary.referenceCode,
+              title: b.summary.eventName,
+              venueName: b.summary.venueName,
+              startsAtUtc: b.summary.startsAtUtc,
+              endsAtUtc: b.summary.endsAtUtc,
+              description: b.purpose.isNotEmpty ? b.purpose : null,
+            );
+          },
           onViewBooking: () => widget.onViewBooking(b.summary.id),
         ),
       );

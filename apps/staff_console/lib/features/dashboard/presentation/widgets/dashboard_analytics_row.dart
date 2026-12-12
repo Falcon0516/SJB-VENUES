@@ -432,6 +432,8 @@ class _RecentActivitySection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = context.space;
+    final c = context.colors;
+    final r = context.radii;
 
     return OpenSection(
       title: 'Recent activity',
@@ -441,23 +443,135 @@ class _RecentActivitySection extends StatelessWidget {
               title: 'No recent activity',
               message: 'New booking events and decisions appear here.',
             )
-          : LinenCard(
+          : Container(
+              decoration: BoxDecoration(
+                color: c.surface,
+                borderRadius: r.mdBorder,
+                border: Border.all(color: c.line),
+              ),
               padding: EdgeInsets.all(s.lg),
-              child: TimelineProgress(
-                steps: [
-                  for (var i = 0; i < items.length; i++)
-                    TimelineStepData(
-                      title: items[i].title,
-                      subtitle: [
-                        if (items[i].actorName != null) items[i].actorName!,
-                        if (items[i].note != null) items[i].note!,
-                      ].join(' · '),
-                      timestamp: formatRelativeTime(items[i].occurredAtUtc),
-                      status: TimelineStepStatus.completed,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var i = 0; i < items.length; i++) ...[
+                    _ClickableTimelineRow(
+                      entry: items[i],
+                      isLast: i == items.length - 1,
+                      onTap: items[i].bookingId != null &&
+                              items[i].bookingId!.isNotEmpty
+                          ? () => onOpenBooking(items[i].bookingId!)
+                          : null,
                     ),
+                  ],
                 ],
               ),
             ),
+    );
+  }
+}
+
+class _ClickableTimelineRow extends StatelessWidget {
+  const _ClickableTimelineRow({
+    required this.entry,
+    required this.isLast,
+    this.onTap,
+  });
+
+  final StaffTimelineEntry entry;
+  final bool isLast;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final s = context.space;
+    final t = context.text;
+    final subtitle = [
+      if (entry.actorName != null) entry.actorName!,
+      if (entry.note != null && entry.note!.isNotEmpty) entry.note!,
+    ].join(' · ');
+
+    return InkWell(
+      onTap: onTap,
+      borderRadius: context.radii.smBorder,
+      child: Padding(
+        padding: EdgeInsets.symmetric(vertical: s.xs, horizontal: s.xs),
+        child: IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(
+                width: 20,
+                child: Column(
+                  children: [
+                    Container(
+                      width: 10,
+                      height: 10,
+                      margin: const EdgeInsets.only(top: 5),
+                      decoration: BoxDecoration(
+                        color: c.brass500,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: c.brassInk, width: 1.5),
+                      ),
+                    ),
+                    if (!isLast)
+                      Expanded(
+                        child: Container(
+                          width: 1.5,
+                          color: c.line,
+                          margin: const EdgeInsets.only(top: 4),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              SizedBox(width: s.sm),
+              Expanded(
+                child: Padding(
+                  padding: EdgeInsets.only(bottom: isLast ? 0 : s.md),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              entry.title,
+                              style: t.body.semibold,
+                            ),
+                          ),
+                          SizedBox(width: s.sm),
+                          Text(
+                            formatRelativeTime(entry.occurredAtUtc),
+                            style: t.caption.withColor(c.inkMuted),
+                          ),
+                          if (onTap != null) ...[
+                            SizedBox(width: s.xs),
+                            AppIcon(
+                              AppIcons.chevronRight,
+                              size: 16,
+                              color: c.inkMuted,
+                            ),
+                          ],
+                        ],
+                      ),
+                      if (subtitle.isNotEmpty) ...[
+                        SizedBox(height: s.xxs),
+                        Text(
+                          subtitle,
+                          style: t.caption.withColor(c.inkMuted),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

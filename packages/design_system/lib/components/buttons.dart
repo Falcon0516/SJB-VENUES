@@ -1,5 +1,6 @@
 import 'package:design_system/icons/app_icons.dart';
 import 'package:design_system/theme/app_theme.dart';
+import 'package:design_system/tokens/colors.dart';
 import 'package:design_system/tokens/typography.dart';
 import 'package:flutter/material.dart';
 
@@ -149,6 +150,10 @@ class AppPrimaryButton extends StatelessWidget {
           style: FilledButton.styleFrom(
             backgroundColor: hovered && onPressed != null ? hoverFill : fill,
             foregroundColor: fg,
+            disabledBackgroundColor:
+                fill.withValues(alpha: AppColors.disabledOpacity),
+            disabledForegroundColor:
+                fg.withValues(alpha: AppColors.disabledOpacity),
             minimumSize: Size(
               expanded ? double.infinity : s.minTouchTarget,
               s.buttonHeight,
@@ -158,7 +163,9 @@ class AppPrimaryButton extends StatelessWidget {
           ),
           child: _ButtonContent(
             label: label,
-            color: fg,
+            color: onPressed == null
+                ? fg.withValues(alpha: AppColors.disabledOpacity)
+                : fg,
             isLoading: isLoading,
             leadingIcon: leadingIcon,
             trailingIcon: trailingIcon,
@@ -204,6 +211,8 @@ class AppSecondaryButton extends StatelessWidget {
           onPressed: isLoading ? null : onPressed,
           style: OutlinedButton.styleFrom(
             foregroundColor: fg,
+            disabledForegroundColor:
+                fg.withValues(alpha: AppColors.disabledOpacity),
             backgroundColor: hovered && onPressed != null
                 ? c.hoverOverlay
                 : Colors.transparent,
@@ -221,7 +230,9 @@ class AppSecondaryButton extends StatelessWidget {
           ),
           child: _ButtonContent(
             label: label,
-            color: fg,
+            color: onPressed == null
+                ? fg.withValues(alpha: AppColors.disabledOpacity)
+                : fg,
             isLoading: isLoading,
             leadingIcon: leadingIcon,
             trailingIcon: trailingIcon,
@@ -266,6 +277,8 @@ class AppTextButton extends StatelessWidget {
           onPressed: isLoading ? null : onPressed,
           style: TextButton.styleFrom(
             foregroundColor: fg,
+            disabledForegroundColor:
+                fg.withValues(alpha: AppColors.disabledOpacity),
             minimumSize: Size(s.minTouchTarget, s.minTouchTarget),
             textStyle: context.text.body.semibold.copyWith(
               decoration:
@@ -276,7 +289,9 @@ class AppTextButton extends StatelessWidget {
           ),
           child: _ButtonContent(
             label: label,
-            color: fg,
+            color: onPressed == null
+                ? fg.withValues(alpha: AppColors.disabledOpacity)
+                : fg,
             isLoading: isLoading,
             leadingIcon: leadingIcon,
             trailingIcon: trailingIcon,
@@ -387,7 +402,7 @@ class AppIconButton extends StatelessWidget {
         icon,
         size: size,
         color: onPressed == null
-            ? effectiveColor.withValues(alpha: 0.38)
+            ? effectiveColor.withValues(alpha: AppColors.disabledOpacity)
             : effectiveColor,
         semanticLabel: tooltip,
       ),

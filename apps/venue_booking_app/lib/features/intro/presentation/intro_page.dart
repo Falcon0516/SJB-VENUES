@@ -1,6 +1,7 @@
 import 'package:core/core.dart';
 import 'package:design_system/design_system.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:venue_booking_app/features/intro/data/intro_repository.dart';
@@ -18,7 +19,15 @@ class IntroPage extends ConsumerStatefulWidget {
 }
 
 class _IntroPageState extends ConsumerState<IntroPage> {
+  final PageController _plateController = PageController();
+  int _activePlate = 0;
   bool _submitting = false;
+
+  @override
+  void dispose() {
+    _plateController.dispose();
+    super.dispose();
+  }
 
   Future<void> _completeIntro({required String destination}) async {
     if (_submitting) return;
@@ -26,6 +35,18 @@ class _IntroPageState extends ConsumerState<IntroPage> {
     await ref.read(introRepositoryProvider).markIntroSeen();
     if (!mounted) return;
     context.go(destination);
+  }
+
+  void _selectPlate(int index) {
+    HapticFeedback.selectionClick();
+    setState(() => _activePlate = index);
+    if (_plateController.hasClients) {
+      _plateController.animateToPage(
+        index,
+        duration: context.motion.base,
+        curve: context.motion.curveStandard,
+      );
+    }
   }
 
   String get _exploreTarget {
@@ -45,24 +66,28 @@ class _IntroPageState extends ConsumerState<IntroPage> {
     final c = context.colors;
     final s = context.space;
     final t = context.text;
+    final r = context.radii;
     final l10n = AppLocalizations.of(context);
     final steps = ref.watch(introRepositoryProvider).getSteps();
     final isExpanded = context.isExpanded;
 
+    final showcase = _IntroArchShowcase(
+      controller: _plateController,
+      activeIndex: _activePlate,
+      tagline: l10n.brandTagline,
+      steps: steps,
+      onPageChanged: (i) => setState(() => _activePlate = i),
+      onSelectIndicator: _selectPlate,
+    );
+
     if (isExpanded) {
       return Scaffold(
-        backgroundColor: c.ivory50,
+        backgroundColor: c.surface,
         body: Row(
           children: [
+            Expanded(flex: 56, child: showcase),
             Expanded(
-              flex: 55,
-              child: _HeroPanel(
-                tagline: l10n.brandTagline,
-                showCaptionOverlay: true,
-              ),
-            ),
-            Expanded(
-              flex: 45,
+              flex: 44,
               child: SafeArea(
                 child: Center(
                   child: SingleChildScrollView(
@@ -86,8 +111,12 @@ class _IntroPageState extends ConsumerState<IntroPage> {
                             staggerStep: context.motion.staggerSlow,
                             spacing: s.md,
                             children: [
-                              for (final step in steps)
-                                _IntroStepRow(step: step),
+                              for (var i = 0; i < steps.length; i++)
+                                _IntroStepRow(
+                                  step: steps[i],
+                                  selected: _activePlate == i,
+                                  onTap: () => _selectPlate(i),
+                                ),
                             ],
                           ),
                           SizedBox(height: s.xl),
@@ -126,57 +155,66 @@ class _IntroPageState extends ConsumerState<IntroPage> {
     }
 
     return Scaffold(
-      backgroundColor: c.ivory50,
+      backgroundColor: c.navy900,
       body: Column(
         children: [
           Expanded(
-            flex: 52,
-            child: _HeroPanel(
-              tagline: l10n.brandTagline,
-              showCaptionOverlay: true,
-            ),
+            flex: 56,
+            child: showcase,
           ),
           Expanded(
-            flex: 48,
-            child: SafeArea(
-              top: false,
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(s.lg, s.lg, s.lg, s.md),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Expanded(
-                      child: SingleChildScrollView(
-                        child: StaggeredList(
-                          staggerStep: context.motion.staggerSlow,
-                          spacing: s.md,
-                          children: [
-                            for (final step in steps) _IntroStepRow(step: step),
-                          ],
+            flex: 44,
+            child: Container(
+              decoration: BoxDecoration(
+                color: c.surface,
+                borderRadius: BorderRadius.vertical(top: Radius.circular(r.lg)),
+                border: Border(top: BorderSide(color: c.line)),
+              ),
+              child: SafeArea(
+                top: false,
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(s.lg, s.lg, s.lg, s.md),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(
+                        child: SingleChildScrollView(
+                          child: StaggeredList(
+                            staggerStep: context.motion.staggerSlow,
+                            spacing: s.md,
+                            children: [
+                              for (var i = 0; i < steps.length; i++)
+                                _IntroStepRow(
+                                  step: steps[i],
+                                  selected: _activePlate == i,
+                                  onTap: () => _selectPlate(i),
+                                ),
+                            ],
+                          ),
                         ),
                       ),
-                    ),
-                    SizedBox(height: s.md),
-                    AppPrimaryButton(
-                      label: l10n.getStarted,
-                      trailingIcon: AppIcons.forward,
-                      expanded: true,
-                      isLoading: _submitting,
-                      onPressed: () =>
-                          _completeIntro(destination: _exploreTarget),
-                    ),
-                    SizedBox(height: s.xs),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: AppTextButton(
-                        label: 'Already have an account? Sign in',
-                        onPressed: () => _completeIntro(
-                          destination:
-                              '/login?from=${Uri.encodeComponent(_exploreTarget)}',
+                      SizedBox(height: s.md),
+                      AppPrimaryButton(
+                        label: l10n.getStarted,
+                        trailingIcon: AppIcons.forward,
+                        expanded: true,
+                        isLoading: _submitting,
+                        onPressed: () =>
+                            _completeIntro(destination: _exploreTarget),
+                      ),
+                      SizedBox(height: s.xs),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: AppTextButton(
+                          label: 'Already have an account? Sign in',
+                          onPressed: () => _completeIntro(
+                            destination:
+                                '/login?from=${Uri.encodeComponent(_exploreTarget)}',
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -187,74 +225,22 @@ class _IntroPageState extends ConsumerState<IntroPage> {
   }
 }
 
-class _HeroPanel extends StatelessWidget {
-  const _HeroPanel({
+class _IntroArchShowcase extends StatelessWidget {
+  const _IntroArchShowcase({
+    required this.controller,
+    required this.activeIndex,
     required this.tagline,
-    required this.showCaptionOverlay,
+    required this.steps,
+    required this.onPageChanged,
+    required this.onSelectIndicator,
   });
 
+  final PageController controller;
+  final int activeIndex;
   final String tagline;
-  final bool showCaptionOverlay;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    final s = context.space;
-    final t = context.text;
-
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        const KenBurns(
-          child: AppBundledImage(
-            assetPath: 'assets/hero/intro_hero.webp',
-            fallbackAsset: AppDecorAssets.archLightOnWall,
-            semanticLabel: 'SJB Institute of Technology campus atrium',
-          ),
-        ),
-        DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [c.scrimTop, c.scrimBottom],
-              stops: const [0.35, 1.0],
-            ),
-          ),
-        ),
-        if (showCaptionOverlay)
-          Positioned(
-            left: s.lg,
-            right: s.lg,
-            bottom: s.lg,
-            child: SafeArea(
-              bottom: false,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    'SJB Institute of Technology · Kengeri',
-                    style: t.overline.withColor(c.brass500),
-                  ),
-                  SizedBox(height: s.xxs),
-                  Text(
-                    tagline,
-                    style: t.h1.withColor(c.onNavy),
-                  ),
-                ],
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-class _IntroStepRow extends StatelessWidget {
-  const _IntroStepRow({required this.step});
-
-  final IntroStep step;
+  final List<IntroStep> steps;
+  final ValueChanged<int> onPageChanged;
+  final ValueChanged<int> onSelectIndicator;
 
   @override
   Widget build(BuildContext context) {
@@ -263,68 +249,238 @@ class _IntroStepRow extends StatelessWidget {
     final t = context.text;
     final r = context.radii;
 
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          width: 48,
-          height: 48,
-          decoration: BoxDecoration(
-            color: c.ivory100,
-            borderRadius: r.smBorder,
-            border: Border.all(color: c.line),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              Opacity(
-                opacity: 0.45,
-                child: AppBundledImage(
-                  assetPath: step.assetPath,
-                  fallbackAsset: step.fallbackAsset,
-                  useCardFallback: true,
-                ),
-              ),
-              Center(
-                child: AppIcon(
-                  step.icon,
-                  size: 20,
-                  color: c.isDark ? c.brass500 : c.navy900,
-                ),
-              ),
-            ],
+    final plates = <({String kicker, String caption, Widget visual})>[
+      (
+        kicker: 'SJB INSTITUTE OF TECHNOLOGY · KENGERI',
+        caption: tagline,
+        visual: const AtriumAssetVideoPlayer(
+          assetPath: 'assets/videos/intro_walkthrough_atrium.mp4',
+          poster: AppBundledImage(
+            assetPath: 'assets/hero/intro_hero.webp',
+            fallbackAsset: AppDecorAssets.archLightOnWall,
+            semanticLabel: 'SJB campus atrium walkthrough',
           ),
         ),
-        SizedBox(width: s.md),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Text(
-                    step.numeral,
-                    style: t.h3.tabular.withColor(c.brass500),
+      ),
+      (
+        kicker: 'ACOUSTICS & SEATING CONFIGURATIONS',
+        caption: steps.length > 1
+            ? steps[1].title
+            : 'Tailor layouts, mics & chairs cleanly',
+        visual: const AppBundledImage(
+          assetPath: 'assets/categories/auditorium@card.webp',
+          fallbackAsset: AppDecorAssets.stoneWallNavy,
+          semanticLabel: 'Main auditorium seating plate',
+        ),
+      ),
+      (
+        kicker: 'SEMINAR HALLS & GALLERIES',
+        caption: steps.length > 2
+            ? steps[2].title
+            : 'Transparent GST breakdown & pass',
+        visual: const AppBundledImage(
+          assetPath: 'assets/categories/conference@card.webp',
+          fallbackAsset: AppDecorAssets.navyStoneHoned,
+          semanticLabel: 'Campus seminar and conference hall',
+        ),
+      ),
+    ];
+
+    return Container(
+      color: c.navy900,
+      padding: EdgeInsets.fromLTRB(s.lg, s.md, s.lg, s.md),
+      child: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            Expanded(
+              child: ArchFrame(
+                showBrassBorder: true,
+                child: ColoredBox(
+                  color: c.navy950,
+                  child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    PageView.builder(
+                      controller: controller,
+                      itemCount: plates.length,
+                      onPageChanged: onPageChanged,
+                      itemBuilder: (context, index) {
+                        final plate = plates[index];
+                        return Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            plate.visual,
+                            DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [c.scrimTop, c.scrimBottom],
+                                  stops: const [0.32, 1.0],
+                                ),
+                              ),
+                            ),
+                            Positioned(
+                              left: s.lg,
+                              right: s.lg,
+                              bottom: s.lg,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    plate.kicker,
+                                    style: t.overline.withColor(c.brass500),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  SizedBox(height: s.xxs),
+                                  Text(
+                                    plate.caption,
+                                    style: t.h2.withColor(c.onNavy),
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                  ],
                   ),
-                  SizedBox(width: s.xs),
-                  Expanded(
-                    child: Text(
-                      step.title,
-                      style: t.h3,
+                ),
+              ),
+            ),
+            SizedBox(height: s.sm),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                for (var i = 0; i < plates.length; i++) ...[
+                  Semantics(
+                    button: true,
+                    selected: i == activeIndex,
+                    label: 'Slide ${i + 1} of ${plates.length}',
+                    child: InkWell(
+                      onTap: () => onSelectIndicator(i),
+                      borderRadius: r.fullBorder,
+                      child: Padding(
+                        padding: EdgeInsets.all(s.xxs),
+                        child: AnimatedContainer(
+                          duration: context.motion.fast,
+                          width: i == activeIndex ? 24 : 8,
+                          height: 8,
+                          decoration: BoxDecoration(
+                            color: i == activeIndex
+                                ? c.brass500
+                                : c.onNavyMuted.withValues(alpha: 0.45),
+                            borderRadius: r.fullBorder,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _IntroStepRow extends StatelessWidget {
+  const _IntroStepRow({
+    required this.step,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final IntroStep step;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final s = context.space;
+    final t = context.text;
+    final r = context.radii;
+
+    return InkWell(
+      onTap: onTap,
+      borderRadius: r.mdBorder,
+      child: Padding(
+        padding: EdgeInsets.symmetric(vertical: s.xxs),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 46,
+              height: 46,
+              decoration: BoxDecoration(
+                color: selected ? c.navy900 : c.ivory100,
+                borderRadius: r.smBorder,
+                border: Border.all(color: selected ? c.brass500 : c.line),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  Opacity(
+                    opacity: selected ? 0.25 : 0.45,
+                    child: AppBundledImage(
+                      assetPath: step.assetPath,
+                      fallbackAsset: step.fallbackAsset,
+                      useCardFallback: true,
+                    ),
+                  ),
+                  Center(
+                    child: AppIcon(
+                      step.icon,
+                      size: 20,
+                      color: selected
+                          ? c.brass500
+                          : (c.isDark ? c.brass500 : c.navy900),
                     ),
                   ),
                 ],
               ),
-              SizedBox(height: s.xxs),
-              Text(
-                step.description,
-                style: t.body.withColor(c.inkMuted),
+            ),
+            SizedBox(width: s.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Text(
+                        step.numeral,
+                        style: t.h3.tabular.withColor(c.brassInk),
+                      ),
+                      SizedBox(width: s.xs),
+                      Expanded(
+                        child: Text(
+                          step.title,
+                          style: t.h3.withColor(c.ink),
+                        ),
+                      ),
+                    ],
+                  ),
+                  SizedBox(height: s.xxs),
+                  Text(
+                    step.description,
+                    style: t.body.withColor(c.inkMuted),
+                  ),
+                ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
-      ],
+      ),
     );
   }
 }

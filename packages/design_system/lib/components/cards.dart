@@ -111,7 +111,7 @@ class PhotoBleedCard extends StatelessWidget {
   }
 }
 
-/// Dark architectural plaster card (`decor/surfaces/navy_plaster` at 100%, ivory text).
+/// Dark architectural card (`c.navy900` deep midnight atrium with optional subtle texture & diagonal light).
 class PlasterCard extends StatelessWidget {
   const PlasterCard({
     required this.child,
@@ -134,32 +134,63 @@ class PlasterCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: c.navy900,
         borderRadius: r.mdBorder,
+        border: Border.all(color: c.lineOnDark),
         boxShadow: context.elevation.e1,
       ),
       clipBehavior: Clip.antiAlias,
       child: Stack(
         children: [
           Positioned.fill(
-            child: Image(
-              image: AppDecorAssets.navyPlaster.cardImage(),
-              fit: BoxFit.cover,
+            child: Opacity(
+              opacity: 0.14,
+              child: Image(
+                image: AppDecorAssets.navyAnodisedMatte.cardImage(),
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+              ),
+            ),
+          ),
+          Positioned.fill(
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      c.navy700.withValues(alpha: 0.14),
+                      Colors.transparent,
+                      c.navy950.withValues(alpha: 0.14),
+                    ],
+                  ),
+                ),
+              ),
             ),
           ),
           if (showWindowLight)
             Positioned.fill(
-              child: Opacity(
-                opacity: 0.16,
-                child: Image(
-                  image: AppDecorAssets.windowArchLight.cardImage(),
-                  fit: BoxFit.cover,
+              child: IgnorePointer(
+                child: Opacity(
+                  opacity: 0.14,
+                  child: Image(
+                    image: AppDecorAssets.windowArchLight.cardImage(),
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                  ),
                 ),
               ),
             ),
-          DefaultTextStyle.merge(
-            style: context.text.body.withColor(c.onNavy),
-            child: Padding(
-              padding: padding ?? EdgeInsets.all(s.lg),
-              child: child,
+          AppSurfaceScope(
+            onDark: true,
+            child: IconTheme.merge(
+              data: IconThemeData(color: c.onNavy),
+              child: DefaultTextStyle.merge(
+                style: context.text.body.withColor(c.onNavy),
+                child: Padding(
+                  padding: padding ?? EdgeInsets.all(s.lg),
+                  child: child,
+                ),
+              ),
             ),
           ),
         ],
@@ -168,18 +199,20 @@ class PlasterCard extends StatelessWidget {
   }
 }
 
-/// Light tactile linen card (`decor/surfaces/linen_ivory` at 100%, navy ink). Used for forms/details.
+/// Clean architectural paper card (`c.surface` crisp white/midnight with 1 px hairline border & subtle shadow).
 class LinenCard extends StatelessWidget {
   const LinenCard({
     required this.child,
     this.padding,
     this.borderRadius,
+    this.showSubtleGrain = false,
     super.key,
   });
 
   final Widget child;
   final EdgeInsetsGeometry? padding;
   final BorderRadius? borderRadius;
+  final bool showSubtleGrain;
 
   @override
   Widget build(BuildContext context) {
@@ -193,20 +226,33 @@ class LinenCard extends StatelessWidget {
         color: c.surface,
         borderRadius: radius,
         border: Border.all(color: c.line),
+        boxShadow: context.elevation.e1,
       ),
       clipBehavior: Clip.antiAlias,
       child: Stack(
         children: [
-          if (!c.isDark)
+          if (showSubtleGrain && !c.isDark)
             Positioned.fill(
-              child: Image(
-                image: AppDecorAssets.linenIvory.cardImage(),
-                fit: BoxFit.cover,
+              child: IgnorePointer(
+                child: Opacity(
+                  opacity: 0.14,
+                  child: Image(
+                    image: AppDecorAssets.warmLimestoneMatte.cardImage(),
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                  ),
+                ),
               ),
             ),
-          Padding(
-            padding: padding ?? EdgeInsets.all(s.lg),
-            child: child,
+          AppSurfaceScope(
+            onDark: c.isDark,
+            child: DefaultTextStyle.merge(
+              style: context.text.body.withColor(c.ink),
+              child: Padding(
+                padding: padding ?? EdgeInsets.all(s.lg),
+                child: child,
+              ),
+            ),
           ),
         ],
       ),

@@ -370,14 +370,25 @@ final staffRouterProvider = Provider<GoRouter>((ref) {
             pageBuilder: (context, state) => NoTransitionPage(
               child: Consumer(
                 builder: (context, ref, _) {
+                  final auth = ref.watch(authControllerProvider);
                   final realtime = ref.watch(staffRealtimeControllerProvider);
                   return PaymentsOverviewScreen(
                     initialTab:
                         _parsePaymentsTab(state.uri.queryParameters['tab']),
                     isOffline:
                         realtime.connection == RealtimeConnectionState.offline,
-                    onOpenBooking: (id) =>
-                        context.push(StaffConsoleRoutes.requestDetail(id)),
+                    onOpenBooking: auth.hasPermission(PermissionCode.bookingsView)
+                        ? (id) =>
+                            context.push(StaffConsoleRoutes.requestDetail(id))
+                        : null,
+                    onIssueRefund: (p) =>
+                        showPaymentRefundDialog(context, ref, p),
+                    onReleaseDeposit: (d) =>
+                        showReleaseDepositDialog(context, ref, d),
+                    onReissueInvoice: (inv) =>
+                        showReissueInvoiceDialog(context, ref, inv),
+                    onDownloadInvoicePdf: (inv) =>
+                        downloadAndSaveInvoicePdf(context, ref, inv),
                     onBackHome: () => context.go(StaffConsoleRoutes.home),
                   );
                 },
@@ -395,8 +406,11 @@ final staffRouterProvider = Provider<GoRouter>((ref) {
           ),
           GoRoute(
             path: '/priority',
-            pageBuilder: (context, state) => const NoTransitionPage(
-              child: PriorityReservationScreen(),
+            pageBuilder: (context, state) => NoTransitionPage(
+              child: PriorityReservationScreen(
+                onOpenBooking: (id) =>
+                    context.push(StaffConsoleRoutes.requestDetail(id)),
+              ),
             ),
           ),
           GoRoute(

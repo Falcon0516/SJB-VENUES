@@ -1,8 +1,10 @@
 import 'package:api_client/api_client.dart';
 import 'package:core/core.dart';
 import 'package:dynamic_forms/dynamic_forms.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:staff_console/features/admin/domain/admin_models.dart';
+import 'package:staff_console/features/shell/presentation/staff_ui_helpers.dart';
 
 abstract interface class AdminRepository {
   Future<Result<List<AdminVenueItem>, AppFailure>> listVenues();
@@ -118,6 +120,55 @@ abstract interface class AdminRepository {
   Future<Result<AdminBrandingConfig, AppFailure>> saveBranding(
     AdminBrandingConfig branding,
   );
+
+  Future<Result<AdminVenueMediaItem, AppFailure>> uploadVenueMedia({
+    required String venueId,
+    required String fileName,
+    required String mimeType,
+    required Uint8List bytes,
+    required MediaKind kind,
+    required String caption,
+    required String altText,
+    required int sortOrder,
+    required bool isCover,
+  });
+
+  Future<Result<void, AppFailure>> reorderVenueMedia({
+    required String venueId,
+    required List<String> mediaIds,
+  });
+
+  Future<Result<void, AppFailure>> setVenueCoverMedia({
+    required String venueId,
+    required String mediaId,
+  });
+
+  Future<Result<void, AppFailure>> deleteVenueMedia({
+    required String venueId,
+    required String mediaId,
+  });
+
+  Future<Result<String, AppFailure>> uploadAddonPhoto({
+    required String addonId,
+    required String fileName,
+    required String mimeType,
+    required Uint8List bytes,
+    String? altText,
+  });
+
+  Future<Result<String, AppFailure>> uploadGenericMedia({
+    required String purpose,
+    required String fileName,
+    required String mimeType,
+    required Uint8List bytes,
+    String? altText,
+  });
+
+  Future<Result<void, AppFailure>> verifyUserDocument({
+    required String documentId,
+    required bool verified,
+    String? note,
+  });
 }
 
 class AdminApiRepository implements AdminRepository {
@@ -1158,6 +1209,204 @@ class AdminApiRepository implements AdminRepository {
     });
   }
 
+  @override
+  Future<Result<AdminVenueMediaItem, AppFailure>> uploadVenueMedia({
+    required String venueId,
+    required String fileName,
+    required String mimeType,
+    required Uint8List bytes,
+    required MediaKind kind,
+    required String caption,
+    required String altText,
+    required int sortOrder,
+    required bool isCover,
+  }) async {
+    if (_useFakeApi) {
+      final localUrl = 'asset://${staffVenueCardAsset(venueId)}';
+      return Result.ok(
+        AdminVenueMediaItem(
+          id: 'med-upload-${DateTime.now().microsecondsSinceEpoch}',
+          kind: kind,
+          thumbUrl: localUrl,
+          cardUrl: localUrl,
+          heroUrl: localUrl,
+          fullUrl: localUrl,
+          caption: caption,
+          altText: altText,
+          sortOrder: sortOrder,
+          isCover: isCover,
+          variantStatus: '4 WebP variants ready (320/640/1280/2400)',
+        ),
+      );
+    }
+    return _guard(() async {
+      final uploader = _ref.read(presignedUploadServiceProvider);
+      final uploaded = await uploader.uploadBytes(
+        fileName: fileName,
+        contentType: mimeType,
+        bytes: bytes,
+        purpose: 'venue_photo',
+      );
+      final item = uploaded.fold(
+        ok: (v) => v,
+        err: (f) => throw f,
+      );
+      final client = _ref.read(dioProvider);
+      final resp = await client.post<dynamic>(
+        '/admin/venues/$venueId/media',
+        data: <String, dynamic>{
+          'storage_key': item.id,
+          'kind': kind.wireValue,
+          'caption': caption,
+          'alt_text': altText,
+          'sort_order': sortOrder,
+          'is_cover': isCover,
+          'process_sync': true,
+        },
+      );
+      final data = (resp.data as Map?)?.cast<String, dynamic>() ?? const {};
+      return AdminVenueMediaItem.fromJson(data);
+    });
+  }
+
+  @override
+  Future<Result<void, AppFailure>> reorderVenueMedia({
+    required String venueId,
+    required List<String> mediaIds,
+  }) async {
+    if (_useFakeApi) return const Result.ok(null);
+    return _guard(() async {
+      final client = _ref.read(dioProvider);
+      await client.put<dynamic>(
+        '/admin/venues/$venueId/media/reorder',
+        data: <String, dynamic>{'media_ids': mediaIds},
+      );
+    });
+  }
+
+  @override
+  Future<Result<void, AppFailure>> setVenueCoverMedia({
+    required String venueId,
+    required String mediaId,
+  }) async {
+    if (_useFakeApi) return const Result.ok(null);
+    return _guard(() async {
+      final client = _ref.read(dioProvider);
+      await client.post<dynamic>('/admin/venues/$venueId/media/$mediaId/cover');
+    });
+  }
+
+  @override
+  Future<Result<void, AppFailure>> deleteVenueMedia({
+    required String venueId,
+    required String mediaId,
+  }) async {
+    if (_useFakeApi) return const Result.ok(null);
+    return _guard(() async {
+      final client = _ref.read(dioProvider);
+      await client.delete<dynamic>('/admin/venues/$venueId/media/$mediaId');
+    });
+  }
+
+  @override
+  Future<Result<String, AppFailure>> uploadAddonPhoto({
+    required String addonId,
+    required String fileName,
+    required String mimeType,
+    required Uint8List bytes,
+    String? altText,
+  }) async {
+    if (_useFakeApi) {
+      return Result.ok('asset://${staffAddonCardAsset(addonId, addonName: fileName)}');
+    }
+    return _guard(() async {
+      final uploader = _ref.read(presignedUploadServiceProvider);
+      final uploaded = await uploader.uploadBytes(
+        fileName: fileName,
+        contentType: mimeType,
+        bytes: bytes,
+        purpose: 'addon_photo',
+      );
+      final item = uploaded.fold(ok: (v) => v, err: (f) => throw f);
+      final client = _ref.read(dioProvider);
+      final resp = await client.post<dynamic>(
+        '/admin/addons/$addonId/photo',
+        data: <String, dynamic>{
+          'storage_key': item.id,
+          'purpose': 'addon_photo',
+          if (altText != null && altText.isNotEmpty) 'alt_text': altText,
+        },
+      );
+      final data = (resp.data as Map?)?.cast<String, dynamic>() ?? const {};
+      final variants =
+          (data['url_variants'] as Map?)?.cast<String, dynamic>() ?? const {};
+      return (variants['card'] ??
+              variants['hero'] ??
+              data['public_url'] ??
+              item.publicUrl)
+          .toString();
+    });
+  }
+
+  @override
+  Future<Result<String, AppFailure>> uploadGenericMedia({
+    required String purpose,
+    required String fileName,
+    required String mimeType,
+    required Uint8List bytes,
+    String? altText,
+  }) async {
+    if (_useFakeApi) {
+      return Result.ok('uploaded://$fileName');
+    }
+    return _guard(() async {
+      final uploader = _ref.read(presignedUploadServiceProvider);
+      final uploaded = await uploader.uploadBytes(
+        fileName: fileName,
+        contentType: mimeType,
+        bytes: bytes,
+        purpose: purpose,
+      );
+      final item = uploaded.fold(ok: (v) => v, err: (f) => throw f);
+      final client = _ref.read(dioProvider);
+      final resp = await client.post<dynamic>(
+        '/admin/media/complete',
+        data: <String, dynamic>{
+          'storage_key': item.id,
+          'purpose': purpose,
+          if (altText != null && altText.isNotEmpty) 'alt_text': altText,
+        },
+      );
+      final data = (resp.data as Map?)?.cast<String, dynamic>() ?? const {};
+      final variants =
+          (data['url_variants'] as Map?)?.cast<String, dynamic>() ?? const {};
+      return (variants['card'] ??
+              variants['hero'] ??
+              data['public_url'] ??
+              item.publicUrl)
+          .toString();
+    });
+  }
+
+  @override
+  Future<Result<void, AppFailure>> verifyUserDocument({
+    required String documentId,
+    required bool verified,
+    String? note,
+  }) async {
+    if (_useFakeApi) return const Result.ok(null);
+    return _guard(() async {
+      final client = _ref.read(dioProvider);
+      await client.patch<dynamic>(
+        '/staff/documents/$documentId',
+        data: <String, dynamic>{
+          'verified': verified,
+          if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+        },
+      );
+    });
+  }
+
   DynamicFormSchema _schemaFromJson(FormKey key, Map<String, dynamic> json) {
     final sectionsRaw = (json['sections'] as List?) ?? const [];
     return DynamicFormSchema(
@@ -1409,10 +1658,10 @@ class _FakeAdminStore {
           AdminVenueMediaItem(
             id: 'med-aud-1',
             kind: MediaKind.photo,
-            thumbUrl: 'asset://auditorium_hero',
-            cardUrl: 'asset://auditorium_hero',
-            heroUrl: 'asset://auditorium_hero',
-            fullUrl: 'asset://auditorium_hero',
+            thumbUrl: 'asset://assets/venues/main_auditorium@card.webp',
+            cardUrl: 'asset://assets/venues/main_auditorium@card.webp',
+            heroUrl: 'asset://assets/venues/main_auditorium@card.webp',
+            fullUrl: 'asset://assets/venues/main_auditorium@card.webp',
             caption: 'Main Auditorium tiered seating from balcony view',
             altText: 'Main Auditorium interior with warm timber lighting',
             sortOrder: 1,
@@ -1421,10 +1670,10 @@ class _FakeAdminStore {
           AdminVenueMediaItem(
             id: 'med-aud-2',
             kind: MediaKind.floorplan,
-            thumbUrl: 'asset://auditorium_plan',
-            cardUrl: 'asset://auditorium_plan',
-            heroUrl: 'asset://auditorium_plan',
-            fullUrl: 'asset://auditorium_plan',
+            thumbUrl: 'asset://assets/venues/boardroom@card.webp',
+            cardUrl: 'asset://assets/venues/boardroom@card.webp',
+            heroUrl: 'asset://assets/venues/boardroom@card.webp',
+            fullUrl: 'asset://assets/venues/boardroom@card.webp',
             caption: 'Seating plan & backstage green rooms',
             altText: 'Architectural floor plan of Main Auditorium',
             sortOrder: 2,
@@ -1462,10 +1711,10 @@ class _FakeAdminStore {
           AdminVenueMediaItem(
             id: 'med-gal-1',
             kind: MediaKind.photo,
-            thumbUrl: 'asset://gallery_hero',
-            cardUrl: 'asset://gallery_hero',
-            heroUrl: 'asset://gallery_hero',
-            fullUrl: 'asset://gallery_hero',
+            thumbUrl: 'asset://assets/venues/gallery@card.webp',
+            cardUrl: 'asset://assets/venues/gallery@card.webp',
+            heroUrl: 'asset://assets/venues/gallery@card.webp',
+            fullUrl: 'asset://assets/venues/gallery@card.webp',
             caption: 'North-lit exhibition hall',
             altText: 'SJBIT Gallery natural daylight interior',
             sortOrder: 1,

@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:api_client/api_client.dart';
 import 'package:core/core.dart';
 import 'package:design_system/design_system.dart';
 import 'package:dynamic_forms/dynamic_forms.dart';
@@ -8,7 +11,9 @@ import 'package:venue_booking_app/bootstrap/app_bootstrap.dart';
 import 'package:venue_booking_app/features/booking_flow/models/booking_draft.dart';
 import 'package:venue_booking_app/features/booking_flow/presentation/widgets/booking_flow_assets.dart';
 import 'package:venue_booking_app/features/profile/controllers/profile_controller.dart';
+import 'package:venue_booking_app/features/profile/data/profile_service.dart';
 import 'package:venue_booking_app/features/profile/presentation/widgets/profile_subpages.dart';
+import 'package:venue_booking_app/features/venues/domain/venue_media_resolver.dart';
 
 /// Complete Renter Profile page with institution banner, overlapping avatar,
 /// dynamic `/forms/profile` extra fields, billing/GSTIN, documents vault,
@@ -47,6 +52,65 @@ class ProfilePage extends ConsumerWidget {
     );
   }
 
+  Future<void> _pickBanner(BuildContext context, WidgetRef ref) async {
+    await AppBottomSheet.show<void>(
+      context,
+      title: 'Upload profile banner',
+      child: MediaUploadPicker(
+        label: 'Choose banner image',
+        onFilesPicked: (files) async {
+          Navigator.of(context).pop();
+          for (final f in files.take(1)) {
+            await ref
+                .read(profileControllerProvider.notifier)
+                .uploadBannerBytes(f.name, f.mime, f.bytes);
+          }
+        },
+      ),
+    );
+  }
+
+  Future<String?> _pickDynamicFormImage(
+    BuildContext context,
+    WidgetRef ref,
+    DynamicFormField field,
+  ) async {
+    final completer = Completer<String?>();
+    await AppBottomSheet.show<void>(
+      context,
+      title: field.label,
+      subtitle: 'Take a photo or choose an image from your device.',
+      onClose: () {
+        if (!completer.isCompleted) completer.complete(null);
+        Navigator.of(context).maybePop();
+      },
+      child: MediaUploadPicker(
+        label: 'Select image',
+        onFilesPicked: (files) async {
+          Navigator.of(context).pop();
+          if (files.isEmpty) {
+            if (!completer.isCompleted) completer.complete(null);
+            return;
+          }
+          final f = files.first;
+          final res = await ref.read(profileServiceProvider).uploadProfileImage(
+                fileName: f.name,
+                contentType: f.mime,
+                bytes: f.bytes,
+                purpose: 'form_${field.key}',
+              );
+          if (!completer.isCompleted) {
+            completer.complete(res.getOrNull);
+          }
+        },
+      ),
+    );
+    if (!completer.isCompleted) {
+      completer.complete(null);
+    }
+    return completer.future;
+  }
+
   Future<void> _confirmDeleteAccount(BuildContext context, WidgetRef ref) async {
     final confirmed = await ConfirmationSheet.show(
       context,
@@ -75,11 +139,20 @@ class ProfilePage extends ConsumerWidget {
     final t = context.text;
     final s = context.space;
     final r = context.radii;
+    final useFake = ref.watch(appEnvProvider).useFakeApi;
+    final avatarProvider = VenueMediaResolver.resolveAvatarProvider(
+      useFakeApi: useFake,
+      photoUrl: profile.avatarUrl,
+      memoryBytes: state.avatarPreviewBytes,
+    );
 
     return Material(
       color: c.ivory50,
-      child: ListView(
-        padding: EdgeInsets.fromLTRB(s.lg, s.lg, s.lg, s.huge),
+      child: AppPullToRefreshIndicator(
+        onRefresh: controller.loadAll,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: EdgeInsets.fromLTRB(s.lg, s.lg, s.lg, s.huge),
       children: [
         // Banner + overlapping avatar header
         Container(
@@ -97,7 +170,14 @@ class ProfilePage extends ConsumerWidget {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    if (profile.customBannerUrl != null)
+                    if (state.bannerPreviewBytes != null)
+                      Image.memory(
+                        state.bannerPreviewBytes!,
+                        fit: BoxFit.cover,
+                      )
+                    else if (profile.customBannerUrl != null &&
+                        (!useFake ||
+                            profile.customBannerUrl!.startsWith('asset://')))
                       SjbNetworkImage(url: profile.customBannerUrl!)
                     else
                       A08DecorAssetImage(
@@ -110,10 +190,23 @@ class ProfilePage extends ConsumerWidget {
                     Positioned(
                       right: s.sm,
                       top: s.sm,
-                      child: AppSecondaryButton(
-                        label: 'Edit profile',
-                        leadingIcon: AppIcons.edit,
-                        onPressed: () => ProfileEditSheet.show(context),
+                      child: Wrap(
+                        spacing: s.xs,
+                        children: [
+                          AppIconButton(
+                            icon: AppIcons.camera,
+                            tooltip: 'Upload banner photo',
+                            color: c.onNavy,
+                            backgroundColor: c.navy900.withValues(alpha: 0.78),
+                            borderColor: c.lineOnDark,
+                            onPressed: () => _pickBanner(context, ref),
+                          ),
+                          AppSecondaryButton(
+                            label: 'Edit profile',
+                            leadingIcon: AppIcons.edit,
+                            onPressed: () => ProfileEditSheet.show(context),
+                          ),
+                        ],
                       ),
                     ),
                   ],
@@ -126,12 +219,45 @@ class ProfilePage extends ConsumerWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      GestureDetector(
-                        onTap: () => _pickAvatar(context, ref),
-                        child: AppAvatar(
-                          name: profile.name,
-                          size: 68,
-                          verified: true,
+                      Semantics(
+                        button: true,
+                        label: 'Change profile photo',
+                        child: GestureDetector(
+                          onTap: () => _pickAvatar(context, ref),
+                          child: Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              AppAvatar(
+                                name: profile.name,
+                                image: avatarProvider,
+                                size: 68,
+                                verified: true,
+                              ),
+                              Positioned(
+                                right: -2,
+                                top: -2,
+                                child: Container(
+                                  width: 24,
+                                  height: 24,
+                                  decoration: BoxDecoration(
+                                    color: c.navy900,
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: c.surface,
+                                      width: 1.5,
+                                    ),
+                                  ),
+                                  child: Center(
+                                    child: AppIcon(
+                                      AppIcons.camera,
+                                      size: 12,
+                                      color: c.brass500,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                       SizedBox(height: s.sm),
@@ -206,6 +332,8 @@ class ProfilePage extends ConsumerWidget {
                   ...profile.extraAnswers,
                 },
                 submitLabel: 'Save extra details',
+                onPickImageAsync: (field) =>
+                    _pickDynamicFormImage(context, ref, field),
                 onChanged: controller.updateExtraFields,
                 onSubmit: () => AppToast.show(
                   context,
@@ -319,6 +447,7 @@ class ProfilePage extends ConsumerWidget {
           ),
         ),
         ],
+        ),
       ),
     );
   }

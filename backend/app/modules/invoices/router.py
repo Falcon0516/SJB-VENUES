@@ -50,6 +50,35 @@ async def get_booking_invoice(
     )
 
 
+@booking_router.get("/{booking_id}/invoice/pdf")
+@booking_router.get("/{booking_id}/receipt/pdf")
+async def download_booking_invoice_pdf(
+    booking_id: uuid.UUID,
+    kind: Literal["tax_invoice", "credit_note"] | None = Query(default=None),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    redis: Redis = Depends(get_redis),
+    settings: Settings = Depends(get_settings),
+    adapters: AdapterRegistry = Depends(get_adapters),
+) -> Response:
+    """Download invoice/receipt PDF bytes for a booking owned by the renter (or staff)."""
+    number, pdf_bytes = await service.get_booking_invoice_pdf_bytes(
+        db,
+        redis,
+        settings,
+        adapters,
+        booking_id=booking_id,
+        user=user,
+        kind=kind,
+    )
+    safe_num = service._safe_filename(number)
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{safe_num}.pdf"'},
+    )
+
+
 @staff_router.get("", response_model=CursorPage[InvoiceSummaryRead])
 async def list_staff_invoices(
     from_dt: datetime | None = Query(default=None, alias="from"),

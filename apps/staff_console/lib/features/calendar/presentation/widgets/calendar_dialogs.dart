@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:staff_console/features/calendar/presentation/calendar_controller.dart';
 import 'package:staff_console/features/shell/data/staff_console_repository.dart';
 import 'package:staff_console/features/shell/domain/staff_console_models.dart';
+import 'package:staff_console/features/shell/presentation/staff_ui_helpers.dart';
 
 enum CalendarCreateOption {
   internalBooking('Internal booking (no charge)'),
@@ -626,7 +627,7 @@ class _PriorityReservationDialogState
   }
 }
 
-class CalendarExportDialog extends StatelessWidget {
+class CalendarExportDialog extends ConsumerWidget {
   const CalendarExportDialog({required this.icsContent, super.key});
   final String icsContent;
 
@@ -638,7 +639,7 @@ class CalendarExportDialog extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final c = context.colors;
     final s = context.space;
 
@@ -650,7 +651,7 @@ class CalendarExportDialog extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            'Copy or import this RFC 5545 iCalendar feed into Outlook, Google Calendar, or Apple Calendar.',
+            'Save to device Files or copy this RFC 5545 iCalendar feed into Outlook, Google Calendar, or Apple Calendar.',
             style: context.text.body,
           ),
           SizedBox(height: s.md),
@@ -676,7 +677,7 @@ class CalendarExportDialog extends StatelessWidget {
           label: 'Close',
           onPressed: () => Navigator.of(context).pop(),
         ),
-        AppPrimaryButton(
+        AppSecondaryButton(
           label: 'Copy ICS',
           leadingIcon: AppIcons.copy,
           onPressed: () {
@@ -686,6 +687,22 @@ class CalendarExportDialog extends StatelessWidget {
               context,
               message: 'ICS calendar feed copied to clipboard.',
               tone: AppToastTone.success,
+            );
+          },
+        ),
+        AppPrimaryButton(
+          label: 'Save .ics file',
+          leadingIcon: AppIcons.download,
+          onPressed: () async {
+            final saver = ref.read(deviceFileSaverProvider);
+            Navigator.of(context).pop();
+            await saveBytesWithFilesToast(
+              context,
+              saver,
+              bytes: Uint8List.fromList(icsContent.codeUnits),
+              fileName: 'sjb_campus_calendar.ics',
+              mimeType: 'text/calendar',
+              successLabel: 'Campus calendar (.ics)',
             );
           },
         ),

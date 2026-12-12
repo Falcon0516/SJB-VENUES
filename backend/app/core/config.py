@@ -31,7 +31,7 @@ class Settings(BaseSettings):
     app_env: AppEnv = AppEnv.LOCAL
     app_name: str = "SJB Venue Hub"
     api_prefix: str = "/api/v1"
-    public_base_url: str = "http://localhost:8000"
+    public_base_url: str = "http://100.91.58.36:8000"
     debug: bool = True
 
     secret_key: str = DEFAULT_DEV_SECRET
@@ -42,6 +42,10 @@ class Settings(BaseSettings):
 
     allowed_origins: Annotated[list[str], NoDecode] = Field(
         default_factory=lambda: [
+            "http://100.91.58.36:3000",
+            "http://100.91.58.36:8080",
+            "http://100.91.58.36:8081",
+            "http://100.91.58.36:5173",
             "http://localhost:3000",
             "http://localhost:8080",
             "http://localhost:8081",
@@ -85,13 +89,13 @@ class Settings(BaseSettings):
 
     storage_provider: StorageProviderType = StorageProviderType.MINIO
     s3_endpoint: str = "http://minio:9000"
-    s3_public_endpoint: str = "http://localhost:9000"
+    s3_public_endpoint: str = "http://100.91.58.36:9000"
     s3_bucket: str = "public-media"
     s3_private_bucket: str = "private-docs"
     s3_region: str = "ap-south-1"
     s3_access_key: str = "minioadmin"
     s3_secret_key: str = "minioadmin"
-    cdn_base_url: str = "http://localhost:9000/public-media"
+    cdn_base_url: str = "http://100.91.58.36:9000/public-media"
 
     push_provider: str = "log"
 

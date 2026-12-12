@@ -1,13 +1,15 @@
 """Pydantic schemas for renter and staff authentication."""
 
+import re
 import uuid
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from email_validator import EmailNotValidError, validate_email
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, WithJsonSchema
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, WithJsonSchema, field_validator
 
 from app.core.enums import RenterType
+from app.modules.invoices.tax import validate_gstin
 
 
 def _validate_app_email(value: str) -> str:
@@ -158,3 +160,80 @@ class StaffPasswordResetConfirmRequest(BaseModel):
 
 class MessageResponse(BaseModel):
     message: str
+
+
+_PHONE_RE = re.compile(r"^\+?[0-9]{8,15}$")
+MeMediaPurpose = Literal["profile_photo", "institution_banner"]
+
+
+class ProfileRead(BaseModel):
+    id: uuid.UUID
+    email: str | None = None
+    full_name: str
+    phone: str | None = None
+    role_type: str
+    renter_type: str | None = None
+    is_verified: bool
+    photo_url: str | None = None
+    banner_url: str | None = None
+    profession: str | None = None
+    organisation: str | None = None
+    org_description: str | None = None
+    gstin: str | None = None
+    billing_state_code: str | None = None
+    billing_state_name: str | None = None
+    billing_address: str | None = None
+    extra: dict[str, Any] = Field(default_factory=dict)
+    created_at: datetime
+    updated_at: datetime
+
+
+class ProfileUpdateRequest(BaseModel):
+    full_name: str | None = Field(default=None, min_length=1, max_length=200)
+    phone: str | None = Field(default=None, max_length=20)
+    photo_url: str | None = Field(default=None, max_length=1000)
+    banner_url: str | None = Field(default=None, max_length=1000)
+    profession: str | None = Field(default=None, max_length=200)
+    organisation: str | None = Field(default=None, max_length=255)
+    org_description: str | None = Field(default=None, max_length=4000)
+    gstin: str | None = Field(default=None, max_length=15)
+    billing_state_code: str | None = Field(default=None, max_length=10)
+    billing_state_name: str | None = Field(default=None, max_length=100)
+    billing_address: str | None = Field(default=None, max_length=2000)
+    extra: dict[str, Any] | None = None
+
+    @field_validator("phone")
+    @classmethod
+    def check_phone(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        clean = v.strip()
+        if not clean:
+            return None
+        if not _PHONE_RE.match(clean):
+            raise ValueError("Phone number must contain 8-15 digits with optional leading '+'.")
+        return clean
+
+    @field_validator("gstin")
+    @classmethod
+    def check_gstin(cls, v: str | None) -> str | None:
+        return validate_gstin(v)
+
+
+class MeMediaPresignRequest(BaseModel):
+    filename: str = Field(min_length=1, max_length=255)
+    mime: str = Field(min_length=3, max_length=120)
+    size_bytes: int = Field(gt=0)
+    purpose: MeMediaPurpose = "profile_photo"
+
+
+class MeMediaCompleteRequest(BaseModel):
+    storage_key: str = Field(min_length=1, max_length=500)
+    purpose: MeMediaPurpose = "profile_photo"
+    alt_text: str | None = Field(default=None, max_length=300)
+
+
+class MeMediaCompleteResponse(BaseModel):
+    url: str
+    purpose: MeMediaPurpose
+    url_variants: dict[str, Any] = Field(default_factory=dict)

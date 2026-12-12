@@ -47,6 +47,15 @@ class _SetupHubScreenState extends State<SetupHubScreen> {
   }
 
   @override
+  void didUpdateWidget(covariant SetupHubScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialSection != oldWidget.initialSection &&
+        widget.initialSection != _section) {
+      _section = widget.initialSection;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final s = context.space;
     final c = context.colors;

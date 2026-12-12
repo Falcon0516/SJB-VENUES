@@ -40,8 +40,8 @@ abstract final class AppTheme {
       colorScheme: AppComponentThemes.colorScheme(colors),
       scaffoldBackgroundColor: colors.ivory50,
       canvasColor: colors.ivory50,
-      fontFamily: AppTypography.sansFontFamily,
-      fontFamilyFallback: const [AppTypography.serifFontFamily],
+      fontFamily: AppTypography.packagedSansFontFamily,
+      fontFamilyFallback: const [AppTypography.packagedSerifFontFamily],
       textTheme: typography.toMaterialTextTheme(),
       splashFactory: NoSplash.splashFactory,
       highlightColor: colors.pressedOverlay,
@@ -126,4 +126,26 @@ extension DesignSystemContextX on BuildContext {
       Theme.of(this).extension<AppMotion>() ?? AppMotion.standard;
 
   MotionPreferences get motionPrefs => MotionPreferencesScope.of(this);
+
+  bool get isOnDarkSurface => colors.isDark || AppSurfaceScope.of(this);
+}
+
+/// Propagates dark-surface contrast context (e.g. inside `PlasterCard` on light mode).
+class AppSurfaceScope extends InheritedWidget {
+  const AppSurfaceScope({
+    required this.onDark,
+    required super.child,
+    super.key,
+  });
+
+  final bool onDark;
+
+  static bool of(BuildContext context) {
+    final scope = context.dependOnInheritedWidgetOfExactType<AppSurfaceScope>();
+    return scope?.onDark ?? false;
+  }
+
+  @override
+  bool updateShouldNotify(AppSurfaceScope oldWidget) =>
+      oldWidget.onDark != onDark;
 }

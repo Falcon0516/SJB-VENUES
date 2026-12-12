@@ -125,14 +125,30 @@ class ExploreRepository {
     );
   }
 
+  static String _normalizeCategoryKey(String raw) {
+    final normalized = raw
+        .trim()
+        .toLowerCase()
+        .replaceAll('-', '_')
+        .replaceAll(RegExp(r'\s+'), '_');
+    return switch (normalized) {
+      'seminar' || 'seminar_halls' => 'seminar_hall',
+      'boardroom' => 'conference',
+      _ => normalized,
+    };
+  }
+
   List<VenueSummaryDto> _applyClientRefinements(
     List<VenueSummaryDto> source,
     ExploreFilterState filter,
   ) {
+    final targetCat = _normalizeCategoryKey(filter.category);
     final items = source.where((v) {
-      if (filter.category != 'all' &&
-          v.category.toLowerCase() != filter.category.toLowerCase()) {
-        return false;
+      if (targetCat != 'all' && targetCat.isNotEmpty) {
+        final venueCat = _normalizeCategoryKey(v.category);
+        if (venueCat != targetCat) {
+          return false;
+        }
       }
       if (filter.minCapacity != null && v.capacity < filter.minCapacity!) {
         return false;

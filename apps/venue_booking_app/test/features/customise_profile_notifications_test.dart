@@ -87,7 +87,7 @@ void main() {
 
     expect(banners, 6);
     expect(events, 14);
-    expect(objects, 28);
+    expect(objects, 30);
     expect(video, isTrue);
   });
 

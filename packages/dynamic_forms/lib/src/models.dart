@@ -78,6 +78,9 @@ class DynamicFieldOption {
   final String? description;
 }
 
+/// Alias matching dynamic field callback type signatures.
+typedef DynamicFormField = DynamicFieldSchema;
+
 @immutable
 class DynamicFieldSchema {
   const DynamicFieldSchema({

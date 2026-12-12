@@ -24,7 +24,7 @@ class AppRating extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        AppIcon(AppIcons.star, size: 15, color: c.brass500),
+        AppIcon(AppIcons.star, size: 15, color: c.brassInk),
         SizedBox(width: s.xxs),
         Text(
           score.toStringAsFixed(1),
@@ -189,7 +189,7 @@ class PriceRow extends StatelessWidget {
             formatInrFromPaise(effectivePaise),
             style: (emphasize ? t.h3 : t.body.semibold)
                 .tabular
-                .withColor(isDeduction ? c.success : c.ink),
+                .withColor(isDeduction ? c.successInk : c.ink),
           ),
         ],
       ),

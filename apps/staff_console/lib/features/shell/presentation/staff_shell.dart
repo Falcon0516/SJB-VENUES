@@ -76,6 +76,16 @@ class StaffConsoleShell extends ConsumerWidget {
     CommandPalette.show(context, items: items);
   }
 
+  Future<void> _handleSignOut(BuildContext context, WidgetRef ref) async {
+    await ref.read(authControllerProvider.notifier).logout();
+    if (!context.mounted) return;
+    if (onSignedOut != null) {
+      onSignedOut!();
+    } else {
+      onNavigate(StaffConsoleRoutes.login);
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final auth = ref.watch(authControllerProvider);
@@ -121,6 +131,20 @@ class StaffConsoleShell extends ConsumerWidget {
             }
           },
           staffRoleBadge: staffRoleDisplayLabel(staffMe),
+          userDisplayName: staffMe?.user.name,
+          userRoleLabel: staffRoleDisplayLabel(staffMe),
+          onAccountTap: () => _StaffAccountDialog.show(
+            context,
+            staffMe: staffMe,
+            onSignedOut: () {
+              if (onSignedOut != null) {
+                onSignedOut!();
+              } else {
+                onNavigate(StaffConsoleRoutes.login);
+              }
+            },
+          ),
+          onSignOut: () => _handleSignOut(context, ref),
           onCommandPaletteTap: () => _openCommandPalette(context, ref),
           banner: isOffline
               ? OfflineBanner(
@@ -163,6 +187,16 @@ class StaffConsoleShell extends ConsumerWidget {
                 }
               },
             ),
+            if (context.isCompact) ...[
+              SizedBox(width: context.space.xxs),
+              AppIconButton(
+                key: const ValueKey('staff-compact-sign-out'),
+                icon: AppIcons.logout,
+                tooltip: 'Sign out',
+                color: context.colors.dangerInk,
+                onPressed: () => _handleSignOut(context, ref),
+              ),
+            ],
           ],
           body: child,
         ),
@@ -438,19 +472,26 @@ class _StaffAvatarMenuButton extends ConsumerWidget {
             borderRadius: r.fullBorder,
             border: Border.all(color: c.brass500),
           ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                initials.isEmpty ? 'S' : initials,
-                style: t.caption.semibold.withColor(c.brass500),
-              ),
-              SizedBox(width: context.space.xs),
-              Text(
-                name,
-                style: t.caption.semibold.withColor(c.onNavy),
-              ),
-            ],
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 164),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  initials.isEmpty ? 'S' : initials,
+                  style: t.caption.semibold.withColor(c.brass500),
+                ),
+                SizedBox(width: context.space.xs),
+                Flexible(
+                  child: Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.caption.semibold.withColor(c.onNavy),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -494,6 +535,10 @@ class _StaffAccountDialog extends ConsumerWidget {
     final scopeText = assignedCount == null || assignedCount == 0
         ? 'All 6 institutional venues'
         : '$assignedCount assigned venue(s)';
+    final apiConfig = ref.watch(apiConfigProvider);
+    final serverIndicator = apiConfig.useFakeApi
+        ? 'FakeApi (offline demo mode)'
+        : apiConfig.baseUrl;
 
     return AppDialog(
       icon: AppIcons.profile,
@@ -522,6 +567,28 @@ class _StaffAccountDialog extends ConsumerWidget {
                 Text(
                   'Scope: $scopeText',
                   style: t.caption.withColor(c.inkMuted),
+                ),
+                SizedBox(height: s.xxs),
+                Row(
+                  children: [
+                    AppIcon(
+                      apiConfig.useFakeApi
+                          ? AppIcons.offline
+                          : AppIcons.shieldCheck,
+                      size: 14,
+                      color:
+                          apiConfig.useFakeApi ? c.inkMuted : c.successInk,
+                    ),
+                    SizedBox(width: s.xxs),
+                    Expanded(
+                      child: Text(
+                        'Server: $serverIndicator',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: t.caption.withColor(c.inkMuted),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -592,6 +659,7 @@ class _StaffAccountDialog extends ConsumerWidget {
         AppDestructiveButton(
           label: 'Sign out',
           leadingIcon: AppIcons.logout,
+          filled: true,
           onPressed: () async {
             await ref.read(authControllerProvider.notifier).logout();
             if (!context.mounted) return;

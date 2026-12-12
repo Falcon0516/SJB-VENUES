@@ -191,85 +191,180 @@ class _RolesPermissionsScreenState
                   ),
                 ),
                 SizedBox(height: s.lg),
-                LinenCard(
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: DataTable(
-                      columns: [
-                        const DataColumn(label: Text('Capability')),
-                        for (final r in roles)
-                          DataColumn(label: Text(r.displayName)),
-                      ],
-                      rows: [
-                        for (final perm in _descriptors)
-                          DataRow(
-                            cells: [
-                              DataCell(
-                                Column(
+                if (!context.isExpanded) ...[
+                  for (final r in roles)
+                    Padding(
+                      padding: EdgeInsets.only(bottom: s.sm),
+                      child: InkWell(
+                        onTap: () => _openRoleInspectorSheet(
+                          context,
+                          r,
+                          canEdit: canEdit && r.name != 'super_admin',
+                        ),
+                        borderRadius: context.radii.mdBorder,
+                        child: Container(
+                          padding: EdgeInsets.all(s.md),
+                          decoration: BoxDecoration(
+                            color: c.surface,
+                            borderRadius: context.radii.mdBorder,
+                            border: Border.all(color: c.line),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
-                                  mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
                                     Text(
-                                      perm.plainLabel,
-                                      style: context.text.body.semibold,
+                                      r.displayName,
+                                      style: context.text.h3,
                                     ),
+                                    SizedBox(height: s.xxs),
                                     Text(
-                                      '${perm.group} · ${perm.code}',
-                                      style: context.text.caption,
+                                      '${r.permissions.length} capability grant(s) · Tap to inspect',
+                                      style: context.text.caption
+                                          .withColor(c.inkMuted),
                                     ),
                                   ],
                                 ),
                               ),
-                              for (final r in roles)
-                                DataCell(
-                                  Switch(
-                                    value: r.permissions.contains(perm.code),
-                                    onChanged: (!canEdit ||
-                                            r.name == 'super_admin')
-                                        ? null
-                                        : (enabled) async {
-                                            final ok =
-                                                await ConfirmationSheet.show(
-                                              context,
-                                              title:
-                                                  'Update ${r.displayName}?',
-                                              consequenceText: enabled
-                                                  ? 'Staff with role ${r.displayName} will immediately gain "${perm.plainLabel}".'
-                                                  : 'Staff with role ${r.displayName} will immediately lose "${perm.plainLabel}".',
-                                              confirmLabel: 'Apply change',
-                                            );
-                                            if (!ok || !context.mounted) return;
-                                            final next = Set<String>.from(
-                                              r.permissions,
-                                            );
-                                            if (enabled) {
-                                              next.add(perm.code);
-                                            } else {
-                                              next.remove(perm.code);
-                                            }
-                                            await ref
-                                                .read(
-                                                  superAdminRepositoryProvider,
-                                                )
-                                                .updateRolePermissions(
-                                                  r.id,
-                                                  next.toList(),
-                                                );
-                                            ref.invalidate(rolesMatrixProvider);
-                                          },
-                                  ),
-                                ),
+                              AppIcon(
+                                AppIcons.chevronRight,
+                                size: 18,
+                                color: c.inkMuted,
+                              ),
                             ],
                           ),
-                      ],
+                        ),
+                      ),
+                    ),
+                ] else
+                  LinenCard(
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: DataTable(
+                        columns: [
+                          const DataColumn(label: Text('Capability')),
+                          for (final r in roles)
+                            DataColumn(label: Text(r.displayName)),
+                        ],
+                        rows: [
+                          for (final perm in _descriptors)
+                            DataRow(
+                              cells: [
+                                DataCell(
+                                  Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Text(
+                                        perm.plainLabel,
+                                        style: context.text.body.semibold,
+                                      ),
+                                      Text(
+                                        '${perm.group} · ${perm.code}',
+                                        style: context.text.caption,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                for (final r in roles)
+                                  DataCell(
+                                    Switch(
+                                      value: r.permissions.contains(perm.code),
+                                      onChanged: (!canEdit ||
+                                              r.name == 'super_admin')
+                                          ? null
+                                          : (enabled) => _togglePermission(
+                                                context,
+                                                r,
+                                                perm,
+                                                enabled,
+                                              ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                        ],
+                      ),
                     ),
                   ),
-                ),
               ],
             );
           },
         );
       },
+    );
+  }
+
+  Future<void> _togglePermission(
+    BuildContext context,
+    RolePermissionRow r,
+    PermissionDescriptor perm,
+    bool enabled,
+  ) async {
+    final ok = await ConfirmationSheet.show(
+      context,
+      title: 'Update ${r.displayName}?',
+      consequenceText: enabled
+          ? 'Staff with role ${r.displayName} will immediately gain "${perm.plainLabel}".'
+          : 'Staff with role ${r.displayName} will immediately lose "${perm.plainLabel}".',
+      confirmLabel: 'Apply change',
+    );
+    if (!ok || !context.mounted) return;
+    final next = Set<String>.from(r.permissions);
+    if (enabled) {
+      next.add(perm.code);
+    } else {
+      next.remove(perm.code);
+    }
+    await ref
+        .read(superAdminRepositoryProvider)
+        .updateRolePermissions(r.id, next.toList());
+    ref.invalidate(rolesMatrixProvider);
+  }
+
+  Future<void> _openRoleInspectorSheet(
+    BuildContext context,
+    RolePermissionRow role, {
+    required bool canEdit,
+  }) async {
+    await AppBottomSheet.show<void>(
+      context,
+      title: role.displayName,
+      subtitle: '${role.permissions.length} granted capabilities',
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final perm in _descriptors)
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(perm.plainLabel, style: context.text.body.semibold),
+                      Text(
+                        '${perm.group} · ${perm.code}',
+                        style: context.text.caption,
+                      ),
+                    ],
+                  ),
+                ),
+                Switch(
+                  value: role.permissions.contains(perm.code),
+                  onChanged: !canEdit
+                      ? null
+                      : (enabled) {
+                          Navigator.of(context).pop();
+                          _togglePermission(context, role, perm, enabled);
+                        },
+                ),
+              ],
+            ),
+        ],
+      ),
     );
   }
 }

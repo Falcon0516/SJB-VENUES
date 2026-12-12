@@ -2,7 +2,7 @@
 
 import uuid
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,10 +21,16 @@ from app.modules.auth.schemas import (
     EmailOtpVerifyRequest,
     FirebaseAuthRequest,
     LogoutRequest,
+    MeMediaCompleteRequest,
+    MeMediaCompleteResponse,
+    MeMediaPresignRequest,
+    MeMediaPurpose,
     MessageResponse,
     PasswordSetRequest,
     PhoneOtpRequest,
     PhoneOtpVerifyRequest,
+    ProfileRead,
+    ProfileUpdateRequest,
     RefreshTokenRequest,
     RenterLoginRequest,
     StaffLoginChallengeResponse,
@@ -38,9 +44,11 @@ from app.modules.auth.schemas import (
     TotpConfirmResponse,
     TotpEnrollResponse,
 )
+from app.modules.media.schemas import MediaPresignResponse
 from app.modules.rbac.deps import StaffContext, require_permission
 
 router = APIRouter(prefix="/auth", tags=["Renter Auth"])
+me_router = APIRouter(prefix="/me", tags=["Renter Profile"])
 staff_auth_router = APIRouter(prefix="/staff/auth", tags=["Staff Auth"])
 admin_auth_router = APIRouter(prefix="/admin/users", tags=["Admin Users"])
 
@@ -352,3 +360,73 @@ async def revoke_user_sessions(
         request_id=getattr(request.state, "request_id", None),
     )
     return MessageResponse(message=f"Revoked {count} active refresh token(s) and active sessions.")
+
+
+@me_router.get("/profile", response_model=ProfileRead)
+async def get_my_profile(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> ProfileRead:
+    """Return authenticated user's profile and billing metadata."""
+    return await service.get_my_profile(db, user=user)
+
+
+@me_router.patch("/profile", response_model=ProfileRead)
+async def update_my_profile(
+    payload: ProfileUpdateRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> ProfileRead:
+    """Update authenticated user's profile, billing GSTIN/state, and custom fields."""
+    return await service.update_my_profile(db, user=user, payload=payload)
+
+
+@me_router.post("/media/presign", response_model=MediaPresignResponse)
+async def presign_my_media_upload(
+    payload: MeMediaPresignRequest,
+    user: User = Depends(get_current_user),
+    adapters: AdapterRegistry = Depends(get_adapters),
+    settings: Settings = Depends(get_settings),
+) -> MediaPresignResponse:
+    """Issue a SigV4 presigned PUT URL for profile photo or institution banner upload."""
+    return await service.presign_me_media(
+        adapters=adapters, settings=settings, user=user, payload=payload
+    )
+
+
+@me_router.post("/media/complete", response_model=MeMediaCompleteResponse)
+async def complete_my_media_upload(
+    payload: MeMediaCompleteRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    adapters: AdapterRegistry = Depends(get_adapters),
+    settings: Settings = Depends(get_settings),
+) -> MeMediaCompleteResponse:
+    """Validate & process uploaded user image into WebP variants and save on Profile."""
+    return await service.complete_me_media(
+        db, adapters=adapters, settings=settings, user=user, payload=payload
+    )
+
+
+@me_router.post("/media/upload", response_model=MeMediaCompleteResponse)
+async def upload_my_media_direct(
+    file: UploadFile = File(...),
+    purpose: MeMediaPurpose = Form("profile_photo"),
+    alt_text: str | None = Form(None),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    adapters: AdapterRegistry = Depends(get_adapters),
+    settings: Settings = Depends(get_settings),
+) -> MeMediaCompleteResponse:
+    """Single-hop multipart image upload fallback over API port 8000."""
+    raw_bytes = await file.read(service.MAX_ME_MEDIA_BYTES + 1)
+    return await service.upload_me_media_direct(
+        db,
+        adapters=adapters,
+        settings=settings,
+        user=user,
+        raw_bytes=raw_bytes,
+        content_type=file.content_type,
+        purpose=purpose,
+        alt_text=alt_text,
+    )

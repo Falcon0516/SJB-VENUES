@@ -5,8 +5,8 @@ import 'package:staff_console/features/reports_executive/domain/reports_models.d
 
 final reportsExecutiveRepositoryProvider =
     Provider<ReportsExecutiveRepository>((ref) {
-  final env = ref.watch(appEnvProvider);
-  return ReportsExecutiveApiRepository(ref: ref, useFakeApi: env.useFakeApi);
+  final config = ref.watch(apiConfigProvider);
+  return ReportsExecutiveApiRepository(ref: ref, useFakeApi: config.useFakeApi);
 });
 
 final executiveOverviewProvider = FutureProvider.family<ExecutiveOverviewData,

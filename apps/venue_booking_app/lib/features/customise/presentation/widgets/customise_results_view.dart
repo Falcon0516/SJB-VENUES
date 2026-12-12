@@ -2,13 +2,18 @@ import 'package:api_client/api_client.dart';
 import 'package:core/core.dart';
 import 'package:design_system/design_system.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:venue_booking_app/features/booking_flow/models/booking_draft.dart';
+import 'package:venue_booking_app/features/booking_flow/presentation/widgets/addon_detail_sheet.dart';
+import 'package:venue_booking_app/features/venues/domain/venue_media_resolver.dart';
+import 'package:venue_booking_app/features/venues/presentation/venue_detail_providers.dart';
 
-/// Ranked customiser venue recommendations: Best Match hero card with sweeping
-/// [MatchGauge], plain-language reasons, suggested add-ons, missing-preference prompt,
-/// and pre-filled "View and book" action.
-class CustomiseResultsView extends StatelessWidget {
+/// Ranked customiser venue recommendations: Best Match hero card with crisp
+/// high-contrast [MatchGauge] (`c.onNavy` on dark `PlasterCard`), interactive
+/// `"You may also need"` add-on inspection (`AddonDetailSheet`), and pre-filled
+/// "View and book" action.
+class CustomiseResultsView extends ConsumerStatefulWidget {
   const CustomiseResultsView({
     required this.results,
     required this.isLoading,
@@ -37,14 +42,23 @@ class CustomiseResultsView extends StatelessWidget {
   final AppFailure? error;
   final VoidCallback? onRetry;
 
+  @override
+  ConsumerState<CustomiseResultsView> createState() =>
+      _CustomiseResultsViewState();
+}
+
+class _CustomiseResultsViewState extends ConsumerState<CustomiseResultsView> {
+  final Map<String, int> _customAddonQuantities = <String, int>{};
+
   BookingPrefillData _buildPrefill(CustomiserRecommendationDto rec) {
-    final rawOccupancy = answers['occupancy'];
+    final rawOccupancy = widget.answers['occupancy'];
     final attendees = rawOccupancy is num ? rawOccupancy.toInt() : null;
-    final rawEventType = answers['event_type']?.toString();
+    final rawEventType = widget.answers['event_type']?.toString();
     final eventKind =
         rawEventType == null ? null : BookingEventKind.fromWire(rawEventType);
     final addons = <String, int>{
-      for (final addonId in rec.suggestedAddonIds) addonId: 1,
+      for (final addonId in rec.suggestedAddonIds)
+        addonId: _customAddonQuantities[addonId] ?? 1,
     };
     return BookingPrefillData(
       venueId: rec.venue.id,
@@ -58,14 +72,38 @@ class CustomiseResultsView extends StatelessWidget {
     );
   }
 
+  AddonDto _resolveSuggestedAddon(String id, VenueDetailDto? detail) {
+    if (detail != null) {
+      for (final a in detail.addons) {
+        if (a.id == id || a.slug == id) return a;
+      }
+    }
+    final label = id.replaceFirst('addon-', '').replaceAll('-', ' ');
+    final capLabel = label.isEmpty
+        ? 'Equipment add-on'
+        : '${label[0].toUpperCase()}${label.substring(1)}';
+    final isChair = id.toLowerCase().contains('chair');
+    return AddonDto(
+      id: id,
+      slug: id,
+      name: capLabel,
+      description: 'Pre-selected equipment recommendation matched to your event brief.',
+      unit: AddonUnit.piece,
+      unitPricePaise: isChair ? 2500 : 15000,
+      maxQuantity: isChair ? 300 : 25,
+      iconKey: isChair ? 'chair' : 'mic',
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
     final t = context.text;
     final s = context.space;
     final r = context.radii;
+    final useFakeApi = ref.watch(appEnvProvider).useFakeApi;
 
-    if (isLoading) {
+    if (widget.isLoading) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -76,28 +114,32 @@ class CustomiseResultsView extends StatelessWidget {
       );
     }
 
-    if (error != null && results.isEmpty) {
+    if (widget.error != null && widget.results.isEmpty) {
       return ErrorStateView(
-        failure: error,
-        onRetry: onRetry,
+        failure: widget.error,
+        onRetry: widget.onRetry,
       );
     }
 
-    if (results.isEmpty) {
+    if (widget.results.isEmpty) {
       return EmptyStateView(
         title: 'No matching halls found',
         message: 'Try increasing your budget ceiling or adjusting expected attendance.',
         icon: AppIcons.search,
         actionLabel: 'Edit preferences',
-        onAction: onEditPreferences,
+        onAction: widget.onEditPreferences,
       );
     }
 
-    final best = results.first;
-    final others = results.skip(1).toList();
-    final missingPrompt = !missingPromptDismissed
+    final best = widget.results.first;
+    final others = widget.results.skip(1).toList();
+    final missingPrompt = !widget.missingPromptDismissed
         ? best.missingPreferencePrompt
         : null;
+    final bestDetail = ref
+        .watch(venueDetailProvider(best.venue.slug))
+        .valueOrNull
+        ?.detail;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -113,17 +155,18 @@ class CustomiseResultsView extends StatelessWidget {
             AppTextButton(
               label: 'Adjust criteria',
               leadingIcon: AppIcons.sliders,
-              onPressed: onEditPreferences,
+              onPressed: widget.onEditPreferences,
             ),
           ],
         ),
         SizedBox(height: s.md),
 
-        // #1 Best Match featured card
+        // #1 Best Match featured dark PlasterCard
         _RecommendationCard(
           rec: best,
           isBestMatch: true,
-          onBookTap: () => onViewAndBook(best, _buildPrefill(best)),
+          useFakeApi: useFakeApi,
+          onBookTap: () => widget.onViewAndBook(best, _buildPrefill(best)),
         ),
 
         if (others.isNotEmpty) ...[
@@ -132,8 +175,9 @@ class CustomiseResultsView extends StatelessWidget {
             _RecommendationCard(
               rec: others[i],
               isBestMatch: false,
+              useFakeApi: useFakeApi,
               onBookTap: () =>
-                  onViewAndBook(others[i], _buildPrefill(others[i])),
+                  widget.onViewAndBook(others[i], _buildPrefill(others[i])),
             ),
             if (i < others.length - 1) SizedBox(height: s.md),
           ],
@@ -143,15 +187,47 @@ class CustomiseResultsView extends StatelessWidget {
           SizedBox(height: s.xl),
           OpenSection(
             title: 'You may also need',
-            subtitle: 'Pre-selected automatically when you tap View and book.',
+            subtitle:
+                'Tap any recommended item to inspect specs or customise quantity.',
             child: Wrap(
               spacing: s.xs,
               runSpacing: s.xs,
               children: [
                 for (final id in best.suggestedAddonIds)
-                  AppMetaTag(
-                    icon: AppIcons.plus,
-                    label: id.replaceFirst('addon-', '').replaceAll('-', ' '),
+                  Builder(
+                    builder: (context) {
+                      final addon = _resolveSuggestedAddon(id, bestDetail);
+                      final qty = _customAddonQuantities[id] ?? 1;
+                      return ActionChip(
+                        avatar: AppIcon(
+                          AppIcons.plus,
+                          size: 14,
+                          color: qty > 0 ? c.onNavy : c.brassInk,
+                        ),
+                        label: Text(
+                          qty > 1 ? '${addon.name} ($qty)' : addon.name,
+                        ),
+                        backgroundColor: qty > 0 ? c.navy900 : c.surface,
+                        side: BorderSide(
+                          color: qty > 0 ? c.brass500 : c.line,
+                        ),
+                        labelStyle: t.caption.semibold.withColor(
+                          qty > 0 ? c.onNavy : c.ink,
+                        ),
+                        onPressed: () {
+                          AddonDetailSheet.show(
+                            context,
+                            addon: addon,
+                            initialQuantity: qty,
+                            onApply: (nextQty) {
+                              setState(() {
+                                _customAddonQuantities[id] = nextQty;
+                              });
+                            },
+                          );
+                        },
+                      );
+                    },
                   ),
               ],
             ),
@@ -176,12 +252,13 @@ class CustomiseResultsView extends StatelessWidget {
                   children: [
                     AppPrimaryButton(
                       label: 'Yes, include it',
-                      onPressed: () => onAcceptMissingPreference('power_backup'),
+                      onPressed: () =>
+                          widget.onAcceptMissingPreference('power_backup'),
                     ),
                     SizedBox(width: s.sm),
                     AppSecondaryButton(
                       label: 'No, keep current',
-                      onPressed: onDismissMissingPreference,
+                      onPressed: widget.onDismissMissingPreference,
                     ),
                   ],
                 ),
@@ -204,11 +281,13 @@ class _RecommendationCard extends StatelessWidget {
   const _RecommendationCard({
     required this.rec,
     required this.isBestMatch,
+    required this.useFakeApi,
     required this.onBookTap,
   });
 
   final CustomiserRecommendationDto rec;
   final bool isBestMatch;
+  final bool useFakeApi;
   final VoidCallback onBookTap;
 
   @override
@@ -218,6 +297,12 @@ class _RecommendationCard extends StatelessWidget {
     final s = context.space;
     final r = context.radii;
     final v = rec.venue;
+    final resolvedCover = VenueMediaResolver.resolveMediaUrl(
+      v.coverMedia.cardUrl,
+      venueSlug: v.slug,
+      category: v.category,
+      useFakeApi: useFakeApi,
+    );
 
     final inner = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -233,10 +318,9 @@ class _RecommendationCard extends StatelessWidget {
                 borderRadius: r.smBorder,
               ),
               clipBehavior: Clip.antiAlias,
-              child: SjbNetworkImage.fromMedia(
-                v.coverMedia,
-                logicalWidth: 160,
-                devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+              child: SjbNetworkImage(
+                url: resolvedCover,
+                blurhash: v.coverMedia.blurhash,
               ),
             ),
             SizedBox(width: s.md),
@@ -272,6 +356,9 @@ class _RecommendationCard extends StatelessWidget {
             CircularGauge(
               percentage: rec.matchPercentage,
               size: isBestMatch ? 64 : 52,
+              textColor: isBestMatch ? c.onNavy : c.ink,
+              trackColor: isBestMatch ? c.lineOnDark : c.line,
+              activeColor: c.brass500,
             ),
           ],
         ),
@@ -285,7 +372,7 @@ class _RecommendationCard extends StatelessWidget {
                 AppIcon(
                   AppIcons.check,
                   size: 15,
-                  color: c.brass500,
+                  color: isBestMatch ? c.brass500 : c.brassInk,
                 ),
                 SizedBox(width: s.xs),
                 Expanded(
@@ -320,9 +407,9 @@ class _RecommendationCard extends StatelessWidget {
                   ),
                   Text(
                     formatInrFromPaise(rec.estimatedTotalPaise),
-                    style: (isBestMatch ? t.h2 : t.h3)
-                        .tabular
-                        .withColor(isBestMatch ? c.brass500 : c.navy900),
+                    style: (isBestMatch ? t.h2 : t.h3).tabular.withColor(
+                      isBestMatch ? c.brass500 : c.brassInk,
+                    ),
                   ),
                 ],
               ),
@@ -341,6 +428,14 @@ class _RecommendationCard extends StatelessWidget {
     if (isBestMatch) {
       return PlasterCard(showWindowLight: true, child: inner);
     }
-    return LinenCard(child: inner);
+    return Container(
+      padding: EdgeInsets.all(s.lg),
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: r.mdBorder,
+        border: Border.all(color: c.line),
+      ),
+      child: inner,
+    );
   }
 }

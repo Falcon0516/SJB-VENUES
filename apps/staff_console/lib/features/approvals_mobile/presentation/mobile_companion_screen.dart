@@ -8,6 +8,7 @@ import 'package:staff_console/features/dashboard/presentation/dashboard_controll
 import 'package:staff_console/features/requests/presentation/requests_controller.dart';
 import 'package:staff_console/features/shell/data/staff_console_repository.dart';
 import 'package:staff_console/features/shell/domain/staff_console_models.dart';
+import 'package:staff_console/features/shell/presentation/staff_ui_helpers.dart';
 
 enum MobileCompanionTab {
   approvals('Approvals', AppIcons.inbox),
@@ -383,7 +384,7 @@ class _MobileApprovalsTab extends ConsumerWidget {
                       alignment: Alignment.centerLeft,
                       child: Text(
                         'Approve',
-                        style: context.text.body.semibold.withColor(c.success),
+                        style: context.text.body.semibold.withColor(c.successInk),
                       ),
                     ),
                     secondaryBackground: Container(
@@ -395,7 +396,7 @@ class _MobileApprovalsTab extends ConsumerWidget {
                       alignment: Alignment.centerRight,
                       child: Text(
                         'Reject',
-                        style: context.text.body.semibold.withColor(c.danger),
+                        style: context.text.body.semibold.withColor(c.dangerInk),
                       ),
                     ),
                     child: Column(
@@ -559,7 +560,7 @@ class _MobileTodayTabState extends ConsumerState<_MobileTodayTab> {
                           : c.dangerSoft,
                       borderRadius: context.radii.smBorder,
                       border: Border.all(
-                        color: _verifyResult!.valid ? c.success : c.danger,
+                        color: _verifyResult!.valid ? c.successInk : c.dangerInk,
                       ),
                     ),
                     child: Column(
@@ -573,8 +574,8 @@ class _MobileTodayTabState extends ConsumerState<_MobileTodayTab> {
                                   : AppIcons.alert,
                               size: 18,
                               color: _verifyResult!.valid
-                                  ? c.success
-                                  : c.danger,
+                                  ? c.successInk
+                                  : c.dangerInk,
                             ),
                             SizedBox(width: s.xs),
                             Expanded(
@@ -583,7 +584,9 @@ class _MobileTodayTabState extends ConsumerState<_MobileTodayTab> {
                                     ? 'Valid pass · ${_verifyResult!.referenceCode}'
                                     : 'Pass invalid',
                                 style: t.body.semibold.withColor(
-                                  _verifyResult!.valid ? c.success : c.danger,
+                                  _verifyResult!.valid
+                                      ? c.successInk
+                                      : c.dangerInk,
                                 ),
                               ),
                             ),
@@ -630,41 +633,151 @@ class _MobileTodayTabState extends ConsumerState<_MobileTodayTab> {
             return Column(
               children: [
                 for (final ev in events) ...[
-                  LinenCard(
+                  Container(
                     padding: EdgeInsets.all(s.md),
+                    decoration: BoxDecoration(
+                      color: c.surface,
+                      borderRadius: context.radii.mdBorder,
+                      border: Border.all(color: c.line),
+                    ),
                     child: InkWell(
-                      onTap: ev.bookingId == null
-                          ? null
-                          : () => widget.onOpenRequest(ev.bookingId!),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(ev.venueName, style: t.caption.semibold),
-                              ),
-                              StatusPill(
-                                label: ev.colorKey.label,
-                                tone: ev.colorKey == CalendarColorKey.confirmed
-                                    ? StatusTone.success
-                                    : StatusTone.brass,
+                      onTap: () {
+                        if (ev.bookingId != null) {
+                          widget.onOpenRequest(ev.bookingId!);
+                        } else {
+                          AppDialog.show<void>(
+                            context,
+                            icon: AppIcons.calendarCheck,
+                            title: ev.title,
+                            body: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(ev.venueName, style: t.body.semibold),
+                                SizedBox(height: s.xs),
+                                Text(
+                                  formatDateTimeRangeIst(
+                                    ev.startsAtUtc,
+                                    ev.endsAtUtc,
+                                  ),
+                                  style: t.body.tabular,
+                                ),
+                                if (ev.notes != null && ev.notes!.isNotEmpty) ...[
+                                  SizedBox(height: s.sm),
+                                  Text(ev.notes!, style: t.caption),
+                                ],
+                              ],
+                            ),
+                            actions: [
+                              AppPrimaryButton(
+                                label: 'Close',
+                                onPressed: () => Navigator.of(context).pop(),
                               ),
                             ],
+                          );
+                        }
+                      },
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          ClipRRect(
+                            borderRadius: context.radii.smBorder,
+                            child: SizedBox(
+                              width: 52,
+                              height: 52,
+                              child: Image.asset(
+                                staffVenueCardAsset(
+                                  ev.venueId,
+                                  venueName: ev.venueName,
+                                ),
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) => ColoredBox(
+                                  color: c.ivory100,
+                                  child: AppIcon(
+                                    AppIcons.venueAdmin,
+                                    color: c.brassInk,
+                                  ),
+                                ),
+                              ),
+                            ),
                           ),
-                          SizedBox(height: s.xxs),
-                          Text(ev.title, style: t.h3),
-                          if (ev.renterName != null)
-                            Text(ev.renterName!, style: t.body),
-                          SizedBox(height: s.xs),
-                          Text(
-                            formatDateTimeRangeIst(ev.startsAtUtc, ev.endsAtUtc),
-                            style: t.caption.tabular,
-                          ),
-                          SizedBox(height: s.xs),
-                          Text(
-                            'Venue coordinator desk: +91 80 2861 2445',
-                            style: t.caption.withColor(c.inkMuted),
+                          SizedBox(width: s.md),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        ev.venueName,
+                                        style: t.caption.semibold,
+                                      ),
+                                    ),
+                                    StatusPill(
+                                      label: ev.colorKey.label,
+                                      tone: ev.colorKey ==
+                                              CalendarColorKey.confirmed
+                                          ? StatusTone.success
+                                          : StatusTone.brass,
+                                    ),
+                                  ],
+                                ),
+                                SizedBox(height: s.xxs),
+                                Text(ev.title, style: t.h3),
+                                if (ev.renterName != null)
+                                  Text(ev.renterName!, style: t.body),
+                                SizedBox(height: s.xs),
+                                Text(
+                                  formatDateTimeRangeIst(
+                                    ev.startsAtUtc,
+                                    ev.endsAtUtc,
+                                  ),
+                                  style: t.caption.tabular,
+                                ),
+                                if (ev.reference != null) ...[
+                                  SizedBox(height: s.xs),
+                                  InkWell(
+                                    onTap: () => copyWithFeedback(
+                                      context,
+                                      ev.reference!,
+                                      label: 'Reference copied',
+                                    ),
+                                    borderRadius: context.radii.smBorder,
+                                    child: Container(
+                                      padding: EdgeInsets.symmetric(
+                                        horizontal: s.sm,
+                                        vertical: s.xxs,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: c.ivory100,
+                                        borderRadius: context.radii.smBorder,
+                                        border: Border.all(color: c.line),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          AppIcon(
+                                            AppIcons.copy,
+                                            size: 13,
+                                            color: c.inkMuted,
+                                          ),
+                                          SizedBox(width: s.xxs),
+                                          Flexible(
+                                            child: Text(
+                                              ev.reference!,
+                                              style: t.caption.tabular.semibold,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
                           ),
                         ],
                       ),

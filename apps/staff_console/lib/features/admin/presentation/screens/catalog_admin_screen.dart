@@ -1,11 +1,14 @@
+import 'package:api_client/api_client.dart';
 import 'package:core/core.dart';
 import 'package:design_system/design_system.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:media_kit/media_kit.dart';
 import 'package:staff_console/bootstrap/app_bootstrap.dart';
 import 'package:staff_console/features/admin/domain/admin_models.dart';
 import 'package:staff_console/features/admin/presentation/admin_providers.dart';
 import 'package:staff_console/features/admin/presentation/widgets/admin_shared_widgets.dart';
+import 'package:staff_console/features/shell/presentation/staff_ui_helpers.dart';
 
 /// Admin Panel — Facilities & Add-ons Catalogue (prompt 14 §2.2).
 class CatalogAdminScreen extends ConsumerStatefulWidget {
@@ -418,6 +421,15 @@ class _AddonsSectionState extends ConsumerState<_AddonsSection> {
                         ),
                         child: Row(
                           children: [
+                            ClipRRect(
+                              borderRadius: context.radii.smBorder,
+                              child: SizedBox(
+                                width: 48,
+                                height: 48,
+                                child: _addonThumb(a),
+                              ),
+                            ),
+                            SizedBox(width: s.sm),
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -455,7 +467,96 @@ class _AddonsSectionState extends ConsumerState<_AddonsSection> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Text(_draft!.name, style: context.text.h2),
+                        Row(
+                          children: [
+                            InkWell(
+                              onTap: () {
+                                final url = (_draft!.imageUrl?.isNotEmpty ??
+                                        false)
+                                    ? _draft!.imageUrl!
+                                    : 'asset://${staffAddonCardAsset(_draft!.id, addonName: _draft!.name, iconKey: _draft!.iconKey)}';
+                                FullScreenGalleryViewer.open(
+                                  context,
+                                  items: [
+                                    VenueMediaDto(
+                                      id: _draft!.id,
+                                      thumbUrl: url,
+                                      cardUrl: url,
+                                      heroUrl: url,
+                                      fullUrl: url,
+                                      blurhash: '',
+                                      kind: MediaKind.photo,
+                                      caption: _draft!.name,
+                                    ),
+                                  ],
+                                  captions: [_draft!.name],
+                                );
+                              },
+                              borderRadius: context.radii.smBorder,
+                              child: ClipRRect(
+                                borderRadius: context.radii.smBorder,
+                                child: SizedBox(
+                                  width: 64,
+                                  height: 64,
+                                  child: _addonThumb(_draft!),
+                                ),
+                              ),
+                            ),
+                            SizedBox(width: s.md),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(_draft!.name, style: context.text.h2),
+                                  Text(
+                                    'Tap photograph to zoom',
+                                    style: context.text.caption.withColor(c.inkMuted),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (widget.canEdit && !_draft!.id.startsWith('new-')) ...[
+                          SizedBox(height: s.md),
+                          MediaUploadPicker(
+                            label: 'Upload add-on photograph',
+                            subtitle: 'WebP, PNG, or JPEG shown in booking customiser',
+                            onFilesPicked: (files) async {
+                              if (files.isEmpty) return;
+                              final f = files.first;
+                              final res = await ref
+                                  .read(adminRepositoryProvider)
+                                  .uploadAddonPhoto(
+                                    addonId: _draft!.id,
+                                    fileName: f.name,
+                                    mimeType: f.mime,
+                                    bytes: f.bytes,
+                                    altText: _draft!.name,
+                                  );
+                              if (!context.mounted) return;
+                              res.fold(
+                                ok: (url) {
+                                  setState(
+                                    () => _draft =
+                                        _draft!.copyWith(imageUrl: url),
+                                  );
+                                  ref.invalidate(adminAddonsProvider);
+                                  AppToast.show(
+                                    context,
+                                    message: 'Add-on photograph uploaded.',
+                                    tone: AppToastTone.success,
+                                  );
+                                },
+                                err: (err) => AppToast.show(
+                                  context,
+                                  message: err.message,
+                                  tone: AppToastTone.danger,
+                                ),
+                              );
+                            },
+                          ),
+                        ],
                         SizedBox(height: s.md),
                         ResponsiveGrid(
                           expandedColumns: 2,
@@ -623,6 +724,23 @@ class _AddonsSectionState extends ConsumerState<_AddonsSection> {
                 ),
         );
       },
+    );
+  }
+
+  Widget _addonThumb(AdminAddonItem a) {
+    final url = a.imageUrl;
+    if (url != null &&
+        (url.startsWith('http://') ||
+            url.startsWith('https://') ||
+            url.startsWith('asset://assets/'))) {
+      return SjbNetworkImage(url: url);
+    }
+    return Image.asset(
+      staffAddonCardAsset(a.id, addonName: a.name, iconKey: a.iconKey),
+      fit: BoxFit.cover,
+      errorBuilder: (_, __, ___) => Center(
+        child: AppIcon(AppIcons.chair, color: context.colors.brassInk),
+      ),
     );
   }
 }

@@ -1,32 +1,42 @@
-import 'dart:typed_data';
-
+import 'package:api_client/api_client.dart';
 import 'package:core/core.dart';
 import 'package:design_system/design_system.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:staff_console/features/admin/domain/admin_models.dart';
+import 'package:staff_console/features/admin/presentation/admin_providers.dart';
+import 'package:staff_console/features/shell/presentation/staff_ui_helpers.dart';
 
-/// Venue media manager (prompt 14 §2.1): upload zone, animated reorderable grid,
-/// cover selection, caption/alt-text editing, variant status, and media kinds.
-class VenueMediaManagerPanel extends StatefulWidget {
+/// Venue media manager (prompt 14 §2.1): real presigned S3 upload zone,
+/// animated reorderable grid, FullScreenGalleryViewer, cover selection & deletion.
+class VenueMediaManagerPanel extends ConsumerStatefulWidget {
   const VenueMediaManagerPanel({
     required this.media,
     required this.canEdit,
     required this.onChanged,
+    this.venueId,
+    this.venueName,
     super.key,
   });
 
   final List<AdminVenueMediaItem> media;
   final bool canEdit;
   final ValueChanged<List<AdminVenueMediaItem>> onChanged;
+  final String? venueId;
+  final String? venueName;
 
   @override
-  State<VenueMediaManagerPanel> createState() => _VenueMediaManagerPanelState();
+  ConsumerState<VenueMediaManagerPanel> createState() =>
+      _VenueMediaManagerPanelState();
 }
 
-class _VenueMediaManagerPanelState extends State<VenueMediaManagerPanel> {
+class _VenueMediaManagerPanelState
+    extends ConsumerState<VenueMediaManagerPanel> {
   final TextEditingController _linkUrlCtrl = TextEditingController();
   MediaKind _newLinkKind = MediaKind.video;
+  bool _uploading = false;
 
   @override
   void dispose() {
@@ -34,37 +44,74 @@ class _VenueMediaManagerPanelState extends State<VenueMediaManagerPanel> {
     super.dispose();
   }
 
-  void _handlePickedFiles(
+  Future<void> _handlePickedFiles(
     List<({String name, String mime, Uint8List bytes})> files,
-  ) {
+  ) async {
+    if (files.isEmpty) return;
+    setState(() => _uploading = true);
+    final repo = ref.read(adminRepositoryProvider);
     final added = <AdminVenueMediaItem>[];
+
     for (var i = 0; i < files.length; i++) {
       final f = files[i];
       if (f.bytes.length > 15 * 1024 * 1024) {
-        AppToast.show(
-          context,
-          message: '${f.name} exceeds the 15 MB upload limit.',
-          tone: AppToastTone.danger,
-        );
+        if (mounted) {
+          AppToast.show(
+            context,
+            message: '${f.name} exceeds the 15 MB upload limit.',
+            tone: AppToastTone.danger,
+          );
+        }
         continue;
       }
       final idx = widget.media.length + added.length + 1;
-      added.add(
-        AdminVenueMediaItem(
-          id: 'med-upload-$idx-${DateTime.now().microsecondsSinceEpoch}',
+      final caption = f.name.replaceAll('_', ' ').split('.').first;
+      final altText = 'Campus venue photograph (${f.name})';
+      final isCover = widget.media.isEmpty && i == 0;
+
+      if (widget.venueId != null && widget.venueId!.isNotEmpty) {
+        final res = await repo.uploadVenueMedia(
+          venueId: widget.venueId!,
+          fileName: f.name,
+          mimeType: f.mime,
+          bytes: f.bytes,
           kind: MediaKind.photo,
-          thumbUrl: 'uploaded://${f.name}',
-          cardUrl: 'uploaded://${f.name}',
-          heroUrl: 'uploaded://${f.name}',
-          fullUrl: 'uploaded://${f.name}',
-          caption: f.name.replaceAll('_', ' ').split('.').first,
-          altText: 'Campus venue photograph (${f.name})',
+          caption: caption,
+          altText: altText,
           sortOrder: idx,
-          isCover: widget.media.isEmpty && i == 0,
-          variantStatus: '4 WebP variants ready (320/640/1280/2400)',
-        ),
-      );
+          isCover: isCover,
+        );
+        if (!mounted) return;
+        res.fold(
+          ok: added.add,
+          err: (err) => AppToast.show(
+            context,
+            message: err.message,
+            tone: AppToastTone.danger,
+          ),
+        );
+      } else {
+        final bundled = 'asset://${staffVenueCardAsset(widget.venueId, venueName: widget.venueName)}';
+        added.add(
+          AdminVenueMediaItem(
+            id: 'med-upload-$idx-${DateTime.now().microsecondsSinceEpoch}',
+            kind: MediaKind.photo,
+            thumbUrl: bundled,
+            cardUrl: bundled,
+            heroUrl: bundled,
+            fullUrl: bundled,
+            caption: caption,
+            altText: altText,
+            sortOrder: idx,
+            isCover: isCover,
+            variantStatus: '4 WebP variants ready (320/640/1280/2400)',
+          ),
+        );
+      }
     }
+
+    if (!mounted) return;
+    setState(() => _uploading = false);
     if (added.isNotEmpty) {
       widget.onChanged([...widget.media, ...added]);
       AppToast.show(
@@ -186,6 +233,15 @@ class _VenueMediaManagerPanelState extends State<VenueMediaManagerPanel> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (widget.canEdit) ...[
+          if (_uploading)
+            Padding(
+              padding: EdgeInsets.only(bottom: s.sm),
+              child: const StatusPill(
+                label: 'Uploading to media storage...',
+                tone: StatusTone.info,
+                icon: AppIcons.upload,
+              ),
+            ),
           MediaUploadPicker(
             label: 'Add venue photographs or floor plans',
             subtitle:
@@ -243,15 +299,22 @@ class _VenueMediaManagerPanelState extends State<VenueMediaManagerPanel> {
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
             itemCount: widget.media.length,
-            onReorderItem: (oldIndex, newIndex) {
+            onReorderItem: (oldIndex, newIndex) async {
               if (!widget.canEdit) return;
               final list = List<AdminVenueMediaItem>.from(widget.media);
               final moved = list.removeAt(oldIndex);
               list.insert(newIndex, moved);
-              widget.onChanged([
+              final updated = [
                 for (var i = 0; i < list.length; i++)
                   list[i].copyWith(sortOrder: i + 1),
-              ]);
+              ];
+              widget.onChanged(updated);
+              if (widget.venueId != null && widget.venueId!.isNotEmpty) {
+                await ref.read(adminRepositoryProvider).reorderVenueMedia(
+                      venueId: widget.venueId!,
+                      mediaIds: [for (final m in updated) m.id],
+                    );
+              }
             },
             itemBuilder: (context, index) {
               final item = widget.media[index];
@@ -277,13 +340,38 @@ class _VenueMediaManagerPanelState extends State<VenueMediaManagerPanel> {
                       ),
                       SizedBox(width: s.sm),
                     ],
-                    SizedBox(
-                      width: 112,
-                      height: 76,
-                      child: MediaTile(
-                        isCover: item.isCover,
-                        uploadProgress: item.uploadProgress,
-                        thumbnail: _buildThumb(context, item),
+                    InkWell(
+                      onTap: () => FullScreenGalleryViewer.open(
+                        context,
+                        items: [
+                          for (var i = 0; i < widget.media.length; i++)
+                            VenueMediaDto(
+                              id: widget.media[i].id,
+                              thumbUrl: _resolvedUrl(widget.media[i]),
+                              cardUrl: _resolvedUrl(widget.media[i]),
+                              heroUrl: _resolvedUrl(widget.media[i]),
+                              fullUrl: _resolvedUrl(widget.media[i]),
+                              blurhash: '',
+                              kind: widget.media[i].kind,
+                              caption: widget.media[i].caption,
+                              sortOrder: i,
+                            ),
+                        ],
+                        initialIndex: index,
+                        captions: [
+                          for (final m in widget.media)
+                            if (m.caption.isNotEmpty) m.caption else m.altText,
+                        ],
+                      ),
+                      borderRadius: context.radii.smBorder,
+                      child: SizedBox(
+                        width: 112,
+                        height: 76,
+                        child: MediaTile(
+                          isCover: item.isCover,
+                          uploadProgress: item.uploadProgress,
+                          thumbnail: _buildThumb(context, item),
+                        ),
                       ),
                     ),
                     SizedBox(width: s.md),
@@ -328,11 +416,20 @@ class _VenueMediaManagerPanelState extends State<VenueMediaManagerPanel> {
                       if (!item.isCover && item.kind == MediaKind.photo)
                         AppTextButton(
                           label: 'Set cover',
-                          onPressed: () {
+                          onPressed: () async {
                             widget.onChanged([
                               for (final m in widget.media)
                                 m.copyWith(isCover: m.id == item.id),
                             ]);
+                            if (widget.venueId != null &&
+                                widget.venueId!.isNotEmpty) {
+                              await ref
+                                  .read(adminRepositoryProvider)
+                                  .setVenueCoverMedia(
+                                    venueId: widget.venueId!,
+                                    mediaId: item.id,
+                                  );
+                            }
                           },
                         ),
                       AppIconButton(
@@ -343,7 +440,7 @@ class _VenueMediaManagerPanelState extends State<VenueMediaManagerPanel> {
                       AppIconButton(
                         icon: AppIcons.trash,
                         tooltip: 'Delete media',
-                        color: c.danger,
+                        color: c.dangerInk,
                         onPressed: () async {
                           final ok = await ConfirmationSheet.show(
                             context,
@@ -353,13 +450,21 @@ class _VenueMediaManagerPanelState extends State<VenueMediaManagerPanel> {
                             confirmLabel: 'Remove',
                             destructive: true,
                           );
-                          if (ok) {
-                            widget.onChanged(
-                              widget.media
-                                  .where((m) => m.id != item.id)
-                                  .toList(),
-                            );
+                          if (!ok) return;
+                          if (widget.venueId != null &&
+                              widget.venueId!.isNotEmpty) {
+                            await ref
+                                .read(adminRepositoryProvider)
+                                .deleteVenueMedia(
+                                  venueId: widget.venueId!,
+                                  mediaId: item.id,
+                                );
                           }
+                          widget.onChanged(
+                            widget.media
+                                .where((m) => m.id != item.id)
+                                .toList(),
+                          );
                         },
                       ),
                     ],
@@ -372,19 +477,40 @@ class _VenueMediaManagerPanelState extends State<VenueMediaManagerPanel> {
     );
   }
 
+  String _resolvedUrl(AdminVenueMediaItem item) {
+    final candidate = item.fullUrl.isNotEmpty ? item.fullUrl : item.cardUrl;
+    if (candidate.startsWith('http://') ||
+        candidate.startsWith('https://') ||
+        candidate.startsWith('asset://assets/')) {
+      return candidate;
+    }
+    return 'asset://${staffVenueCardAsset(widget.venueId, venueName: widget.venueName)}';
+  }
+
   Widget _buildThumb(BuildContext context, AdminVenueMediaItem item) {
     final c = context.colors;
-    if (item.thumbUrl.startsWith('http://') ||
-        item.thumbUrl.startsWith('https://')) {
-      return SjbNetworkImage(url: item.thumbUrl);
+    final url = item.thumbUrl.isNotEmpty ? item.thumbUrl : item.cardUrl;
+    if (url.startsWith('http://') ||
+        url.startsWith('https://') ||
+        url.startsWith('asset://assets/')) {
+      return SjbNetworkImage(url: url);
     }
-    final decor = item.kind == MediaKind.floorplan
-        ? AppDecorAssets.hairlineGridIvory
-        : AppDecorAssets.archLightOnWall;
+    final fallbackAsset =
+        staffVenueCardAsset(widget.venueId, venueName: widget.venueName);
     return Stack(
       fit: StackFit.expand,
       children: [
-        Image(image: decor.cardImage(), fit: BoxFit.cover),
+        Image.asset(
+          fallbackAsset,
+          fit: BoxFit.cover,
+          errorBuilder: (_, __, ___) => Image(
+            image: (item.kind == MediaKind.floorplan
+                    ? AppDecorAssets.hairlineGridIvory
+                    : AppDecorAssets.colonnadeShadow)
+                .cardImage(),
+            fit: BoxFit.cover,
+          ),
+        ),
         if (item.kind == MediaKind.video || item.kind == MediaKind.tour360)
           ColoredBox(
             color: c.navy950.withValues(alpha: 0.45),

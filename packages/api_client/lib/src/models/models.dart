@@ -198,6 +198,14 @@ class AddonDto {
     required this.maxQuantity,
     required this.iconKey,
     this.imageUrl,
+    this.slug,
+    this.minQty = 1,
+    this.stock,
+    this.availableStock,
+    this.isIncluded = false,
+    this.basePricePaise,
+    this.priceOverridePaise,
+    this.defaultTags = const [],
   });
 
   final String id;
@@ -208,6 +216,14 @@ class AddonDto {
   final int maxQuantity;
   final String iconKey;
   final String? imageUrl;
+  final String? slug;
+  final int minQty;
+  final int? stock;
+  final int? availableStock;
+  final bool isIncluded;
+  final int? basePricePaise;
+  final int? priceOverridePaise;
+  final List<String> defaultTags;
 }
 
 @immutable
@@ -654,4 +670,91 @@ class StaffDashboardDto {
   final List<BookingSummaryDto> pendingQueue;
   final List<BookingSummaryDto> todaySchedule;
   final String executiveSummary;
+}
+
+@immutable
+class UserProfileDto {
+  const UserProfileDto({
+    required this.id,
+    required this.name,
+    required this.renterType,
+    this.email,
+    this.phone,
+    this.organisationName,
+    this.profession,
+    this.organisationDescription,
+    this.gstin,
+    this.billingStateCode,
+    this.billingStateName,
+    this.billingAddress,
+    this.photoUrl,
+    this.bannerUrl,
+    this.locale = 'en',
+    this.isVerified = false,
+    this.extra = const <String, dynamic>{},
+  });
+
+  final String id;
+  final String name;
+  final String? email;
+  final String? phone;
+  final RenterType renterType;
+  final String? organisationName;
+  final String? profession;
+  final String? organisationDescription;
+  final String? gstin;
+  final String? billingStateCode;
+  final String? billingStateName;
+  final String? billingAddress;
+  final String? photoUrl;
+  final String? bannerUrl;
+  final String locale;
+  final bool isVerified;
+  final Map<String, dynamic> extra;
+}
+
+@immutable
+class DocumentRecordDto {
+  const DocumentRecordDto({
+    required this.id,
+    required this.kind,
+    required this.fileName,
+    required this.contentType,
+    required this.byteSize,
+    required this.status,
+    required this.createdAtUtc,
+    this.storageKey,
+    this.downloadUrl,
+    this.rejectionReason,
+    this.bookingId,
+  });
+
+  final String id;
+  final DocumentKind kind;
+  final String fileName;
+  final String contentType;
+  final int byteSize;
+  final DocumentStatus status;
+  final DateTime createdAtUtc;
+  final String? storageKey;
+  final String? downloadUrl;
+  final String? rejectionReason;
+  final String? bookingId;
+}
+
+@immutable
+class UploadedUserMediaDto {
+  const UploadedUserMediaDto({
+    required this.storageKey,
+    required this.publicUrl,
+    required this.purpose,
+    this.mime,
+    this.byteSize,
+  });
+
+  final String storageKey;
+  final String publicUrl;
+  final String purpose;
+  final String? mime;
+  final int? byteSize;
 }

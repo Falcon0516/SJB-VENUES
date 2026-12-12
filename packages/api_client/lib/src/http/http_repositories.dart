@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:api_client/src/http/http_common.dart';
 import 'package:api_client/src/models/models.dart';
 import 'package:api_client/src/repositories/repositories.dart';
@@ -56,8 +58,11 @@ class HttpVenuesRepository implements VenuesRepository {
           resolveV1Path(_dio, '/venues'),
           queryParameters: params,
         );
+        final origin = originBaseUrlFromDio(_dio);
         final data = asJsonMap(res.data);
-        var items = asJsonMapList(data['items']).map(mapVenueSummary).toList();
+        var items = asJsonMapList(data['items'])
+            .map((v) => mapVenueSummary(v, originBaseUrl: origin))
+            .toList();
         if (instantOnly) {
           items = items
               .where((v) => v.bookingMode == BookingMode.instant)
@@ -76,7 +81,10 @@ class HttpVenuesRepository implements VenuesRepository {
         final res = await _dio.get<dynamic>(
           resolveV1Path(_dio, '/venues/${Uri.encodeComponent(slug)}'),
         );
-        return mapVenueDetail(asJsonMap(res.data));
+        return mapVenueDetail(
+          asJsonMap(res.data),
+          originBaseUrl: originBaseUrlFromDio(_dio),
+        );
       });
 }
 
@@ -153,9 +161,10 @@ class HttpBookingsRepository implements BookingsRepository {
             if (status != null) 'status': status.wireValue,
           },
         );
+        final origin = originBaseUrlFromDio(_dio);
         final data = asJsonMap(res.data);
         final items = asJsonMapList(data['items'])
-            .map(mapBookingSummary)
+            .map((b) => mapBookingSummary(b, originBaseUrl: origin))
             .toList();
         return CursorPage(
           items: items,
@@ -170,7 +179,10 @@ class HttpBookingsRepository implements BookingsRepository {
         final res = await _dio.get<dynamic>(
           resolveV1Path(_dio, '/bookings/${Uri.encodeComponent(id)}'),
         );
-        return mapBookingDetail(asJsonMap(res.data));
+        return mapBookingDetail(
+          asJsonMap(res.data),
+          originBaseUrl: originBaseUrlFromDio(_dio),
+        );
       });
 
   @override
@@ -183,12 +195,39 @@ class HttpBookingsRepository implements BookingsRepository {
     required String purpose,
     required Map<String, int> addonQuantities,
     required String idempotencyKey,
+    List<String>? documentIds,
+    String? layout,
+    String? eventType,
+    String? billingName,
+    String? billingGstin,
+    String? billingStateCode,
+    String? organiserNotes,
   }) =>
       guardHttpCall(() async {
         final addons = addonQuantities.entries
             .where((e) => e.value > 0)
             .map((e) => {'addon_id': e.key, 'qty': e.value})
             .toList(growable: false);
+        final eventDetails = <String, dynamic>{
+          'title': eventName,
+          'purpose': purpose,
+          if (layout != null && layout.trim().isNotEmpty) 'layout': layout.trim(),
+          if (eventType != null && eventType.trim().isNotEmpty)
+            'event_type': eventType.trim(),
+          if (billingName != null && billingName.trim().isNotEmpty)
+            'billing_name': billingName.trim(),
+          if (billingGstin != null && billingGstin.trim().isNotEmpty)
+            'billing_gstin': billingGstin.trim(),
+          if (billingStateCode != null && billingStateCode.trim().isNotEmpty)
+            'billing_state_code': billingStateCode.trim(),
+          if (organiserNotes != null && organiserNotes.trim().isNotEmpty)
+            'organiser_notes': organiserNotes.trim(),
+        };
+        final cleanedDocIds = documentIds
+            ?.map((id) => id.trim())
+            .where((id) => id.isNotEmpty)
+            .toList(growable: false);
+
         final res = await _dio.post<dynamic>(
           resolveV1Path(_dio, '/bookings'),
           data: {
@@ -196,16 +235,18 @@ class HttpBookingsRepository implements BookingsRepository {
             'starts_at': startsAtUtc.toUtc().toIso8601String(),
             'ends_at': endsAtUtc.toUtc().toIso8601String(),
             'attendees': attendees,
-            'event_details': {
-              'title': eventName,
-              'purpose': purpose,
-            },
+            'event_details': eventDetails,
             'addons': addons,
+            if (cleanedDocIds != null && cleanedDocIds.isNotEmpty)
+              'document_ids': cleanedDocIds,
             'save_as_draft': false,
           },
           options: Options(headers: {'Idempotency-Key': idempotencyKey}),
         );
-        return mapBookingDetail(asJsonMap(res.data));
+        return mapBookingDetail(
+          asJsonMap(res.data),
+          originBaseUrl: originBaseUrlFromDio(_dio),
+        );
       });
 
   @override
@@ -255,7 +296,10 @@ class HttpBookingsRepository implements BookingsRepository {
         final updated = await _dio.get<dynamic>(
           resolveV1Path(_dio, '/bookings/$encodedId'),
         );
-        return mapBookingDetail(asJsonMap(updated.data));
+        return mapBookingDetail(
+          asJsonMap(updated.data),
+          originBaseUrl: originBaseUrlFromDio(_dio),
+        );
       });
 }
 
@@ -289,9 +333,10 @@ class HttpCustomiserRepository implements CustomiserRepository {
             'include_alternatives': true,
           },
         );
+        final origin = originBaseUrlFromDio(_dio);
         final data = asJsonMap(res.data);
         return asJsonMapList(data['results'])
-            .map(mapCustomiserRecommendation)
+            .map((r) => mapCustomiserRecommendation(r, originBaseUrl: origin))
             .toList();
       });
 }
@@ -324,7 +369,10 @@ class HttpStaffRepository implements StaffRepository {
         final res = await _dio.get<dynamic>(
           resolveV1Path(_dio, '/staff/dashboard'),
         );
-        return mapStaffDashboard(asJsonMap(res.data));
+        return mapStaffDashboard(
+          asJsonMap(res.data),
+          originBaseUrl: originBaseUrlFromDio(_dio),
+        );
       });
 
   @override
@@ -340,9 +388,10 @@ class HttpStaffRepository implements StaffRepository {
             if (needsPrincipal != null) 'needs_principal': needsPrincipal,
           },
         );
+        final origin = originBaseUrlFromDio(_dio);
         final data = asJsonMap(res.data);
         final items = asJsonMapList(data['items'])
-            .map(mapBookingSummary)
+            .map((b) => mapBookingSummary(b, originBaseUrl: origin))
             .toList();
         return CursorPage(
           items: items,
@@ -386,7 +435,10 @@ class HttpStaffRepository implements StaffRepository {
         final updatedRes = await _dio.get<dynamic>(
           resolveV1Path(_dio, '/staff/bookings/$encodedId'),
         );
-        return mapBookingDetail(asJsonMap(updatedRes.data));
+        return mapBookingDetail(
+          asJsonMap(updatedRes.data),
+          originBaseUrl: originBaseUrlFromDio(_dio),
+        );
       });
 }
 
@@ -401,20 +453,251 @@ class HttpMediaRepository implements MediaRepository {
     required String contentType,
     required int byteSize,
     required bool isPrivateDocument,
+    String? purpose,
   }) =>
       guardHttpCall(() async {
+        final resolvedPurpose =
+            (purpose != null && purpose.trim().isNotEmpty)
+                ? purpose.trim()
+                : (isPrivateDocument ? 'profile_photo' : 'venue_photo');
         final res = await _dio.post<dynamic>(
           resolveV1Path(_dio, '/admin/media/presign'),
           data: {
             'filename': fileName,
             'mime': contentType,
             'size_bytes': byteSize,
-            'purpose': isPrivateDocument ? 'document' : 'venue',
+            'purpose': resolvedPurpose,
           },
         );
         return mapMediaUploadTicket(
           asJsonMap(res.data),
           defaultContentType: contentType,
+          originBaseUrl: originBaseUrlFromDio(_dio),
         );
       });
+}
+
+class HttpProfileRepository implements ProfileRepository {
+  HttpProfileRepository(this._dio);
+
+  final Dio _dio;
+
+  @override
+  Future<Result<UserProfileDto, AppFailure>> getProfile() =>
+      guardHttpCall(() async {
+        final res = await _dio.get<dynamic>(resolveV1Path(_dio, '/me/profile'));
+        return mapUserProfile(
+          asJsonMap(res.data),
+          originBaseUrl: originBaseUrlFromDio(_dio),
+        );
+      });
+
+  @override
+  Future<Result<UserProfileDto, AppFailure>> updateProfile({
+    String? name,
+    String? email,
+    String? phone,
+    RenterType? renterType,
+    String? organisationName,
+    String? profession,
+    String? organisationDescription,
+    String? gstin,
+    String? billingStateCode,
+    String? billingStateName,
+    String? billingAddress,
+    String? photoUrl,
+    String? bannerUrl,
+    String? locale,
+    Map<String, dynamic>? extra,
+  }) =>
+      guardHttpCall(() async {
+        final payload = <String, dynamic>{
+          if (name != null) 'full_name': name,
+          if (email != null) 'email': email,
+          if (phone != null) 'phone': phone,
+          if (renterType != null) 'renter_type': renterType.wireValue,
+          if (organisationName != null) 'organisation': organisationName,
+          if (profession != null) 'profession': profession,
+          if (organisationDescription != null)
+            'org_description': organisationDescription,
+          if (gstin != null) 'gstin': gstin,
+          if (billingStateCode != null) 'billing_state_code': billingStateCode,
+          if (billingStateName != null) 'billing_state_name': billingStateName,
+          if (billingAddress != null) 'billing_address': billingAddress,
+          if (photoUrl != null) 'photo_url': photoUrl,
+          if (bannerUrl != null) 'banner_url': bannerUrl,
+          if (locale != null) 'locale': locale,
+          if (extra != null) 'extra': extra,
+        };
+        final res = await _dio.patch<dynamic>(
+          resolveV1Path(_dio, '/me/profile'),
+          data: payload,
+        );
+        return mapUserProfile(
+          asJsonMap(res.data),
+          originBaseUrl: originBaseUrlFromDio(_dio),
+        );
+      });
+
+  @override
+  Future<Result<UploadedUserMediaDto, AppFailure>> uploadProfileMedia({
+    required Uint8List bytes,
+    required String fileName,
+    required String contentType,
+    String purpose = 'profile_photo',
+    void Function(double progress)? onProgress,
+  }) =>
+      guardHttpCall(() async {
+        final form = FormData.fromMap({
+          'purpose': purpose,
+          'file': MultipartFile.fromBytes(
+            bytes,
+            filename: fileName,
+            contentType: _safeMediaType(contentType),
+          ),
+        });
+        final res = await _dio.post<dynamic>(
+          resolveV1Path(_dio, '/me/media/upload'),
+          data: form,
+          options: Options(contentType: Headers.multipartFormDataContentType),
+          onSendProgress: (sent, total) {
+            if (total > 0) {
+              onProgress?.call((sent / total).clamp(0.0, 1.0));
+            }
+          },
+        );
+        return mapUploadedUserMedia(
+          asJsonMap(res.data),
+          fallbackPurpose: purpose,
+          originBaseUrl: originBaseUrlFromDio(_dio),
+        );
+      });
+
+  @override
+  Future<Result<DocumentRecordDto, AppFailure>> uploadDocument({
+    required Uint8List bytes,
+    required String fileName,
+    required String contentType,
+    DocumentKind kind = DocumentKind.other,
+    String? bookingId,
+    void Function(double progress)? onProgress,
+  }) =>
+      guardHttpCall(() async {
+        final form = FormData.fromMap({
+          'kind': kind.wireValue,
+          if (bookingId != null && bookingId.trim().isNotEmpty)
+            'booking_id': bookingId.trim(),
+          'file': MultipartFile.fromBytes(
+            bytes,
+            filename: fileName,
+            contentType: _safeMediaType(contentType),
+          ),
+        });
+        final res = await _dio.post<dynamic>(
+          resolveV1Path(_dio, '/me/documents/upload'),
+          data: form,
+          options: Options(contentType: Headers.multipartFormDataContentType),
+          onSendProgress: (sent, total) {
+            if (total > 0) {
+              onProgress?.call((sent / total).clamp(0.0, 1.0));
+            }
+          },
+        );
+        return mapDocumentRecord(
+          asJsonMap(res.data),
+          originBaseUrl: originBaseUrlFromDio(_dio),
+        );
+      });
+
+  @override
+  Future<Result<List<DocumentRecordDto>, AppFailure>> listDocuments() =>
+      guardHttpCall(() async {
+        final res = await _dio.get<dynamic>(
+          resolveV1Path(_dio, '/me/documents'),
+        );
+        final origin = originBaseUrlFromDio(_dio);
+        final raw = res.data;
+        final items = raw is List
+            ? asJsonMapList(raw)
+            : asJsonMapList(asJsonMap(raw)['items']);
+        return items
+            .map((d) => mapDocumentRecord(d, originBaseUrl: origin))
+            .toList(growable: false);
+      });
+
+  @override
+  Future<Result<void, AppFailure>> deleteDocument(String documentId) =>
+      guardHttpCall(() async {
+        await _dio.delete<dynamic>(
+          resolveV1Path(_dio, '/me/documents/${Uri.encodeComponent(documentId)}'),
+        );
+      });
+
+  @override
+  String documentDownloadUrl(String documentId) => resolveV1AbsoluteUrl(
+        _dio,
+        '/me/documents/${Uri.encodeComponent(documentId)}/download',
+      );
+
+  @override
+  String bookingInvoicePdfUrl(String bookingId, {String? kind}) {
+    final base = resolveV1AbsoluteUrl(
+      _dio,
+      '/bookings/${Uri.encodeComponent(bookingId)}/invoice/pdf',
+    );
+    if (kind != null && kind.trim().isNotEmpty) {
+      return '$base?kind=${Uri.encodeQueryComponent(kind.trim())}';
+    }
+    return base;
+  }
+
+  @override
+  Future<Result<Uint8List, AppFailure>> downloadDocumentBytes(
+    String documentId,
+  ) =>
+      _downloadBytes(
+        '/me/documents/${Uri.encodeComponent(documentId)}/download',
+      );
+
+  @override
+  Future<Result<Uint8List, AppFailure>> downloadBookingInvoicePdf(
+    String bookingId, {
+    String? kind,
+  }) =>
+      _downloadBytes(
+        '/bookings/${Uri.encodeComponent(bookingId)}/invoice/pdf',
+        queryParameters: (kind != null && kind.trim().isNotEmpty)
+            ? {'kind': kind.trim()}
+            : null,
+      );
+
+  Future<Result<Uint8List, AppFailure>> _downloadBytes(
+    String v1Path, {
+    Map<String, dynamic>? queryParameters,
+  }) =>
+      guardHttpCall(() async {
+        final res = await _dio.get<dynamic>(
+          resolveV1Path(_dio, v1Path),
+          queryParameters: queryParameters,
+          options: Options(
+            responseType: ResponseType.bytes,
+            headers: const {'Accept': '*/*'},
+          ),
+        );
+        final data = res.data;
+        if (data is Uint8List) return data;
+        if (data is List<int>) return Uint8List.fromList(data);
+        if (data is Iterable) {
+          return Uint8List.fromList(data.whereType<num>().map((e) => e.toInt()).toList());
+        }
+        throw const FormatException('Expected binary response.');
+      });
+
+  static DioMediaType _safeMediaType(String contentType) {
+    try {
+      return DioMediaType.parse(contentType);
+    } on FormatException {
+      return DioMediaType('application', 'octet-stream');
+    }
+  }
 }

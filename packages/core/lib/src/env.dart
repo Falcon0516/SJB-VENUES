@@ -1,6 +1,78 @@
 import 'package:core/src/enums.dart';
 import 'package:flutter/foundation.dart';
 
+const Set<String> _loopbackOrContainerHosts = <String>{
+  'localhost',
+  '127.0.0.1',
+  '0.0.0.0',
+  'minio',
+};
+
+/// Strips trailing slashes and any `/api/v1` API prefix from [apiBaseUrl].
+String normalizeOriginBaseUrl(String apiBaseUrl) {
+  var trimmed = apiBaseUrl.trim().replaceFirst(RegExp(r'/+$'), '');
+  if (trimmed.endsWith('/api/v1')) {
+    trimmed = trimmed.substring(0, trimmed.length - '/api/v1'.length);
+    trimmed = trimmed.replaceFirst(RegExp(r'/+$'), '');
+  }
+  return trimmed;
+}
+
+/// Resolves relative paths and rewrites leaked local/Docker hosts (`localhost`,
+/// `127.0.0.1`, `0.0.0.0`, `minio`) to match [originBaseUrl] (e.g. a Tailscale IP).
+String normalizeRemoteUrl(
+  String url, {
+  required String originBaseUrl,
+}) {
+  final trimmed = url.trim();
+  if (trimmed.isEmpty ||
+      trimmed.startsWith('asset://') ||
+      trimmed.startsWith('data:') ||
+      trimmed.startsWith('private-docs://') ||
+      trimmed.startsWith('uploaded://')) {
+    return trimmed;
+  }
+
+  final origin = normalizeOriginBaseUrl(originBaseUrl);
+  if (trimmed.startsWith('/')) {
+    return origin.isEmpty ? trimmed : '$origin$trimmed';
+  }
+
+  final uri = Uri.tryParse(trimmed);
+  final originUri = Uri.tryParse(origin);
+  if (uri == null ||
+      !uri.hasScheme ||
+      originUri == null ||
+      !originUri.hasAuthority ||
+      originUri.host.isEmpty) {
+    return trimmed;
+  }
+
+  final rawHost = uri.host.toLowerCase();
+  final targetHost = originUri.host.toLowerCase();
+  if (!_loopbackOrContainerHosts.contains(rawHost) || rawHost == targetHost) {
+    return trimmed;
+  }
+
+  // Keep distinct service ports (such as MinIO :9000) while rewriting the host,
+  // and mirror the origin scheme/port when pointing at the API origin (:8000/default).
+  final isDistinctServicePort =
+      uri.hasPort && uri.port != 8000 && uri.port != originUri.port;
+  if (isDistinctServicePort) {
+    return uri.replace(host: originUri.host).toString();
+  }
+
+  return Uri(
+    scheme: originUri.scheme,
+    userInfo: uri.userInfo,
+    host: originUri.host,
+    port: originUri.hasPort ? originUri.port : null,
+    path: uri.path,
+    query: uri.hasQuery ? uri.query : null,
+    fragment: uri.hasFragment ? uri.fragment : null,
+  ).toString();
+}
+
 @immutable
 class AppEnv {
   const AppEnv({
@@ -40,6 +112,13 @@ class AppEnv {
   final bool useFakeApi;
   final String sentryDsn;
   final Map<String, bool> featureFlags;
+
+  /// Origin base URL with `/api/v1` and trailing slashes stripped.
+  String get originBaseUrl => normalizeOriginBaseUrl(apiBaseUrl);
+
+  /// Normalizes relative or leaked localhost asset/proxy URLs against [originBaseUrl].
+  String normalizeAssetUrl(String url) =>
+      normalizeRemoteUrl(url, originBaseUrl: originBaseUrl);
 
   bool get isLocal => environment == AppEnvMode.local;
   bool get isProduction => environment == AppEnvMode.production;

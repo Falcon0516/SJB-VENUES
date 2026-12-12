@@ -11,17 +11,27 @@ from typing import Any
 
 from fastapi import status
 from redis.asyncio import Redis
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.registry import AdapterRegistry
 from app.core.config import Settings
 from app.core.database import new_uuid7
-from app.core.enums import ErrorCode, InvoiceKind, VersionedDocStatus
+from app.core.enums import (
+    BookingStatus,
+    ErrorCode,
+    InvoiceKind,
+    PaymentStatus,
+    PermissionCode,
+    UserRoleType,
+    VersionedDocStatus,
+)
 from app.core.errors import AppError
 from app.core.models.auth import Profile, User
 from app.core.models.bookings import Booking, BookingAddon
 from app.core.models.payments import Invoice, InvoiceTemplate, Payment, Refund
 from app.core.models.venues import Venue
+from app.core.money import amount_in_words_inr
 from app.core.pagination import CursorPage, decode_cursor, encode_cursor
 from app.core.time import format_ist_display, to_ist, utc_now
 from app.modules.audit import service as audit_service
@@ -41,6 +51,7 @@ from app.modules.invoices.tax import (
     TaxLineInput,
     compute_gst_tax,
     compute_proportional_credit_note_tax,
+    validate_gstin,
 )
 from app.modules.invoices.template_schema import (
     DEFAULT_INVOICE_TEMPLATE_DICT,
@@ -49,6 +60,7 @@ from app.modules.invoices.template_schema import (
     normalize_template_definition,
     validate_template_definition,
 )
+from app.modules.rbac import service as rbac_service
 from app.modules.settings import service as settings_service
 
 
@@ -75,6 +87,15 @@ def verify_verification_token(secret_key: str, token: str) -> uuid.UUID | None:
 
 def _safe_filename(number: str) -> str:
     return re.sub(r"[^A-Za-z0-9_.-]+", "_", number).strip("_") or "invoice"
+
+
+def _safe_optional_gstin(raw: Any) -> str | None:
+    if not raw:
+        return None
+    try:
+        return validate_gstin(str(raw))
+    except ValueError:
+        return None
 
 
 def extract_deposit_paise(price_snapshot: dict[str, Any] | None) -> int:
@@ -321,7 +342,7 @@ async def issue_for_payment(
         deposit_paise=deposit_paise,
         customer_state_code=bill_to.get("state_code"),
         customer_state_name=bill_to.get("state_name"),
-        customer_gstin=bill_to.get("gstin"),
+        customer_gstin=_safe_optional_gstin(bill_to.get("gstin")),
     )
 
     invoice_id = new_uuid7()
@@ -739,6 +760,11 @@ async def _to_invoice_read(
             key=inv.pdf_key,
             expires_in=300,
         )
+    else:
+        signed_url = (
+            f"{settings.public_base_url.rstrip('/')}{settings.api_prefix}"
+            f"/bookings/{inv.booking_id}/invoice/pdf"
+        )
     verify_url = str((inv.data_snapshot or {}).get("verification_url") or "") or None
     return InvoiceRead(
         id=inv.id,
@@ -844,12 +870,205 @@ async def get_staff_invoice_detail(
     return await _to_invoice_read(settings, adapters, inv)
 
 
+async def _read_setting_or_db(
+    db: AsyncSession, redis: Redis | None, key: str
+) -> dict[str, Any]:
+    val = (
+        await settings_service.get_setting_value(db, redis, key)
+        if redis is not None
+        else (await settings_service.get_setting_detail(db, key)).value
+    )
+    return dict(val) if isinstance(val, dict) else {}
+
+
+async def _build_fallback_booking_snapshot(
+    db: AsyncSession,
+    settings: Settings,
+    *,
+    redis: Redis | None = None,
+    booking: Booking,
+    user: User | None,
+    profile: Profile | None,
+    venue: Venue | None,
+    addons: list[BookingAddon],
+    invoice_id: uuid.UUID,
+    invoice_number: str,
+    issued_at: datetime,
+    payment: Payment | None = None,
+    kind: str = InvoiceKind.TAX_INVOICE.value,
+    raw_totals: dict[str, Any] | None = None,
+    credit_note_ref: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Build a complete invoice data_snapshot when an invoice row lacks full template keys."""
+    tax_cfg = await _read_setting_or_db(db, redis, "tax.config")
+    branding_cfg = await _read_setting_or_db(db, redis, "branding")
+    contact_cfg = await _read_setting_or_db(db, redis, "contact.admin")
+    merged_branding = {**branding_cfg, "contact": contact_cfg}
+
+    lines, discount_paise, deposit_paise = _extract_lines_and_discount(booking, venue, addons)
+    bill_to = _build_bill_to(user, profile)
+    tax_result = compute_gst_tax(
+        tax_config=tax_cfg,
+        lines=lines,
+        discount_paise=discount_paise,
+        deposit_paise=deposit_paise,
+        customer_state_code=bill_to.get("state_code"),
+        customer_state_name=bill_to.get("state_name"),
+        customer_gstin=_safe_optional_gstin(bill_to.get("gstin")),
+    )
+
+    if kind == InvoiceKind.CREDIT_NOTE.value:
+        refund_paise = int((raw_totals or {}).get("refund_paise") or booking.total_paise)
+        cn_totals = compute_proportional_credit_note_tax(
+            original_totals={
+                "taxable_subtotal_paise": tax_result.taxable_subtotal_paise,
+                "cgst_total_paise": tax_result.cgst_total_paise,
+                "sgst_total_paise": tax_result.sgst_total_paise,
+                "igst_total_paise": tax_result.igst_total_paise,
+                "tax_total_paise": tax_result.tax_total_paise,
+                "round_off_paise": tax_result.round_off_paise,
+                "invoice_total_paise": tax_result.invoice_total_paise,
+                "grand_total_paise": tax_result.grand_total_paise,
+            },
+            refund_amount_paise=refund_paise,
+        )
+        totals_dict: dict[str, Any] = {
+            **cn_totals,
+            "deposit_paise": 0,
+            "invoice_amount_in_words": amount_in_words_inr(cn_totals["invoice_total_paise"]),
+            "amount_in_words": amount_in_words_inr(cn_totals["grand_total_paise"]),
+        }
+        line_items_payload = [
+            {
+                "key": "refund",
+                "description": f"Refund against {booking.reference}",
+                "sac": "997212",
+                "qty": 1,
+                "unit_price_paise": totals_dict["taxable_subtotal_paise"],
+                "taxable_paise": totals_dict["taxable_subtotal_paise"],
+                "rate_percent": 18 if totals_dict["tax_total_paise"] > 0 else 0,
+                "cgst_paise": totals_dict["cgst_total_paise"],
+                "sgst_paise": totals_dict["sgst_total_paise"],
+                "igst_paise": totals_dict["igst_total_paise"],
+                "tax_paise": totals_dict["tax_total_paise"],
+                "total_paise": totals_dict["grand_total_paise"],
+            }
+        ]
+        hsn_payload = [
+            {
+                "sac": "997212",
+                "rate_percent": 18 if totals_dict["tax_total_paise"] > 0 else 0,
+                "taxable_paise": totals_dict["taxable_subtotal_paise"],
+                "cgst_paise": totals_dict["cgst_total_paise"],
+                "sgst_paise": totals_dict["sgst_total_paise"],
+                "igst_paise": totals_dict["igst_total_paise"],
+                "total_tax_paise": totals_dict["tax_total_paise"],
+            }
+        ]
+    else:
+        totals_dict = {
+            "taxable_subtotal_paise": tax_result.taxable_subtotal_paise,
+            "cgst_total_paise": tax_result.cgst_total_paise,
+            "sgst_total_paise": tax_result.sgst_total_paise,
+            "igst_total_paise": tax_result.igst_total_paise,
+            "tax_total_paise": tax_result.tax_total_paise,
+            "round_off_paise": tax_result.round_off_paise,
+            "invoice_total_paise": tax_result.invoice_total_paise,
+            "deposit_paise": tax_result.deposit_paise,
+            "grand_total_paise": tax_result.grand_total_paise,
+            "invoice_amount_in_words": tax_result.invoice_amount_in_words,
+            "amount_in_words": tax_result.amount_in_words,
+        }
+        line_items_payload = [line.model_dump(mode="json") for line in tax_result.lines]
+        hsn_payload = [row.model_dump(mode="json") for row in tax_result.hsn_summary]
+
+    verify_token = build_verification_token(settings.secret_key, invoice_id)
+    verify_url = (
+        f"{settings.public_base_url.rstrip('/')}{settings.api_prefix}/invoices/verify/{verify_token}"
+    )
+    phones = contact_cfg.get("phones") or ["+91-80-28612445"]
+    inst_gstin = str(tax_cfg.get("gstin") or "").strip() or "GSTIN: to be added"
+    event_title = (
+        (booking.event_details or {}).get("title")
+        or (booking.event_details or {}).get("event_name")
+        or "Booked Event"
+    )
+    date_window = (
+        f"{format_ist_display(booking.starts_at)} – "
+        f"{to_ist(booking.ends_at).strftime('%I:%M %p IST')}"
+    )
+
+    return {
+        "kind": kind,
+        "invoice_number": invoice_number,
+        "invoice_date": to_ist(issued_at).strftime("%d %b %Y"),
+        "booking_reference": booking.reference,
+        "payment_reference": (
+            (payment.razorpay_payment_id or str(payment.id))
+            if payment is not None
+            else booking.reference
+        ),
+        "payment_method": (
+            (payment.method or payment.provider).upper() if payment is not None else "BOOKING"
+        ),
+        "paid_at": format_ist_display(
+            payment.captured_at if payment and payment.captured_at else issued_at
+        ),
+        "place_of_supply": tax_result.place_of_supply,
+        "is_intra_state": tax_result.is_intra_state,
+        "institution": {
+            "legal_name": (
+                tax_cfg.get("legal_name")
+                or merged_branding.get("institution_name")
+                or "SJB Institute of Technology"
+            ),
+            "short_name": merged_branding.get("short_name") or "SJBIT",
+            "gstin": inst_gstin,
+            "address": merged_branding.get("address") or "Kengeri, Bengaluru 560060",
+            "state_code": tax_result.institute_state_code,
+            "state_name": tax_result.institute_state_name,
+            "email": contact_cfg.get("email") or "venues@sjbit.edu.in",
+            "phone": phones[0] if phones else "",
+            "logo_url": merged_branding.get("logo_url"),
+        },
+        "bill_to": bill_to,
+        "event": {
+            "venue": venue.name if venue else "Campus Venue",
+            "date_time": date_window,
+            "event_name": event_title,
+            "attendees": booking.attendees,
+        },
+        "line_items": line_items_payload,
+        "hsn_summary": hsn_payload,
+        "totals": totals_dict,
+        "verification_token": verify_token,
+        "verification_url": verify_url,
+        "credit_note_ref": credit_note_ref,
+        "reissued_from": None,
+    }
+
+
+def _snapshot_is_complete(snap: dict[str, Any] | None) -> bool:
+    if not isinstance(snap, dict):
+        return False
+    totals = snap.get("totals")
+    inst = snap.get("institution")
+    return (
+        isinstance(totals, dict)
+        and "grand_total_paise" in totals
+        and isinstance(inst, dict)
+        and "legal_name" in inst
+        and isinstance(snap.get("line_items"), list)
+    )
+
+
 async def get_invoice_pdf_bytes(
     db: AsyncSession,
     settings: Settings,
     adapters: AdapterRegistry,
     *,
     invoice_id: uuid.UUID,
+    redis: Redis | None = None,
 ) -> tuple[str, bytes]:
     inv = await repository.get_invoice_by_id(db, invoice_id)
     if inv is None:
@@ -862,9 +1081,165 @@ async def get_invoice_pdf_bytes(
             return inv.number, data
         except Exception:
             pass
-    tpl_def = normalize_template_definition(inv.template_snapshot)
-    rendered = render_invoice_pdf(tpl_def, inv.data_snapshot, include_page1_png=False)
+    tpl_def = (
+        normalize_template_definition(inv.template_snapshot)
+        if inv.template_snapshot
+        else normalize_template_definition((await ensure_default_invoice_template(db)).definition)
+    )
+    render_data = inv.data_snapshot
+    if not _snapshot_is_complete(render_data):
+        booking, user, profile, venue, addons = await repository.load_booking_invoice_context(
+            db, inv.booking_id
+        )
+        if booking is not None:
+            payment: Payment | None = None
+            if inv.payment_id is not None:
+                payment = (
+                    await db.execute(select(Payment).where(Payment.id == inv.payment_id))
+                ).scalar_one_or_none()
+            cn_ref: dict[str, Any] | None = None
+            if inv.kind == InvoiceKind.CREDIT_NOTE.value:
+                orig_num = str((inv.data_snapshot or {}).get("original_invoice") or booking.reference)
+                cn_ref = {
+                    "original_invoice_id": None,
+                    "original_invoice_number": orig_num,
+                    "original_invoice_date": to_ist(inv.issued_at).strftime("%d %b %Y"),
+                    "reason": "Refund issued",
+                }
+            render_data = await _build_fallback_booking_snapshot(
+                db,
+                settings,
+                redis=redis,
+                booking=booking,
+                user=user,
+                profile=profile,
+                venue=venue,
+                addons=addons,
+                invoice_id=inv.id,
+                invoice_number=inv.number,
+                issued_at=inv.issued_at,
+                payment=payment,
+                kind=inv.kind,
+                raw_totals=inv.totals,
+                credit_note_ref=cn_ref,
+            )
+    rendered = render_invoice_pdf(tpl_def, render_data, include_page1_png=False)
     return inv.number, rendered.pdf_bytes
+
+
+async def get_booking_invoice_pdf_bytes(
+    db: AsyncSession,
+    redis: Redis,
+    settings: Settings,
+    adapters: AdapterRegistry,
+    *,
+    booking_id: uuid.UUID,
+    user: User,
+    kind: str | None = None,
+) -> tuple[str, bytes]:
+    """Return frozen or dynamically rendered PDF bytes for a renter or authorised staff."""
+    booking, b_user, profile, venue, addons = await repository.load_booking_invoice_context(
+        db, booking_id
+    )
+    if booking is None:
+        raise AppError(
+            ErrorCode.NOT_FOUND,
+            "Booking not found.",
+            status_code=status.HTTP_404_NOT_FOUND,
+        )
+
+    if booking.user_id != user.id:
+        allowed_staff = False
+        if user.role_type == UserRoleType.STAFF.value:
+            _roles, permissions, assigned_venue_ids = await rbac_service.get_effective_access(
+                db, redis, user.id
+            )
+            if PermissionCode.INVOICES_VIEW.value in permissions and (
+                assigned_venue_ids is None or booking.venue_id in assigned_venue_ids
+            ):
+                allowed_staff = True
+        if not allowed_staff:
+            raise AppError(
+                ErrorCode.FORBIDDEN,
+                "You do not have permission to download this booking's invoice.",
+                status_code=status.HTTP_403_FORBIDDEN,
+            )
+
+    rows = await repository.list_booking_invoices(db, booking_id)
+    target_kind = (
+        InvoiceKind.CREDIT_NOTE.value if kind == "credit_note" else InvoiceKind.TAX_INVOICE.value
+    )
+    selected = next((r for r in rows if r.kind == target_kind), None)
+    if selected is None and kind is None and rows:
+        selected = rows[0]
+
+    if selected is not None:
+        return await get_invoice_pdf_bytes(
+            db, settings, adapters, invoice_id=selected.id, redis=redis
+        )
+
+    if kind == "credit_note":
+        raise AppError(
+            ErrorCode.NOT_FOUND,
+            "Credit note has not been issued for this booking.",
+            status_code=status.HTTP_404_NOT_FOUND,
+        )
+
+    captured_payment = (
+        await db.execute(
+            select(Payment)
+            .where(
+                Payment.booking_id == booking.id,
+                Payment.status.in_(
+                    [
+                        PaymentStatus.CAPTURED.value,
+                        PaymentStatus.REFUNDED.value,
+                        PaymentStatus.PARTIALLY_REFUNDED.value,
+                    ]
+                ),
+            )
+            .order_by(Payment.captured_at.desc().nulls_last(), Payment.created_at.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if captured_payment is not None:
+        issued = await issue_for_payment(
+            db,
+            redis,
+            settings,
+            adapters,
+            booking=booking,
+            payment=captured_payment,
+        )
+        await db.commit()
+        return await get_invoice_pdf_bytes(
+            db, settings, adapters, invoice_id=issued.id, redis=redis
+        )
+
+    if booking.status in {BookingStatus.CONFIRMED.value, BookingStatus.COMPLETED.value}:
+        tpl_row = await ensure_default_invoice_template(db)
+        tpl_def = normalize_template_definition(tpl_row.definition)
+        snapshot = await _build_fallback_booking_snapshot(
+            db,
+            settings,
+            redis=redis,
+            booking=booking,
+            user=b_user,
+            profile=profile,
+            venue=venue,
+            addons=addons,
+            invoice_id=booking.id,
+            invoice_number=booking.reference,
+            issued_at=booking.confirmed_at or booking.created_at,
+        )
+        rendered = render_invoice_pdf(tpl_def, snapshot, include_page1_png=False)
+        return booking.reference, rendered.pdf_bytes
+
+    raise AppError(
+        ErrorCode.NOT_FOUND,
+        "Invoice has not been issued for this booking yet.",
+        status_code=status.HTTP_404_NOT_FOUND,
+    )
 
 
 async def verify_invoice_public(

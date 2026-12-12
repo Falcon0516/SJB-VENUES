@@ -164,24 +164,22 @@ class RenterBookingsService {
       final gst = q.gstPaise > 0
           ? q.gstPaise
           : ((q.taxableSubtotalPaise * 18) ~/ 100);
+      final seq = s.referenceCode.split('-').last.padLeft(5, '0');
       return Result.ok(
         BookingInvoiceBundle(
-          invoiceNumber: 'SJB/25-26/${s.referenceCode.split('-').last.padLeft(5, '0')}',
+          invoiceNumber: 'SJB/25-26/$seq',
           issuedAtIso: s.createdAtUtc.toIso8601String(),
           taxableSubtotalPaise: q.taxableSubtotalPaise,
           gstPaise: gst,
           depositPaise: q.depositPaise,
           totalPaise: s.totalPayablePaise,
           isIntraState: true,
-          downloadUrl:
-              'http://localhost:8000/api/v1/bookings/${s.id}/invoice',
-          verificationUrl:
-              'http://localhost:8000/api/v1/invoices/verify/${s.referenceCode}',
+          downloadUrl: _ref.read(profileRepositoryProvider).bookingInvoicePdfUrl(s.id),
+          verificationUrl: 'https://venues.sjbit.edu.in/verify/${s.referenceCode}',
           creditNotes: s.status == BookingStatus.cancelled
               ? [
                   InvoiceCreditNoteSummary(
-                    invoiceNumber:
-                        'SJB/CN/25-26/${s.referenceCode.split('-').last.padLeft(5, '0')}',
+                    invoiceNumber: 'SJB/CN/25-26/$seq',
                     amountPaise: s.totalPayablePaise ~/ 2,
                     issuedAtIso: DateTime.now().toUtc().toIso8601String(),
                   ),
@@ -193,31 +191,80 @@ class RenterBookingsService {
 
     try {
       final dio = _ref.read(dioProvider);
+      final env = _ref.read(appEnvProvider);
       final resp = await dio.get<Map<String, dynamic>>(
         '/bookings/${booking.summary.id}/invoice',
       );
       final data = resp.data ?? const <String, dynamic>{};
-      final rawCreditNotes = (data['credit_notes'] as List?) ?? const [];
+      final rawInvoice = data['invoice'];
+      final invMap = rawInvoice is Map
+          ? rawInvoice.map((k, v) => MapEntry(k.toString(), v))
+          : data;
+      final rawTotals = invMap['totals'] ?? data['totals'];
+      final totalsMap = rawTotals is Map
+          ? rawTotals.map((k, v) => MapEntry(k.toString(), v))
+          : const <String, dynamic>{};
+      final rawCreditNotes =
+          (data['credit_notes'] as List?) ??
+          (invMap['credit_notes'] as List?) ??
+          const [];
+
+      final rawPdfUrl =
+          (invMap['pdf_url'] ??
+                  invMap['download_url'] ??
+                  data['pdf_url'] ??
+                  data['download_url'])
+              ?.toString();
+      final resolvedPdfUrl = (rawPdfUrl != null && rawPdfUrl.trim().isNotEmpty)
+          ? normalizeRemoteUrl(rawPdfUrl, originBaseUrl: env.originBaseUrl)
+          : _ref
+              .read(profileRepositoryProvider)
+              .bookingInvoicePdfUrl(booking.summary.id);
+      final rawVerifyUrl =
+          (invMap['verification_url'] ?? data['verification_url'])?.toString();
+      final resolvedVerifyUrl =
+          (rawVerifyUrl != null && rawVerifyUrl.trim().isNotEmpty)
+              ? normalizeRemoteUrl(
+                  rawVerifyUrl,
+                  originBaseUrl: env.originBaseUrl,
+                )
+              : null;
+
       return Result.ok(
         BookingInvoiceBundle(
-          invoiceNumber: (data['invoice_number'] as String?) ??
-              'SJB-${booking.summary.referenceCode}',
-          issuedAtIso: (data['issued_at'] as String?) ??
+          invoiceNumber:
+              (invMap['number'] ?? invMap['invoice_number'])?.toString() ??
+                  'SJB-${booking.summary.referenceCode}',
+          issuedAtIso: invMap['issued_at']?.toString() ??
               booking.summary.createdAtUtc.toIso8601String(),
-          taxableSubtotalPaise: booking.quote.taxableSubtotalPaise,
-          gstPaise: booking.quote.gstPaise,
-          depositPaise: booking.quote.depositPaise,
-          totalPaise: booking.summary.totalPayablePaise,
-          isIntraState: true,
-          downloadUrl: data['download_url'] as String?,
-          verificationUrl: data['verification_url'] as String?,
+          taxableSubtotalPaise:
+              (totalsMap['taxable_subtotal_paise'] as num?)?.toInt() ??
+                  booking.quote.taxableSubtotalPaise,
+          gstPaise: (totalsMap['gst_paise'] as num?)?.toInt() ??
+              booking.quote.gstPaise,
+          depositPaise: (totalsMap['deposit_paise'] as num?)?.toInt() ??
+              booking.quote.depositPaise,
+          totalPaise: (totalsMap['total_paise'] as num?)?.toInt() ??
+              booking.summary.totalPayablePaise,
+          isIntraState: (totalsMap['is_intra_state'] as bool?) ?? true,
+          downloadUrl: resolvedPdfUrl,
+          verificationUrl: resolvedVerifyUrl,
           creditNotes: [
             for (final cn in rawCreditNotes.whereType<Map<dynamic, dynamic>>())
               InvoiceCreditNoteSummary(
-                invoiceNumber: (cn['invoice_number'] ?? '').toString(),
-                amountPaise: (cn['total_paise'] as num?)?.toInt() ?? 0,
+                invoiceNumber:
+                    (cn['number'] ?? cn['invoice_number'] ?? '').toString(),
+                amountPaise:
+                    ((cn['total_paise'] ?? cn['amount_paise']) as num?)
+                            ?.toInt() ??
+                        0,
                 issuedAtIso: (cn['issued_at'] ?? '').toString(),
-                downloadUrl: cn['download_url'] as String?,
+                downloadUrl: (cn['pdf_url'] ?? cn['download_url']) == null
+                    ? null
+                    : normalizeRemoteUrl(
+                        (cn['pdf_url'] ?? cn['download_url']).toString(),
+                        originBaseUrl: env.originBaseUrl,
+                      ),
               ),
           ],
         ),

@@ -4,13 +4,12 @@ import 'package:api_client/api_client.dart';
 import 'package:core/core.dart';
 import 'package:design_system/design_system.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:venue_booking_app/features/booking_flow/models/booking_draft.dart';
 import 'package:venue_booking_app/features/bookings/controllers/bookings_controller.dart';
+import 'package:venue_booking_app/features/bookings/data/booking_file_actions.dart';
 import 'package:venue_booking_app/features/bookings/data/booking_local_overlay.dart';
 import 'package:venue_booking_app/features/bookings/data/renter_bookings_service.dart';
-import 'package:venue_booking_app/features/bookings/models/booking_extras.dart';
 import 'package:venue_booking_app/features/bookings/presentation/widgets/cancel_booking_sheet.dart';
 import 'package:venue_booking_app/features/bookings/presentation/widgets/invoice_preview_dialog.dart';
 import 'package:venue_booking_app/features/bookings/presentation/widgets/reschedule_sheet.dart';
@@ -75,34 +74,18 @@ class _BookingDetailPageState extends ConsumerState<BookingDetailPage> {
     );
   }
 
-  void _exportCalendar(BookingDetailDto detail) {
-    final ics = buildBookingIcsContent(detail);
-    Clipboard.setData(ClipboardData(text: ics));
-    AppDialog.show<void>(
+  Future<void> _exportCalendar(BookingDetailDto detail) async {
+    await BookingFileActions.saveAndExportBookingIcs(
       context,
-      title: 'Calendar invite (.ics) ready',
-      icon: AppIcons.calendarAdd,
-      body: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            '${detail.summary.eventName} · ${formatDateTimeRangeIst(detail.summary.startsAtUtc, detail.summary.endsAtUtc)}',
-            style: context.text.body.semibold,
-          ),
-          SizedBox(height: context.space.sm),
-          Text(
-            'ICS calendar event copied to your clipboard for instant import into Google Calendar, Apple Calendar, or Outlook.',
-            style: context.text.caption,
-          ),
-        ],
-      ),
-      actions: [
-        AppPrimaryButton(
-          label: 'Done',
-          onPressed: () => Navigator.of(context).pop(),
-        ),
-      ],
+      ref,
+      referenceCode: detail.summary.referenceCode,
+      title: detail.summary.eventName,
+      venueName: detail.summary.venueName,
+      startsAtUtc: detail.summary.startsAtUtc,
+      endsAtUtc: detail.summary.endsAtUtc,
+      description: detail.purpose.isNotEmpty
+          ? detail.purpose
+          : 'Campus venue booking reference ${detail.summary.referenceCode}.',
     );
   }
 

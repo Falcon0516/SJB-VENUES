@@ -21,7 +21,7 @@ from app.core.enums import (
     UserRoleType,
 )
 from app.core.errors import AppError
-from app.core.models.auth import StaffTotp, User
+from app.core.models.auth import Profile, StaffTotp, User
 from app.core.rate_limit import consume_rate_limit
 from app.core.security import (
     build_totp_provisioning_uri,
@@ -49,11 +49,20 @@ from app.modules.auth import repository
 from app.modules.auth.deps import user_revoked_after_key
 from app.modules.auth.schemas import (
     AuthUserSummary,
+    MeMediaCompleteRequest,
+    MeMediaCompleteResponse,
+    MeMediaPresignRequest,
+    MeMediaPurpose,
+    ProfileRead,
+    ProfileUpdateRequest,
     StaffLoginChallengeResponse,
     TokenSessionResponse,
     TotpConfirmResponse,
     TotpEnrollResponse,
 )
+from app.modules.invoices.tax import INDIAN_STATE_CODES
+from app.modules.media.processor import ALLOWED_IMAGE_MIMES, process_image_to_storage
+from app.modules.media.schemas import MediaPresignResponse
 
 OTP_TTL_SECONDS = 5 * 60
 OTP_RESEND_COOLDOWN_SECONDS = 30
@@ -927,3 +936,288 @@ async def revoke_user_sessions(
     )
     await db.commit()
     return revoked_count
+
+
+MAX_ME_MEDIA_BYTES = 10 * 1024 * 1024
+_MIME_TO_EXT: dict[str, str] = {
+    "image/jpeg": "jpg",
+    "image/png": "png",
+    "image/webp": "webp",
+    "image/avif": "avif",
+}
+_RESERVED_PROFILE_EXTRA_KEYS: frozenset[str] = frozenset(
+    {"notification_preferences", "devices", "staff_saved_views"}
+)
+
+
+def _profile_to_read(user: User, profile: Profile) -> ProfileRead:
+    public_extra = {
+        k: v
+        for k, v in (profile.extra or {}).items()
+        if k not in {"devices", "staff_saved_views"}
+    }
+    return ProfileRead(
+        id=user.id,
+        email=user.email,
+        full_name=user.name,
+        phone=user.phone,
+        role_type=user.role_type,
+        renter_type=user.renter_type,
+        is_verified=user.is_verified,
+        photo_url=profile.photo_url,
+        banner_url=profile.banner_url,
+        profession=profile.profession,
+        organisation=profile.organisation,
+        org_description=profile.org_description,
+        gstin=profile.gstin,
+        billing_state_code=profile.billing_state_code,
+        billing_state_name=profile.billing_state_name,
+        billing_address=profile.billing_address,
+        extra=public_extra,
+        created_at=profile.created_at,
+        updated_at=profile.updated_at,
+    )
+
+
+async def get_my_profile(db: AsyncSession, *, user: User) -> ProfileRead:
+    existing = await repository.get_profile_by_user_id(db, user.id)
+    if existing is None:
+        existing = await repository.get_or_create_profile(db, user.id)
+        await db.commit()
+        await db.refresh(existing)
+    return _profile_to_read(user, existing)
+
+
+async def update_my_profile(
+    db: AsyncSession,
+    *,
+    user: User,
+    payload: ProfileUpdateRequest,
+) -> ProfileRead:
+    profile = await repository.get_or_create_profile(db, user.id)
+    data = payload.model_dump(exclude_unset=True)
+
+    if "full_name" in data and data["full_name"] is not None:
+        clean_name = str(data["full_name"]).strip()
+        if not clean_name:
+            raise AppError(
+                ErrorCode.VALIDATION_ERROR,
+                "full_name must not be empty.",
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            )
+        user.name = clean_name
+
+    if "phone" in data:
+        new_phone = data["phone"]
+        if new_phone is not None:
+            conflict = await repository.get_user_by_phone_excluding(
+                db, new_phone, exclude_user_id=user.id
+            )
+            if conflict is not None:
+                raise AppError(
+                    ErrorCode.CONFLICT,
+                    "This phone number is already linked to another account.",
+                    status_code=status.HTTP_409_CONFLICT,
+                )
+        user.phone = new_phone
+
+    for field in (
+        "photo_url",
+        "banner_url",
+        "profession",
+        "organisation",
+        "org_description",
+        "gstin",
+        "billing_state_code",
+        "billing_state_name",
+        "billing_address",
+    ):
+        if field in data:
+            val = data[field]
+            setattr(profile, field, val.strip() if isinstance(val, str) and val.strip() else None)
+
+    if "gstin" in data and profile.gstin and "billing_state_code" not in data:
+        code = profile.gstin[:2]
+        if code in INDIAN_STATE_CODES:
+            profile.billing_state_code = code
+            if "billing_state_name" not in data:
+                profile.billing_state_name = INDIAN_STATE_CODES[code]
+    elif profile.billing_state_code and not profile.billing_state_name:
+        inferred_state = INDIAN_STATE_CODES.get(profile.billing_state_code.strip())
+        if inferred_state:
+            profile.billing_state_name = inferred_state
+
+    if "extra" in data and data["extra"] is not None:
+        merged_extra = dict(profile.extra or {})
+        for k, v in data["extra"].items():
+            if k not in _RESERVED_PROFILE_EXTRA_KEYS:
+                merged_extra[k] = v
+        profile.extra = merged_extra
+
+    await db.commit()
+    await db.refresh(user)
+    await db.refresh(profile)
+    return _profile_to_read(user, profile)
+
+
+async def presign_me_media(
+    *,
+    adapters: AdapterRegistry,
+    settings: Settings,
+    user: User,
+    payload: MeMediaPresignRequest,
+) -> MediaPresignResponse:
+    mime = payload.mime.lower().strip()
+    if mime == "image/jpg":
+        mime = "image/jpeg"
+    if mime not in ALLOWED_IMAGE_MIMES:
+        raise AppError(
+            ErrorCode.UPLOAD_INVALID,
+            f"Unsupported image MIME type '{mime}'. Allowed: JPEG, PNG, WebP, AVIF.",
+            details={"mime": mime, "allowed": sorted(ALLOWED_IMAGE_MIMES)},
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        )
+    if payload.size_bytes > MAX_ME_MEDIA_BYTES:
+        raise AppError(
+            ErrorCode.UPLOAD_INVALID,
+            "Image size exceeds 10 MB limit.",
+            details={"size_bytes": payload.size_bytes, "max_bytes": MAX_ME_MEDIA_BYTES},
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        )
+
+    ext = _MIME_TO_EXT.get(mime, "webp")
+    key = f"users/{user.id}/{payload.purpose}/{new_uuid7()}.{ext}"
+    presigned = await adapters.storage.presign_put(
+        bucket=settings.s3_bucket,
+        key=key,
+        content_type=mime,
+        expires_in=900,
+    )
+    return MediaPresignResponse(
+        upload_url=presigned.upload_url,
+        storage_key=presigned.storage_key,
+        bucket=presigned.bucket,
+        public_url=presigned.public_url,
+        headers=presigned.headers,
+        expires_in=presigned.expires_in,
+    )
+
+
+async def _process_and_save_me_media(
+    db: AsyncSession,
+    *,
+    adapters: AdapterRegistry,
+    settings: Settings,
+    user: User,
+    raw_bytes: bytes,
+    purpose: MeMediaPurpose,
+    alt_text: str | None = None,
+) -> MeMediaCompleteResponse:
+    if len(raw_bytes) > MAX_ME_MEDIA_BYTES:
+        raise AppError(
+            ErrorCode.UPLOAD_INVALID,
+            "Image size exceeds 10 MB limit.",
+            details={"size_bytes": len(raw_bytes), "max_bytes": MAX_ME_MEDIA_BYTES},
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        )
+    min_side = 128 if purpose == "profile_photo" else 320
+    processed = await process_image_to_storage(
+        raw_bytes,
+        prefix_key=f"media/users/{user.id}/{purpose}",
+        storage=adapters.storage,
+        bucket=settings.s3_bucket,
+        min_long_side=min_side,
+        alt_text=alt_text,
+    )
+    chosen_url = (
+        str(processed.url_variants["card"])
+        if purpose == "profile_photo"
+        else str(processed.url_variants["hero"])
+    )
+    profile = await repository.get_or_create_profile(db, user.id)
+    if purpose == "profile_photo":
+        profile.photo_url = chosen_url
+    else:
+        profile.banner_url = chosen_url
+    await db.commit()
+    return MeMediaCompleteResponse(
+        url=chosen_url,
+        purpose=purpose,
+        url_variants=processed.url_variants,
+    )
+
+
+async def complete_me_media(
+    db: AsyncSession,
+    *,
+    adapters: AdapterRegistry,
+    settings: Settings,
+    user: User,
+    payload: MeMediaCompleteRequest,
+) -> MeMediaCompleteResponse:
+    expected_prefix = f"users/{user.id}/"
+    clean_key = payload.storage_key.lstrip("/")
+    if (
+        not clean_key.startswith(expected_prefix)
+        or ".." in clean_key.split("/")
+        or "\\" in clean_key
+    ):
+        raise AppError(
+            ErrorCode.FORBIDDEN,
+            "Storage key does not belong to the authenticated user.",
+            status_code=status.HTTP_403_FORBIDDEN,
+        )
+    try:
+        raw_bytes = await adapters.storage.get_bytes(
+            bucket=settings.s3_bucket, key=clean_key
+        )
+    except Exception as exc:
+        raise AppError(
+            ErrorCode.UPLOAD_INVALID,
+            "Uploaded image object not found in storage.",
+            details={"storage_key": clean_key},
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        ) from exc
+
+    return await _process_and_save_me_media(
+        db,
+        adapters=adapters,
+        settings=settings,
+        user=user,
+        raw_bytes=raw_bytes,
+        purpose=payload.purpose,
+        alt_text=payload.alt_text,
+    )
+
+
+async def upload_me_media_direct(
+    db: AsyncSession,
+    *,
+    adapters: AdapterRegistry,
+    settings: Settings,
+    user: User,
+    raw_bytes: bytes,
+    content_type: str | None,
+    purpose: MeMediaPurpose,
+    alt_text: str | None = None,
+) -> MeMediaCompleteResponse:
+    if content_type:
+        ct = content_type.lower().strip().split(";")[0]
+        if ct == "image/jpg":
+            ct = "image/jpeg"
+        if ct not in ALLOWED_IMAGE_MIMES and ct != "application/octet-stream":
+            raise AppError(
+                ErrorCode.UPLOAD_INVALID,
+                f"Unsupported image MIME type '{ct}'.",
+                details={"mime": ct, "allowed": sorted(ALLOWED_IMAGE_MIMES)},
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            )
+    return await _process_and_save_me_media(
+        db,
+        adapters=adapters,
+        settings=settings,
+        user=user,
+        raw_bytes=raw_bytes,
+        purpose=purpose,
+        alt_text=alt_text,
+    )

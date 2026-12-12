@@ -12,6 +12,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.registry import AdapterRegistry
+from app.core.config import Settings, get_settings
 from app.core.database import new_uuid7
 from app.core.enums import (
     ApprovalDecision,
@@ -675,7 +676,9 @@ async def get_staff_booking_detail(
     *,
     staff: StaffContext,
     booking_id: uuid.UUID,
+    settings: Settings | None = None,
 ) -> StaffBookingDetailRead:
+    cfg = settings or get_settings()
     loaded = await repository.get_booking_with_relations(db, booking_id)
     if loaded is None:
         raise AppError(ErrorCode.NOT_FOUND, "Booking not found.", status_code=404)
@@ -693,9 +696,12 @@ async def get_staff_booking_detail(
         db, renter.id, booking.id
     )
 
+    base_api = f"{cfg.public_base_url.rstrip('/')}{cfg.api_prefix}"
     doc_reads: list[StaffBookingDocumentRead] = []
     for doc in docs:
-        preview_url = await adapters.storage.presign_get(bucket="private-docs", key=doc.storage_key)
+        presigned_url = await adapters.storage.presign_get(
+            bucket=cfg.s3_private_bucket, key=doc.storage_key
+        )
         doc_reads.append(
             StaffBookingDocumentRead(
                 id=doc.id,
@@ -704,7 +710,8 @@ async def get_staff_booking_detail(
                 mime=doc.mime,
                 size=doc.size,
                 status=doc.status,
-                preview_url=preview_url,
+                preview_url=f"{base_api}/staff/documents/{doc.id}/download",
+                presigned_url=presigned_url,
             )
         )
 

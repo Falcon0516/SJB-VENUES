@@ -297,16 +297,54 @@ class _ContentAdminBodyState extends ConsumerState<_ContentAdminBody> {
                     overline: 'FAQ entries',
                     title: 'Published questions',
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        for (final faq in _draft!.faqs) ...[
-                          Text(
-                            '${faq.group} — ${faq.question}',
-                            style: context.text.body.semibold,
+                        for (var i = 0; i < _draft!.faqs.length; i++) ...[
+                          InkWell(
+                            onTap: () => _openFaqModal(context, i),
+                            borderRadius: context.radii.smBorder,
+                            child: Container(
+                              padding: EdgeInsets.all(s.sm),
+                              decoration: BoxDecoration(
+                                color: context.colors.surface,
+                                borderRadius: context.radii.smBorder,
+                                border: Border.all(color: context.colors.line),
+                              ),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          '${_draft!.faqs[i].group} — ${_draft!.faqs[i].question}',
+                                          style: context.text.body.semibold,
+                                        ),
+                                        SizedBox(height: s.xxs),
+                                        Text(
+                                          _draft!.faqs[i].answer,
+                                          style: context.text.caption,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  SizedBox(width: s.xs),
+                                  AppIcon(
+                                    widget.canEdit
+                                        ? AppIcons.edit
+                                        : AppIcons.chevronRight,
+                                    size: 16,
+                                    color: context.colors.inkMuted,
+                                  ),
+                                ],
+                              ),
+                            ),
                           ),
-                          SizedBox(height: s.xxs),
-                          Text(faq.answer, style: context.text.caption),
-                          SizedBox(height: s.sm),
+                          SizedBox(height: s.xs),
                         ],
                       ],
                     ),
@@ -315,6 +353,68 @@ class _ContentAdminBodyState extends ConsumerState<_ContentAdminBody> {
               ],
             ),
     );
+  }
+
+  Future<void> _openFaqModal(BuildContext context, int index) async {
+    final faq = _draft!.faqs[index];
+    final qCtrl = TextEditingController(text: faq.question);
+    final aCtrl = TextEditingController(text: faq.answer);
+    final groupCtrl = TextEditingController(text: faq.group);
+
+    final updated =
+        await AppDialog.show<({String question, String answer, String group})>(
+      context,
+      icon: AppIcons.help,
+      title: widget.canEdit ? 'Edit FAQ entry' : faq.question,
+      body: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          AppTextField(
+            controller: groupCtrl,
+            label: 'Category / group',
+            enabled: widget.canEdit,
+          ),
+          SizedBox(height: context.space.sm),
+          AppTextField(
+            controller: qCtrl,
+            label: 'Question',
+            enabled: widget.canEdit,
+          ),
+          SizedBox(height: context.space.sm),
+          AppTextArea(
+            controller: aCtrl,
+            label: 'Answer',
+            enabled: widget.canEdit,
+            maxLines: 5,
+          ),
+        ],
+      ),
+      actions: [
+        AppSecondaryButton(
+          label: 'Close',
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+        if (widget.canEdit)
+          AppPrimaryButton(
+            label: 'Save FAQ',
+            onPressed: () => Navigator.of(context).pop((
+              question: qCtrl.text.trim(),
+              answer: aCtrl.text.trim(),
+              group: groupCtrl.text.trim(),
+            ),),
+          ),
+      ],
+    );
+    qCtrl.dispose();
+    aCtrl.dispose();
+    groupCtrl.dispose();
+    if (updated != null && updated.question.isNotEmpty) {
+      final nextFaqs = [..._draft!.faqs];
+      nextFaqs[index] = updated;
+      setState(
+        () => _draft = _draft!.copyWith(faqs: nextFaqs, hasDraft: true),
+      );
+    }
   }
 }
 

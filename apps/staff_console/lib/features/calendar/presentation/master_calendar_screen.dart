@@ -4,6 +4,7 @@ import 'package:api_client/api_client.dart';
 import 'package:auth/auth.dart';
 import 'package:core/core.dart';
 import 'package:design_system/design_system.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:media_kit/media_kit.dart';
@@ -11,6 +12,7 @@ import 'package:staff_console/features/calendar/presentation/calendar_controller
 import 'package:staff_console/features/calendar/presentation/widgets/calendar_dialogs.dart';
 import 'package:staff_console/features/shell/data/staff_console_repository.dart';
 import 'package:staff_console/features/shell/domain/staff_console_models.dart';
+import 'package:staff_console/features/shell/presentation/staff_ui_helpers.dart';
 
 /// Master Calendar Screen (F-B4):
 /// - Resource timeline (venues × hours) in Day, Week, and Month modes
@@ -176,18 +178,13 @@ class _MasterCalendarScreenState extends ConsumerState<MasterCalendarScreen> {
           ),
         Expanded(
           child: Padding(
-            padding: EdgeInsets.all(s.lg),
+            padding: EdgeInsets.all(context.isCompact ? s.md : s.lg),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                PageHeader(
-                  title: 'Master calendar',
-                  description:
-                      'Drag across any open row to create an internal booking or block (IST).',
-                  primaryAction: Wrap(
-                    spacing: s.xs,
-                    runSpacing: s.xs,
-                    children: [
+                Builder(
+                  builder: (context) {
+                    final actionButtons = <Widget>[
                       AppSecondaryButton(
                         label: 'Export ICS',
                         leadingIcon: AppIcons.download,
@@ -243,8 +240,39 @@ class _MasterCalendarScreenState extends ConsumerState<MasterCalendarScreen> {
                             initialEndHour: 12,
                           ),
                         ),
-                    ],
-                  ),
+                    ];
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        PageHeader(
+                          title: 'Master calendar',
+                          description:
+                              'Drag across any open row to create an internal booking or block (IST).',
+                          primaryAction: context.isExpanded
+                              ? Wrap(
+                                  spacing: s.xs,
+                                  runSpacing: s.xs,
+                                  children: actionButtons,
+                                )
+                              : null,
+                        ),
+                        if (!context.isExpanded) ...[
+                          SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              children: [
+                                for (var i = 0; i < actionButtons.length; i++) ...[
+                                  if (i > 0) SizedBox(width: s.xs),
+                                  actionButtons[i],
+                                ],
+                              ],
+                            ),
+                          ),
+                          SizedBox(height: s.sm),
+                        ],
+                      ],
+                    );
+                  },
                 ),
 
                 // Toolbar: Day / Week / Month + Date nav + Mini month + Venue filter
@@ -266,8 +294,10 @@ class _MasterCalendarScreenState extends ConsumerState<MasterCalendarScreen> {
                         },
                       ),
                     ),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
+                    Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: s.xxs,
+                      runSpacing: s.xs,
                       children: [
                         AppIconButton(
                           icon: AppIcons.chevronLeft,
@@ -326,35 +356,70 @@ class _MasterCalendarScreenState extends ConsumerState<MasterCalendarScreen> {
                 SizedBox(height: s.sm),
 
                 // Legend
-                Wrap(
-                  spacing: s.md,
-                  runSpacing: s.xs,
-                  children: [
-                    _CalendarLegendDot(
-                      color: c.success,
-                      label: 'Confirmed',
+                if (context.isCompact)
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        _CalendarLegendDot(
+                          color: c.success,
+                          label: 'Confirmed',
+                        ),
+                        SizedBox(width: s.md),
+                        _CalendarLegendDot(
+                          color: c.warning,
+                          label: 'Pending hold',
+                          hatched: true,
+                        ),
+                        SizedBox(width: s.md),
+                        _CalendarLegendDot(
+                          color: c.info,
+                          label: 'Internal',
+                        ),
+                        SizedBox(width: s.md),
+                        _CalendarLegendDot(
+                          color: c.brass500,
+                          label: 'Priority',
+                        ),
+                        SizedBox(width: s.md),
+                        _CalendarLegendDot(
+                          color: c.inkMuted,
+                          label: 'Block',
+                          hatched: true,
+                        ),
+                      ],
                     ),
-                    _CalendarLegendDot(
-                      color: c.warning,
-                      label: 'Pending hold (hatched)',
-                      hatched: true,
-                    ),
-                    _CalendarLegendDot(
-                      color: c.info,
-                      label: 'Internal event',
-                    ),
-                    _CalendarLegendDot(
-                      color: c.brass500,
-                      label: 'Institute priority',
-                    ),
-                    _CalendarLegendDot(
-                      color: c.inkMuted,
-                      label: 'Maintenance / blackout',
-                      hatched: true,
-                    ),
-                  ],
-                ),
-                SizedBox(height: s.md),
+                  )
+                else
+                  Wrap(
+                    spacing: s.md,
+                    runSpacing: s.xs,
+                    children: [
+                      _CalendarLegendDot(
+                        color: c.success,
+                        label: 'Confirmed',
+                      ),
+                      _CalendarLegendDot(
+                        color: c.warning,
+                        label: 'Pending hold (hatched)',
+                        hatched: true,
+                      ),
+                      _CalendarLegendDot(
+                        color: c.info,
+                        label: 'Internal event',
+                      ),
+                      _CalendarLegendDot(
+                        color: c.brass500,
+                        label: 'Institute priority',
+                      ),
+                      _CalendarLegendDot(
+                        color: c.inkMuted,
+                        label: 'Maintenance / blackout',
+                        hatched: true,
+                      ),
+                    ],
+                  ),
+                SizedBox(height: context.isCompact ? s.sm : s.md),
 
                 // Main calendar content + optional inspector side panel
                 Expanded(
@@ -387,8 +452,11 @@ class _MasterCalendarScreenState extends ConsumerState<MasterCalendarScreen> {
                                 ref.read(calendarQueryProvider.notifier).state =
                                     query.copyWith(focusedDateIst: d);
                               },
-                              onSelectEvent: (ev) =>
-                                  setState(() => _selectedEvent = ev),
+                              onSelectEvent: (ev) => _handleEventSelected(
+                                context,
+                                ev,
+                                canCreateBlock: canCreateBlock,
+                              ),
                             )
                           : switch (query.mode) {
                               CalendarViewMode.day => _DayResourceTimeline(
@@ -441,14 +509,20 @@ class _MasterCalendarScreenState extends ConsumerState<MasterCalendarScreen> {
                                       );
                                     }
                                   },
-                                  onSelectEvent: (ev) =>
-                                      setState(() => _selectedEvent = ev),
+                                  onSelectEvent: (ev) => _handleEventSelected(
+                                    context,
+                                    ev,
+                                    canCreateBlock: canCreateBlock,
+                                  ),
                                 ),
                               CalendarViewMode.week => _WeekResourceGrid(
                                   bundle: bundle,
                                   focusedDateIst: query.focusedDateIst,
-                                  onSelectEvent: (ev) =>
-                                      setState(() => _selectedEvent = ev),
+                                  onSelectEvent: (ev) => _handleEventSelected(
+                                    context,
+                                    ev,
+                                    canCreateBlock: canCreateBlock,
+                                  ),
                                 ),
                               CalendarViewMode.month => _MonthScheduleGrid(
                                   bundle: bundle,
@@ -464,7 +538,9 @@ class _MasterCalendarScreenState extends ConsumerState<MasterCalendarScreen> {
                                 ),
                             };
 
-                      if (_selectedEvent == null) return mainWidget;
+                      if (_selectedEvent == null || !context.isExpanded) {
+                        return mainWidget;
+                      }
 
                       return Row(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -499,6 +575,38 @@ class _MasterCalendarScreenState extends ConsumerState<MasterCalendarScreen> {
           ),
         ),
       ],
+    );
+  }
+
+  Future<void> _handleEventSelected(
+    BuildContext context,
+    StaffCalendarEvent ev, {
+    required bool canCreateBlock,
+  }) async {
+    if (context.isExpanded) {
+      setState(() => _selectedEvent = ev);
+      return;
+    }
+    setState(() => _selectedEvent = null);
+    await AppBottomSheet.show<void>(
+      context,
+      title: 'Event detail',
+      child: _CalendarEventInspectorPanel(
+        event: ev,
+        canDeleteBlock: canCreateBlock && ev.kind == CalendarEventKind.block,
+        inModalSheet: true,
+        onClose: () => Navigator.of(context).pop(),
+        onOpenBooking: ev.bookingId == null
+            ? null
+            : () {
+                Navigator.of(context).pop();
+                widget.onOpenBooking(ev.bookingId!);
+              },
+        onDeleteBlock: () async {
+          Navigator.of(context).pop();
+          await _deleteSelectedBlock(ev);
+        },
+      ),
     );
   }
 }
@@ -1105,7 +1213,7 @@ class _MonthScheduleGrid extends StatelessWidget {
                 if (dayEvents.length > 2)
                   Text(
                     '+${dayEvents.length - 2} more',
-                    style: t.overline.withColor(c.brass500),
+                    style: t.overline.withColor(c.brassInk),
                   ),
               ],
             ),
@@ -1215,13 +1323,14 @@ class _CompactCalendarList extends StatelessWidget {
   }
 }
 
-class _CalendarEventInspectorPanel extends StatelessWidget {
+class _CalendarEventInspectorPanel extends ConsumerWidget {
   const _CalendarEventInspectorPanel({
     required this.event,
     required this.canDeleteBlock,
     required this.onClose,
     required this.onDeleteBlock,
     this.onOpenBooking,
+    this.inModalSheet = false,
   });
 
   final StaffCalendarEvent event;
@@ -1229,16 +1338,21 @@ class _CalendarEventInspectorPanel extends StatelessWidget {
   final VoidCallback onClose;
   final VoidCallback? onOpenBooking;
   final VoidCallback onDeleteBlock;
+  final bool inModalSheet;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final s = context.space;
     final t = context.text;
+    final c = context.colors;
+    final r = context.radii;
+    final asset = staffVenueCardAsset(event.venueId, venueName: event.venueName);
 
-    return LinenCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
+    final content = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (!inModalSheet) ...[
           Row(
             children: [
               Expanded(child: Text('Event detail', style: t.h3)),
@@ -1250,51 +1364,143 @@ class _CalendarEventInspectorPanel extends StatelessWidget {
             ],
           ),
           SizedBox(height: s.sm),
-          StatusPill(
-            label: event.colorKey.label,
-            tone: event.colorKey == CalendarColorKey.confirmed
-                ? StatusTone.success
-                : StatusTone.brass,
-          ),
-          SizedBox(height: s.md),
-          Text(event.title, style: t.h2),
-          SizedBox(height: s.xs),
-          Text(event.venueName, style: t.body.semibold),
-          if (event.renterName != null) ...[
-            SizedBox(height: s.xxs),
-            Text(event.renterName!, style: t.caption),
-          ],
-          if (event.reference != null) ...[
-            SizedBox(height: s.xxs),
-            Text('Reference: ${event.reference}', style: t.caption.tabular),
-          ],
-          SizedBox(height: s.md),
-          Text(
-            formatDateTimeRangeIst(event.startsAtUtc, event.endsAtUtc),
-            style: t.body.tabular,
-          ),
-          if (event.notes != null && event.notes!.isNotEmpty) ...[
-            SizedBox(height: s.md),
-            Text(event.notes!, style: t.caption),
-          ],
-          const Spacer(),
-          if (onOpenBooking != null)
-            AppPrimaryButton(
-              label: 'Open booking folio',
-              expanded: true,
-              onPressed: onOpenBooking,
-            ),
-          if (canDeleteBlock) ...[
-            SizedBox(height: s.sm),
-            AppDestructiveButton(
-              label: 'Remove block',
-              expanded: true,
-              onPressed: onDeleteBlock,
-            ),
-          ],
         ],
-      ),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ClipRRect(
+              borderRadius: r.smBorder,
+              child: SizedBox(
+                width: 56,
+                height: 56,
+                child: Image.asset(
+                  asset,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => ColoredBox(
+                    color: c.ivory100,
+                    child: AppIcon(AppIcons.venueAdmin, color: c.brassInk),
+                  ),
+                ),
+              ),
+            ),
+            SizedBox(width: s.sm),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  StatusPill(
+                    label: event.colorKey.label,
+                    tone: event.colorKey == CalendarColorKey.confirmed
+                        ? StatusTone.success
+                        : StatusTone.brass,
+                  ),
+                  SizedBox(height: s.xs),
+                  Text(event.venueName, style: t.body.semibold),
+                ],
+              ),
+            ),
+          ],
+        ),
+        SizedBox(height: s.md),
+        Text(event.title, style: t.h2),
+        if (event.renterName != null) ...[
+          SizedBox(height: s.xxs),
+          Text(event.renterName!, style: t.body.withColor(c.inkMuted)),
+        ],
+        if (event.reference != null) ...[
+          SizedBox(height: s.sm),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: AppChoiceChip(
+              label: '${event.reference!} · Copy ref',
+              selected: false,
+              onSelected: () => copyWithFeedback(
+                context,
+                event.reference!,
+                label: 'Reference copied',
+              ),
+            ),
+          ),
+        ],
+        SizedBox(height: s.md),
+        Container(
+          padding: EdgeInsets.all(s.sm),
+          decoration: BoxDecoration(
+            color: c.surface,
+            borderRadius: r.smBorder,
+            border: Border.all(color: c.line),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Schedule (IST)', style: t.caption.semibold),
+              SizedBox(height: s.xxs),
+              Text(
+                formatDateTimeRangeIst(event.startsAtUtc, event.endsAtUtc),
+                style: t.body.tabular,
+              ),
+              SizedBox(height: s.sm),
+              Wrap(
+                spacing: s.xs,
+                runSpacing: s.xs,
+                children: [
+                  const StatusPill(label: 'Submitted', tone: StatusTone.neutral),
+                  const StatusPill(label: 'Reviewed', tone: StatusTone.info),
+                  StatusPill(
+                    label: event.colorKey.label,
+                    tone: event.colorKey == CalendarColorKey.confirmed
+                        ? StatusTone.success
+                        : StatusTone.brass,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        if (event.notes != null && event.notes!.isNotEmpty) ...[
+          SizedBox(height: s.md),
+          Text(event.notes!, style: t.caption),
+        ],
+        if (!inModalSheet) const Spacer() else SizedBox(height: s.md),
+        if (onOpenBooking != null)
+          AppPrimaryButton(
+            label: 'Open booking folio',
+            leadingIcon: AppIcons.chevronRight,
+            expanded: true,
+            onPressed: onOpenBooking,
+          ),
+        SizedBox(height: s.xs),
+        AppSecondaryButton(
+          label: 'Save .ics to Files',
+          leadingIcon: AppIcons.download,
+          expanded: true,
+          onPressed: () {
+            final ics = buildCalendarIcs([event]);
+            final saver = ref.read(deviceFileSaverProvider);
+            saveBytesWithFilesToast(
+              context,
+              saver,
+              bytes: Uint8List.fromList(ics.codeUnits),
+              fileName: '${event.reference ?? event.id}.ics',
+              mimeType: 'text/calendar',
+              successLabel: 'Calendar event (.ics)',
+            );
+          },
+        ),
+        if (canDeleteBlock) ...[
+          SizedBox(height: s.sm),
+          AppDestructiveButton(
+            label: 'Remove block',
+            expanded: true,
+            onPressed: onDeleteBlock,
+          ),
+        ],
+      ],
     );
+
+    if (inModalSheet) return content;
+
+    return LinenCard(child: content);
   }
 }
 

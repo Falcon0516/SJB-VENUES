@@ -6,10 +6,16 @@ import 'package:staff_console/features/admin/presentation/admin_providers.dart';
 import 'package:staff_console/features/admin/presentation/widgets/admin_shared_widgets.dart';
 import 'package:staff_console/features/reports_executive/domain/reports_models.dart';
 import 'package:staff_console/features/reports_executive/presentation/reports_providers.dart';
+import 'package:staff_console/features/shell/presentation/staff_ui_helpers.dart';
 
 /// Principal — Priority Reservation with Impact Preview & 30-Second Undo (prompt 14 §4).
 class PriorityReservationScreen extends ConsumerStatefulWidget {
-  const PriorityReservationScreen({super.key});
+  const PriorityReservationScreen({
+    this.onOpenBooking,
+    super.key,
+  });
+
+  final ValueChanged<String>? onOpenBooking;
 
   @override
   ConsumerState<PriorityReservationScreen> createState() =>
@@ -56,6 +62,77 @@ class _PriorityReservationScreenState
       _loadingImpact = false;
       _impacted = res.getOrNull ?? const [];
     });
+  }
+
+  Future<void> _openImpactedBookingModal(PriorityImpactBooking b) {
+    final s = context.space;
+    final c = context.colors;
+    return AppDialog.show<void>(
+      context,
+      icon: AppIcons.alert,
+      title: '${b.referenceCode} — ${b.renterName}',
+      body: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: s.sm,
+            runSpacing: s.xs,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              BookingStatusPill(status: b.status),
+              AppSecondaryButton(
+                label: 'Copy ${b.referenceCode}',
+                leadingIcon: AppIcons.copy,
+                onPressed: () => copyWithFeedback(
+                  context,
+                  b.referenceCode,
+                  label: 'Booking reference',
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: s.md),
+          Container(
+            padding: EdgeInsets.all(s.md),
+            decoration: BoxDecoration(
+              color: c.warningSoft,
+              borderRadius: context.radii.mdBorder,
+              border: Border.all(color: c.warningInk.withValues(alpha: 0.35)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Scheduled slot: ${b.dateTimeLabel}',
+                  style: context.text.body.semibold.withColor(c.warningInk),
+                ),
+                SizedBox(height: s.xs),
+                Text(
+                  'Affected renter is automatically offered a complimentary date change or a ${b.refundPercent}% refund.',
+                  style: context.text.caption.withColor(c.warningInk),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        if (widget.onOpenBooking != null && b.bookingId.isNotEmpty)
+          AppSecondaryButton(
+            label: 'Open booking',
+            leadingIcon: AppIcons.chevronRight,
+            onPressed: () {
+              Navigator.of(context).pop();
+              widget.onOpenBooking!(b.bookingId);
+            },
+          ),
+        AppPrimaryButton(
+          label: 'Close',
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+      ],
+    );
   }
 
   @override
@@ -266,35 +343,55 @@ class _PriorityReservationScreenState
                         : Column(
                             children: [
                               for (final b in _impacted!)
-                                Container(
-                                  margin: EdgeInsets.only(bottom: s.sm),
-                                  padding: EdgeInsets.all(s.sm),
-                                  decoration: BoxDecoration(
-                                    color: c.warningSoft,
+                                Padding(
+                                  padding: EdgeInsets.only(bottom: s.sm),
+                                  child: InkWell(
+                                    onTap: () => _openImpactedBookingModal(b),
                                     borderRadius: context.radii.smBorder,
-                                    border: Border.all(color: c.warning),
-                                  ),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Row(
+                                    child: Container(
+                                      padding: EdgeInsets.all(s.sm),
+                                      decoration: BoxDecoration(
+                                        color: c.warningSoft,
+                                        borderRadius: context.radii.smBorder,
+                                        border: Border.all(
+                                          color: c.warningInk
+                                              .withValues(alpha: 0.35),
+                                        ),
+                                      ),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
                                         children: [
-                                          Expanded(
-                                            child: Text(
-                                              '${b.referenceCode} — ${b.renterName}',
-                                              style: context.text.body.semibold,
-                                            ),
+                                          Row(
+                                            children: [
+                                              Expanded(
+                                                child: Text(
+                                                  '${b.referenceCode} — ${b.renterName}',
+                                                  style: context
+                                                      .text.body.semibold
+                                                      .withColor(c.warningInk),
+                                                ),
+                                              ),
+                                              BookingStatusPill(
+                                                status: b.status,
+                                              ),
+                                              SizedBox(width: s.xs),
+                                              AppIcon(
+                                                AppIcons.chevronRight,
+                                                size: 16,
+                                                color: c.warningInk,
+                                              ),
+                                            ],
                                           ),
-                                          BookingStatusPill(status: b.status),
+                                          SizedBox(height: s.xxs),
+                                          Text(
+                                            '${b.dateTimeLabel}\nRenter offered: Free reschedule or ${b.refundPercent}% refund.',
+                                            style: context.text.caption
+                                                .withColor(c.warningInk),
+                                          ),
                                         ],
                                       ),
-                                      SizedBox(height: s.xxs),
-                                      Text(
-                                        '${b.dateTimeLabel}\nRenter offered: Free reschedule or ${b.refundPercent}% refund.',
-                                        style: context.text.caption,
-                                      ),
-                                    ],
+                                    ),
                                   ),
                                 ),
                             ],

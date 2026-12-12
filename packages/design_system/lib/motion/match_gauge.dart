@@ -11,6 +11,9 @@ class MatchGauge extends StatefulWidget {
     this.size = 56,
     this.strokeWidth = 3.5,
     this.labelStyle,
+    this.textColor,
+    this.trackColor,
+    this.activeColor,
     super.key,
   });
 
@@ -19,6 +22,9 @@ class MatchGauge extends StatefulWidget {
   final double size;
   final double strokeWidth;
   final TextStyle? labelStyle;
+  final Color? textColor;
+  final Color? trackColor;
+  final Color? activeColor;
 
   @override
   State<MatchGauge> createState() => _MatchGaugeState();
@@ -56,6 +62,17 @@ class _MatchGaugeState extends State<MatchGauge>
     final target = widget.percentage.clamp(0, 100);
     final reduce = context.motionPrefs.reduceMotion;
     final c = context.colors;
+    final inheritedColor = DefaultTextStyle.of(context).style.color;
+    final hasLightInheritedText = inheritedColor != null &&
+        inheritedColor.computeLuminance() > 0.5;
+    final onDark = context.isOnDarkSurface || hasLightInheritedText;
+    final resolvedTextColor = widget.textColor ?? (onDark ? c.onNavy : c.ink);
+    final resolvedTrackColor =
+        widget.trackColor ?? (onDark ? c.lineOnDark : c.line);
+    final resolvedActiveColor = widget.activeColor ??
+        (target >= 75
+            ? c.brass500
+            : (onDark ? c.onNavyMuted : c.navy900));
     final style = (widget.labelStyle ?? context.text.caption.semibold).tabular;
 
     return RepaintBoundary(
@@ -73,14 +90,14 @@ class _MatchGaugeState extends State<MatchGauge>
             child: CustomPaint(
               painter: _MatchGaugePainter(
                 progress: progress,
-                activeColor: target >= 75 ? c.brass500 : c.navy900,
-                trackColor: c.line,
+                activeColor: resolvedActiveColor,
+                trackColor: resolvedTrackColor,
                 strokeWidth: widget.strokeWidth,
               ),
               child: Center(
                 child: Text(
                   '$displayPct%',
-                  style: style.withColor(c.ink),
+                  style: style.withColor(resolvedTextColor),
                 ),
               ),
             ),
@@ -135,5 +152,8 @@ class _MatchGaugePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_MatchGaugePainter oldDelegate) =>
-      oldDelegate.progress != progress || oldDelegate.activeColor != activeColor;
+      oldDelegate.progress != progress ||
+      oldDelegate.activeColor != activeColor ||
+      oldDelegate.trackColor != trackColor ||
+      oldDelegate.strokeWidth != strokeWidth;
 }

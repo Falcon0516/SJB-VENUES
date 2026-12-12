@@ -240,7 +240,7 @@ class _EmptyStateViewState extends State<EmptyStateView> {
                       child: AppIcon(
                         widget.icon,
                         size: 28,
-                        color: c.brass500,
+                        color: c.brassInk,
                       ),
                     ),
                   ),

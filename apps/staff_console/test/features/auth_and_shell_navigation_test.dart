@@ -1,3 +1,4 @@
+import 'package:api_client/api_client.dart';
 import 'package:auth/auth.dart';
 import 'package:design_system/design_system.dart';
 import 'package:flutter/material.dart';
@@ -134,7 +135,7 @@ void main() {
 
     expect(
       await labelsFor('principal@sjbit.local'),
-      equals(['Home', 'Requests', 'Calendar', 'Reports']),
+      equals(['Home', 'Requests', 'Calendar', 'Reports', 'Priority reserve']),
     );
     expect(
       await labelsFor('finance@sjbit.local'),
@@ -169,6 +170,7 @@ void main() {
         'Pricing',
         'Payments',
         'Reports',
+        'Priority reserve',
         'Users',
         'Roles',
         'Audit log',
@@ -253,5 +255,134 @@ void main() {
     expect(find.text('Two-factor authentication'), findsOneWidget);
     await tester.tap(find.text('Close'));
     await tester.pumpAndSettle();
+  });
+
+  testWidgets(
+      'Principal reaches visible Sign out across compact (390x844), medium (800x1280), and expanded (1280x900) viewports',
+      (tester) async {
+    Future<void> verifySignOutAtSize({
+      required Size size,
+      required Future<void> Function(WidgetTester) triggerSignOut,
+    }) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      final container =
+          await _createContainer(signInEmail: 'principal@sjbit.local');
+      addTearDown(container.dispose);
+
+      var signedOut = false;
+      await tester.pumpWidget(
+        _wrapApp(
+          container: container,
+          child: StaffConsoleShell(
+            currentLocation: StaffConsoleRoutes.home,
+            onNavigate: (_) {},
+            onSignedOut: () => signedOut = true,
+            child: const Center(child: Text('Body slot')),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(container.read(authControllerProvider).isStaff, isTrue);
+
+      await triggerSignOut(tester);
+      await tester.pumpAndSettle();
+
+      expect(container.read(authControllerProvider).isStaff, isFalse);
+      expect(signedOut, isTrue);
+    }
+
+    // 1. Compact phone (390x844): top-bar Sign out icon works immediately
+    await verifySignOutAtSize(
+      size: const Size(390, 844),
+      triggerSignOut: (tester) async {
+        expect(
+          find.byKey(const ValueKey('staff-compact-sign-out')),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(const ValueKey('staff-compact-sign-out')));
+      },
+    );
+
+    // 2. Compact phone (390x844): "More" bottom-nav sheet -> Sign out works
+    await verifySignOutAtSize(
+      size: const Size(390, 844),
+      triggerSignOut: (tester) async {
+        await tester.tap(find.text('More'));
+        await tester.pumpAndSettle();
+        final moreSignOut = find.byKey(const ValueKey('staff-more-sign-out'));
+        expect(moreSignOut, findsOneWidget);
+        await tester.tap(moreSignOut);
+      },
+    );
+
+    // 3. Medium tablet (800x1280, Samsung SM_T515): rail Sign out footer works
+    await verifySignOutAtSize(
+      size: const Size(800, 1280),
+      triggerSignOut: (tester) async {
+        final railSignOut = find.byKey(const ValueKey('rail-sign-out'));
+        expect(railSignOut, findsOneWidget);
+        await tester.tap(railSignOut);
+      },
+    );
+
+    // 4. Expanded desktop (1280x900): sidebar Sign out footer & profile dialog
+    await verifySignOutAtSize(
+      size: const Size(1280, 900),
+      triggerSignOut: (tester) async {
+        // Profile dialog has top-right Close (×) button AND Sign out button
+        await tester.tap(find.byKey(const ValueKey('staff-avatar-menu')));
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('Close dialog'), findsWidgets);
+        expect(find.textContaining('Server: '), findsOneWidget);
+        await tester.tap(find.byTooltip('Close dialog').first);
+        await tester.pumpAndSettle();
+
+        final sidebarSignOut = find.byKey(const ValueKey('sidebar-sign-out'));
+        expect(sidebarSignOut, findsOneWidget);
+        await tester.tap(sidebarSignOut);
+      },
+    );
+  });
+
+  testWidgets(
+      'StaffLoginScreen renders tablet architectural banner and hides dev shortcuts when targeting live Tailscale API',
+      (tester) async {
+    tester.view.physicalSize = const Size(800, 1280);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final container = ProviderContainer(
+      overrides: [
+        staffSharedPreferencesProvider.overrideWithValue(prefs),
+        tokenStorageProvider.overrideWithValue(MemoryTokenStorage()),
+        staffMotionPreferencesProvider.overrideWith(
+          (_) => const MotionPreferences(reduceMotion: true),
+        ),
+        apiConfigProvider.overrideWithValue(
+          const ApiConfig(
+            baseUrl: 'https://tailscale-host.ts.net/api/v1',
+            useFakeApi: false,
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      _wrapApp(
+        container: container,
+        child: StaffLoginScreen(onSignedIn: () {}),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Staff Console · Kengeri, Bengaluru'), findsOneWidget);
+    expect(find.text('One-tap local demo sign-in'), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 }
