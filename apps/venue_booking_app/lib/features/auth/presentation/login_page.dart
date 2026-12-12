@@ -1,4 +1,5 @@
 import 'package:api_client/api_client.dart';
+import 'package:auth/auth.dart';
 import 'package:core/core.dart';
 import 'package:design_system/design_system.dart';
 import 'package:flutter/material.dart';
@@ -17,6 +18,25 @@ class LoginPage extends ConsumerWidget {
   String _encodedFromQuery() {
     if (fromLocation == null || fromLocation!.isEmpty) return '';
     return '?from=${Uri.encodeComponent(_safeFrom)}';
+  }
+
+  void _handleBack(BuildContext context, WidgetRef ref) {
+    final router = GoRouter.maybeOf(context);
+    if (router != null) {
+      if (router.canPop()) {
+        router.pop();
+        return;
+      }
+      final isSignedIn = ref.read(authControllerProvider).isSignedIn;
+      final target = _safeFrom;
+      final requiresAuth = target.startsWith('/bookings') ||
+          target.startsWith('/payments') ||
+          target.startsWith('/profile') ||
+          target.startsWith('/notifications');
+      router.go((!isSignedIn && requiresAuth) ? '/explore' : target);
+      return;
+    }
+    Navigator.of(context).maybePop();
   }
 
   Future<void> _handleGoogleSignIn(BuildContext context, WidgetRef ref) async {
@@ -65,6 +85,17 @@ class LoginPage extends ConsumerWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (isExpanded) ...[
+          Align(
+            alignment: Alignment.centerLeft,
+            child: AppTextButton(
+              label: 'Back',
+              leadingIcon: AppIcons.back,
+              onPressed: () => _handleBack(context, ref),
+            ),
+          ),
+          SizedBox(height: s.md),
+        ],
         const BrandWordmark(
           showMark: true,
         ),
@@ -165,80 +196,106 @@ class LoginPage extends ConsumerWidget {
       ],
     );
 
-    if (isExpanded) {
-      return Scaffold(
-        backgroundColor: c.surface,
-        body: Row(
-          children: [
-            const Expanded(
-              child: _SplitPhotoPanel(),
-            ),
-            Expanded(
-              child: SafeArea(
-                child: Center(
-                  child: SingleChildScrollView(
-                    padding: EdgeInsets.all(s.xl),
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 400),
-                      child: formContent,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
+    final router = GoRouter.maybeOf(context);
+    final canPopRoute = router?.canPop() ?? Navigator.of(context).canPop();
 
-    return Scaffold(
-      backgroundColor: c.surface,
-      body: Column(
-        children: [
-          // Calm 25% top photograph strip
-          Expanded(
-            flex: 25,
-            child: Stack(
-              fit: StackFit.expand,
+    final scaffold = isExpanded
+        ? Scaffold(
+            backgroundColor: c.surface,
+            body: Row(
               children: [
-                const AppBundledImage(
-                  assetPath: 'assets/hero/login_split.webp',
-                  fallbackAsset: AppDecorAssets.stoneWallNavy,
-                  semanticLabel: 'SJB campus colonnade',
+                const Expanded(
+                  child: _SplitPhotoPanel(),
                 ),
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [c.scrimTop, c.scrimBottom],
-                      stops: const [0.25, 1.0],
+                Expanded(
+                  child: SafeArea(
+                    child: Center(
+                      child: SingleChildScrollView(
+                        padding: EdgeInsets.all(s.xl),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 400),
+                          child: formContent,
+                        ),
+                      ),
                     ),
-                  ),
-                ),
-                Positioned(
-                  left: s.lg,
-                  bottom: s.md,
-                  child: Text(
-                    'SJB Institute of Technology · Kengeri',
-                    style: t.caption.semibold.withColor(c.onNavy),
                   ),
                 ),
               ],
             ),
-          ),
-          Expanded(
-            flex: 75,
-            child: SafeArea(
-              top: false,
-              child: SingleChildScrollView(
-                padding: EdgeInsets.fromLTRB(s.lg, s.lg, s.lg, s.xl),
-                child: formContent,
-              ),
+          )
+        : Scaffold(
+            backgroundColor: c.surface,
+            body: Column(
+              children: [
+                // Calm 25% top photograph strip
+                Expanded(
+                  flex: 25,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      const AppBundledImage(
+                        assetPath: 'assets/hero/login_split.webp',
+                        fallbackAsset: AppDecorAssets.stoneWallNavy,
+                        semanticLabel: 'SJB campus colonnade',
+                      ),
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [c.scrimTop, c.scrimBottom],
+                            stops: const [0.25, 1.0],
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        top: s.sm,
+                        left: s.sm,
+                        child: SafeArea(
+                          bottom: false,
+                          child: AppIconButton(
+                            icon: AppIcons.back,
+                            tooltip: 'Back',
+                            color: c.ink,
+                            backgroundColor: c.surface,
+                            borderColor: c.line,
+                            onPressed: () => _handleBack(context, ref),
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        left: s.lg,
+                        bottom: s.md,
+                        child: Text(
+                          'SJB Institute of Technology · Kengeri',
+                          style: t.caption.semibold.withColor(c.onNavy),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  flex: 75,
+                  child: SafeArea(
+                    top: false,
+                    child: SingleChildScrollView(
+                      padding: EdgeInsets.fromLTRB(s.lg, s.lg, s.lg, s.xl),
+                      child: formContent,
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ),
-        ],
-      ),
+          );
+
+    return PopScope(
+      canPop: canPopRoute,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) {
+          _handleBack(context, ref);
+        }
+      },
+      child: scaffold,
     );
   }
 }

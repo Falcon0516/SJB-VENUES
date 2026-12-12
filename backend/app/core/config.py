@@ -49,6 +49,21 @@ def _is_placeholder_secret(value: str) -> bool:
     )
 
 
+def _parse_csv_or_json_list(v: Any) -> list[str]:
+    if isinstance(v, str):
+        stripped = v.strip()
+        if not stripped:
+            return []
+        if stripped.startswith("["):
+            parsed = json.loads(stripped)
+            if isinstance(parsed, list):
+                return [str(item).strip() for item in parsed if str(item).strip()]
+        return [item.strip() for item in stripped.split(",") if item.strip()]
+    if isinstance(v, list):
+        return [str(item).strip() for item in v if str(item).strip()]
+    return []
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -96,6 +111,8 @@ class Settings(BaseSettings):
     auth_mode: AuthMode = AuthMode.DEV
     firebase_project_id: str = ""
     firebase_credentials_json: str = ""
+    google_oauth_client_id: str = ""
+    google_oauth_client_ids: Annotated[list[str], NoDecode] = Field(default_factory=list)
 
     payment_provider: PaymentProviderType = PaymentProviderType.MOCK
     razorpay_key_id: str = "rzp_test_local_mock"
@@ -137,21 +154,23 @@ class Settings(BaseSettings):
     sentry_dsn: str = ""
     log_level: str = "INFO"
 
-    @field_validator("allowed_origins", mode="before")
+    @field_validator("allowed_origins", "google_oauth_client_ids", mode="before")
     @classmethod
     def parse_allowed_origins(cls, v: Any) -> list[str]:
-        if isinstance(v, str):
-            stripped = v.strip()
-            if not stripped:
-                return []
-            if stripped.startswith("["):
-                parsed = json.loads(stripped)
-                if isinstance(parsed, list):
-                    return [str(item).strip() for item in parsed if str(item).strip()]
-            return [item.strip() for item in stripped.split(",") if item.strip()]
-        if isinstance(v, list):
-            return [str(item).strip() for item in v if str(item).strip()]
-        return []
+        return _parse_csv_or_json_list(v)
+
+    @property
+    def effective_google_client_ids(self) -> list[str]:
+        """Deduplicated non-placeholder Google OAuth Client IDs (Web/Android/iOS)."""
+        seen: set[str] = set()
+        ids: list[str] = []
+        for raw in (self.google_oauth_client_id, *self.google_oauth_client_ids):
+            cleaned = raw.strip()
+            if not cleaned or _is_placeholder_secret(cleaned) or cleaned in seen:
+                continue
+            seen.add(cleaned)
+            ids.append(cleaned)
+        return ids
 
     @model_validator(mode="after")
     def validate_production_constraints(self) -> "Settings":

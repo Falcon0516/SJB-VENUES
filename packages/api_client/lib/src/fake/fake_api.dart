@@ -830,6 +830,27 @@ class FakeApi
       );
 
   @override
+  Future<Result<GoogleOAuthConfigDto, AppFailure>>
+      getGoogleOAuthConfig() async {
+    await _pause();
+    return const Result.ok(GoogleOAuthConfigDto(enabled: false));
+  }
+
+  @override
+  Future<Result<TokenSessionDto, AppFailure>> exchangeGoogleToken({
+    String? idToken,
+    String? accessToken,
+    RenterType? renterType,
+    String? name,
+  }) =>
+      signInWithDevProvider(
+        provider: 'google',
+        identifier: 'renter.org@example.com',
+        renterType: renterType,
+        name: name,
+      );
+
+  @override
   Future<Result<void, AppFailure>> requestEmailOtp(String email) async {
     await _pause();
     return const Result.ok(null);

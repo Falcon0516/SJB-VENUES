@@ -68,8 +68,16 @@ final tokenStorageProvider = Provider<TokenStorage>(
   (ref) => SecureTokenStorage(),
 );
 
+final googleSignInClientProvider = Provider<GoogleOAuthSignInClient>(
+  (ref) => PluginGoogleOAuthSignInClient(),
+);
+
 final identityProvider = Provider<IdentityProvider>(
-  (ref) => DevIdentityProvider(ref.watch(authRepositoryProvider)),
+  (ref) => GoogleOAuthIdentityProvider(
+    authRepository: ref.watch(authRepositoryProvider),
+    env: ref.watch(appEnvProvider),
+    signInClient: ref.watch(googleSignInClientProvider),
+  ),
 );
 
 final authControllerProvider = NotifierProvider<AuthController, AuthState>(

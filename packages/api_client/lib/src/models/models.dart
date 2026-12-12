@@ -90,6 +90,23 @@ class TokenSessionDto {
 }
 
 @immutable
+class GoogleOAuthConfigDto {
+  const GoogleOAuthConfigDto({
+    required this.enabled,
+    this.clientId,
+  });
+
+  factory GoogleOAuthConfigDto.fromJson(Map<String, dynamic> json) =>
+      GoogleOAuthConfigDto(
+        enabled: (json['enabled'] as bool?) ?? false,
+        clientId: json['client_id'] as String?,
+      );
+
+  final bool enabled;
+  final String? clientId;
+}
+
+@immutable
 class StaffLoginChallengeDto {
   const StaffLoginChallengeDto({
     required this.twoFactorRequired,

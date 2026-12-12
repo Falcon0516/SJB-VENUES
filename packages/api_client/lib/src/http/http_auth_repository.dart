@@ -77,6 +77,36 @@ class HttpAuthRepository implements AuthRepository {
       });
 
   @override
+  Future<Result<GoogleOAuthConfigDto, AppFailure>> getGoogleOAuthConfig() =>
+      guardHttpCall(() async {
+        final res = await _authDio.get<dynamic>(
+          resolveV1Path(_authDio, '/auth/google/config'),
+        );
+        return GoogleOAuthConfigDto.fromJson(asJsonMap(res.data));
+      });
+
+  @override
+  Future<Result<TokenSessionDto, AppFailure>> exchangeGoogleToken({
+    String? idToken,
+    String? accessToken,
+    RenterType? renterType,
+    String? name,
+  }) =>
+      guardHttpCall(() async {
+        final res = await _authDio.post<dynamic>(
+          resolveV1Path(_authDio, '/auth/google'),
+          data: {
+            if (idToken != null && idToken.isNotEmpty) 'id_token': idToken,
+            if (accessToken != null && accessToken.isNotEmpty)
+              'access_token': accessToken,
+            if (renterType != null) 'renter_type': renterType.wireValue,
+            if (name != null) 'name': name,
+          },
+        );
+        return _captureSession(res.data);
+      });
+
+  @override
   Future<Result<void, AppFailure>> requestEmailOtp(String email) =>
       guardHttpCall(() async {
         await _authDio.post<dynamic>(

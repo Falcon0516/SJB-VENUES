@@ -6,7 +6,15 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 
 from email_validator import EmailNotValidError, validate_email
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, WithJsonSchema, field_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    WithJsonSchema,
+    field_validator,
+    model_validator,
+)
 
 from app.core.enums import RenterType
 from app.modules.invoices.tax import validate_gstin
@@ -48,6 +56,26 @@ class FirebaseAuthRequest(BaseModel):
     id_token: str = Field(min_length=5)
     renter_type: RenterType | None = None
     name: str | None = Field(default=None, min_length=1, max_length=200)
+
+
+class GoogleAuthConfigResponse(BaseModel):
+    enabled: bool
+    client_id: str | None = None
+
+
+class GoogleAuthRequest(BaseModel):
+    id_token: str | None = Field(default=None, min_length=10)
+    access_token: str | None = Field(default=None, min_length=10)
+    renter_type: RenterType | None = None
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+
+    @model_validator(mode="after")
+    def require_at_least_one_token(self) -> "GoogleAuthRequest":
+        if not (self.id_token and self.id_token.strip()) and not (
+            self.access_token and self.access_token.strip()
+        ):
+            raise ValueError("Either id_token or access_token must be provided.")
+        return self
 
 
 class EmailOtpRequest(BaseModel):

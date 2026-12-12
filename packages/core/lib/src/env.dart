@@ -80,6 +80,7 @@ class AppEnv {
     required this.environment,
     required this.authMode,
     required this.useFakeApi,
+    this.googleOauthClientId = '',
     this.sentryDsn = '',
     this.featureFlags = const <String, bool>{},
   });
@@ -94,6 +95,7 @@ class AppEnv {
     const rawEnv = String.fromEnvironment('ENV', defaultValue: 'local');
     const rawAuthMode = String.fromEnvironment('AUTH_MODE', defaultValue: 'dev');
     const rawFakeApi = bool.fromEnvironment('USE_FAKE_API', defaultValue: true);
+    const googleClientIdValue = String.fromEnvironment('GOOGLE_OAUTH_CLIENT_ID');
     const sentryDsnValue = String.fromEnvironment('SENTRY_DSN');
 
     return AppEnv(
@@ -101,6 +103,8 @@ class AppEnv {
       environment: AppEnvMode.fromWire(rawEnv),
       authMode: AuthMode.fromWire(rawAuthMode),
       useFakeApi: rawFakeApi,
+      googleOauthClientId:
+          googleClientIdValue.isEmpty ? '' : googleClientIdValue,
       sentryDsn: sentryDsnValue.isEmpty ? '' : sentryDsnValue,
       featureFlags: featureFlags,
     );
@@ -110,6 +114,7 @@ class AppEnv {
   final AppEnvMode environment;
   final AuthMode authMode;
   final bool useFakeApi;
+  final String googleOauthClientId;
   final String sentryDsn;
   final Map<String, bool> featureFlags;
 
