@@ -301,3 +301,103 @@ class PaymentFailureView extends StatelessWidget {
     );
   }
 }
+
+/// Calm confirmation-in-progress view shown when webhook delivery takes longer than polling.
+class PaymentPendingConfirmationView extends StatelessWidget {
+  const PaymentPendingConfirmationView({
+    required this.referenceCode,
+    required this.onRefreshStatus,
+    required this.onViewBooking,
+    super.key,
+  });
+
+  final String referenceCode;
+  final VoidCallback onRefreshStatus;
+  final VoidCallback onViewBooking;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.text;
+    final s = context.space;
+    final r = context.radii;
+
+    return SafeArea(
+      child: Center(
+        child: SingleChildScrollView(
+          padding: EdgeInsets.all(s.lg),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
+            child: LinenCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Container(
+                      width: 56,
+                      height: 56,
+                      decoration: BoxDecoration(
+                        color: c.brass100,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Center(
+                        child: AppIcon(
+                          AppIcons.clock,
+                          size: 26,
+                          color: c.brass500,
+                        ),
+                      ),
+                    ),
+                  ),
+                  SizedBox(height: s.md),
+                  Text('Confirmation in progress', style: t.h2),
+                  SizedBox(height: s.xs),
+                  Text(
+                    "Payment received. We're confirming your booking. You'll be notified.",
+                    style: t.body.withColor(c.inkMuted),
+                  ),
+                  SizedBox(height: s.md),
+                  Container(
+                    padding: EdgeInsets.all(s.sm),
+                    decoration: BoxDecoration(
+                      color: c.infoSoft,
+                      borderRadius: r.smBorder,
+                    ),
+                    child: Row(
+                      children: [
+                        AppIcon(AppIcons.shieldCheck, size: 16, color: c.info),
+                        SizedBox(width: s.xs),
+                        Expanded(
+                          child: Text(
+                            'Booking $referenceCode will unlock its QR pass and GST invoice automatically once gateway verification finishes.',
+                            style: t.caption.tabular,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  SizedBox(height: s.lg),
+                  AppPrimaryButton(
+                    label: 'Check confirmation status',
+                    leadingIcon: AppIcons.refresh,
+                    expanded: true,
+                    onPressed: onRefreshStatus,
+                  ),
+                  SizedBox(height: s.sm),
+                  AppSecondaryButton(
+                    label: 'View booking',
+                    leadingIcon: AppIcons.bookings,
+                    expanded: true,
+                    onPressed: onViewBooking,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

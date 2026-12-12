@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:venue_booking_app/bootstrap/app_bootstrap.dart';
 import 'package:venue_booking_app/features/bookings/data/booking_local_overlay.dart';
+import 'package:venue_booking_app/features/payments/data/gateway/razorpay_checkout_gateway.dart';
 import 'package:venue_booking_app/features/payments/data/payments_service.dart';
 import 'package:venue_booking_app/features/payments/models/payment_models.dart';
 
@@ -89,18 +90,24 @@ class PaymentController extends Notifier<PaymentFlowState> {
               paymentStatus == 'partially_refunded' ||
               paymentStatus == 'refunded' ||
               paymentStatus == 'authorized') {
-            final pollRes = await _service.pollUntilConfirmed(bookingId);
-            await pollRes.fold(
-              ok: (confirmed) async {
+            final outcome = await _service.pollConfirmationWithBackoff(bookingId);
+            switch (outcome) {
+              case PollConfirmedBooking(:final booking):
                 await _savePending(null);
                 state = PaymentFlowState(
                   phase: PaymentFlowPhase.succeeded,
-                  booking: confirmed,
+                  booking: booking,
                   conditionsAcknowledged: true,
                 );
-              },
-              err: (failure) async {
-                // Keep pending record so user never gets double-charged on retry.
+              case PollPendingConfirmation():
+                // Keep pending record; never show failed when payment may have succeeded.
+                state = PaymentFlowState(
+                  phase: PaymentFlowPhase.pendingConfirmation,
+                  booking: booking,
+                  conditionsAcknowledged: true,
+                  resumedFromInterruptedPayment: true,
+                );
+              case PollConfirmationFailure(:final failure):
                 state = PaymentFlowState(
                   phase: PaymentFlowPhase.failed,
                   booking: booking,
@@ -109,8 +116,7 @@ class PaymentController extends Notifier<PaymentFlowState> {
                   failureReason: failure.message,
                   error: failure,
                 );
-              },
-            );
+            }
             return;
           }
 
@@ -262,44 +268,87 @@ class PaymentController extends Notifier<PaymentFlowState> {
         );
       },
       ok: (_) async {
-        final pollRes = await _service.pollUntilConfirmed(booking.summary.id);
-        await pollRes.fold(
-          err: (failure) async {
+        final outcome =
+            await _service.pollConfirmationWithBackoff(booking.summary.id);
+        switch (outcome) {
+          case PollConfirmedBooking(:final booking):
+            await _savePending(null);
+            state = state.copyWith(
+              phase: PaymentFlowPhase.succeeded,
+              booking: booking,
+            );
+          case PollPendingConfirmation():
+            state = state.copyWith(
+              phase: PaymentFlowPhase.pendingConfirmation,
+            );
+          case PollConfirmationFailure(:final failure):
             state = state.copyWith(
               phase: PaymentFlowPhase.failed,
               failureReason: failure.message,
               error: failure,
             );
-          },
-          ok: (confirmed) async {
-            await _savePending(null);
-            state = state.copyWith(
-              phase: PaymentFlowPhase.succeeded,
-              booking: confirmed,
-            );
-          },
-        );
+        }
       },
     );
+  }
+
+  Future<void> handleGatewayResult(RazorpayCheckoutResult result) async {
+    switch (result) {
+      case RazorpayCheckoutSuccess(
+          :final paymentId,
+          :final orderId,
+          :final signature,
+        ):
+        await handleRazorpayCallback(
+          razorpayPaymentId: paymentId,
+          razorpaySignature: signature,
+          overrideOrderId: orderId,
+        );
+      case RazorpayCheckoutFailure(:final userMessage):
+        state = state.copyWith(
+          phase: PaymentFlowPhase.failed,
+          failureReason: userMessage,
+          error: PaymentFailure(message: userMessage),
+        );
+      case RazorpayCheckoutDismissed():
+        state = state.copyWith(
+          phase: PaymentFlowPhase.dismissed,
+          clearFailureReason: true,
+          clearError: true,
+        );
+      case RazorpayCheckoutExternalWallet(:final walletName):
+        final booking = state.booking;
+        if (booking == null) return;
+        state = state.copyWith(
+          phase: PaymentFlowPhase.confirmingWebhook,
+          selectedMethodLabel: walletName,
+          clearFailureReason: true,
+          clearError: true,
+        );
+        await _awaitWebhookConfirmation(booking.summary.id);
+    }
   }
 
   Future<void> handleRazorpayCallback({
     required String razorpayPaymentId,
     required String razorpaySignature,
+    String? overrideOrderId,
   }) async {
     final booking = state.booking;
     final order = state.order;
     if (booking == null || order == null) return;
 
     state = state.copyWith(
-      phase: PaymentFlowPhase.confirmingWebhook,
+      phase: PaymentFlowPhase.verifying,
       selectedMethodLabel: 'Razorpay Checkout',
       clearFailureReason: true,
       clearError: true,
     );
 
     final verifyRes = await _service.verifyRazorpayCallback(
-      orderId: order.orderId,
+      orderId: (overrideOrderId != null && overrideOrderId.isNotEmpty)
+          ? overrideOrderId
+          : order.orderId,
       paymentId: razorpayPaymentId,
       signature: razorpaySignature,
       booking: booking,
@@ -313,31 +362,68 @@ class PaymentController extends Notifier<PaymentFlowState> {
           error: failure,
         );
       },
-      ok: (_) async {
-        final pollRes = await _service.pollUntilConfirmed(booking.summary.id);
-        await pollRes.fold(
-          err: (failure) async {
-            state = state.copyWith(
-              phase: PaymentFlowPhase.failed,
-              failureReason: failure.message,
-              error: failure,
-            );
-          },
-          ok: (confirmed) async {
+      ok: (outcome) async {
+        state = state.copyWith(phase: PaymentFlowPhase.confirmingWebhook);
+        if (outcome.isCaptured) {
+          final immediate = await _service.loadBooking(booking.summary.id);
+          final detail = immediate.getOrNull;
+          if (detail != null &&
+              detail.summary.status == BookingStatus.confirmed) {
             await _savePending(null);
             state = state.copyWith(
               phase: PaymentFlowPhase.succeeded,
-              booking: confirmed,
+              booking: detail,
             );
-          },
-        );
+            return;
+          }
+        }
+        await _awaitWebhookConfirmation(booking.summary.id);
       },
     );
   }
 
+  Future<void> _awaitWebhookConfirmation(String bookingId) async {
+    final pollOutcome = await _service.pollConfirmationWithBackoff(bookingId);
+    switch (pollOutcome) {
+      case PollConfirmedBooking(:final booking):
+        await _savePending(null);
+        state = state.copyWith(
+          phase: PaymentFlowPhase.succeeded,
+          booking: booking,
+        );
+      case PollPendingConfirmation():
+        // Keep pending record intact; never surface "failed" if capture may have succeeded.
+        state = state.copyWith(
+          phase: PaymentFlowPhase.pendingConfirmation,
+          clearFailureReason: true,
+          clearError: true,
+        );
+      case PollConfirmationFailure(:final failure):
+        state = state.copyWith(
+          phase: PaymentFlowPhase.failed,
+          failureReason: failure.message,
+          error: failure,
+        );
+    }
+  }
+
+  Future<void> refreshPendingStatus() async {
+    final booking = state.booking;
+    if (booking == null) return;
+    final res = await _service.loadBooking(booking.summary.id);
+    final updated = res.getOrNull;
+    if (updated != null && updated.summary.status == BookingStatus.confirmed) {
+      await _savePending(null);
+      state = state.copyWith(
+        phase: PaymentFlowPhase.succeeded,
+        booking: updated,
+      );
+    }
+  }
+
   void cancelCheckoutModal() {
     if (state.phase == PaymentFlowPhase.checkoutOpen) {
-      state = state.copyWith(phase: PaymentFlowPhase.readyToPay);
+      state = state.copyWith(phase: PaymentFlowPhase.dismissed);
     }
   }
 

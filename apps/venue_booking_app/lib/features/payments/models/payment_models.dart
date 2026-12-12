@@ -142,9 +142,12 @@ enum PaymentFlowPhase {
   readyToPay,
   creatingOrder,
   checkoutOpen,
+  verifying,
   confirmingWebhook,
   succeeded,
   failed,
+  dismissed,
+  pendingConfirmation,
 }
 
 @immutable
@@ -168,6 +171,8 @@ class PaymentFlowState {
   final String? failureReason;
   final AppFailure? error;
   final String selectedMethodLabel;
+
+  bool get isTestModeKey => order?.keyId.startsWith('rzp_test_') ?? false;
 
   PaymentFlowState copyWith({
     PaymentFlowPhase? phase,
