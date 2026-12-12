@@ -107,6 +107,7 @@ jobs:
             sleep 2
           done
           $COMPOSE_CMD exec -T api alembic upgrade head
+          $COMPOSE_CMD exec -T nginx nginx -s reload || $COMPOSE_CMD restart nginx
           echo "Verifying nginx proxy health..."
           for i in $(seq 1 15); do
             if $COMPOSE_CMD exec -T nginx wget -q -O - http://127.0.0.1/healthz >/dev/null 2>&1; then
