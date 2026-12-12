@@ -72,48 +72,65 @@ jobs:
       (github.event_name == 'workflow_dispatch' && inputs.deploy_backend) ||
       (github.event_name != 'workflow_dispatch' && needs.changes.outputs.backend == 'true')
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - name: Pull, rebuild, migrate & restart via SSH
-        uses: appleboy/ssh-action@v1.2.0
-        with:
-          host: ${{ secrets.VPS_HOST }}
-          username: ${{ secrets.VPS_USER }}
-          key: ${{ secrets.VPS_SSH_KEY }}
-          command_timeout: 20m
-          script: |
-            set -euo pipefail
-            APP_DIR="${{ secrets.VPS_APP_DIR }}"
-            cd "$APP_DIR"
+        run: |
+          set -euo pipefail
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
 
-            git fetch origin main
-            git reset --hard origin/main
+          for attempt in 1 2 3; do
+            if ssh-keyscan -4 -T 10 -H "${{ secrets.VPS_HOST }}" >> ~/.ssh/known_hosts 2>/dev/null; then
+              break
+            fi
+            echo "ssh-keyscan attempt $attempt failed, retrying..."
+            sleep 5
+          done
 
-            mkdir -p www/renter www/staff www/downloads
+          SSH_OPTS="-4 -i ~/.ssh/id_deploy -o StrictHostKeyChecking=yes -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=4"
 
-            COMPOSE_CMD="docker compose --env-file .env -f infra/docker-compose.yml -f infra/docker-compose.vps.yml"
-            $COMPOSE_CMD up -d --build --remove-orphans
+          REMOTE_SCRIPT=$(cat <<'SCRIPT_EOF'
+          set -euo pipefail
+          cd "${{ secrets.VPS_APP_DIR }}"
+          git fetch origin main
+          git reset --hard origin/main
+          mkdir -p www/renter www/staff www/downloads
+          COMPOSE_CMD="docker compose --env-file .env -f infra/docker-compose.yml -f infra/docker-compose.vps.yml"
+          $COMPOSE_CMD up -d --build --remove-orphans
+          echo "Waiting for API container health..."
+          for i in $(seq 1 30); do
+            if $COMPOSE_CMD exec -T api python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz', timeout=3)" >/dev/null 2>&1; then
+              break
+            fi
+            sleep 2
+          done
+          $COMPOSE_CMD exec -T api alembic upgrade head
+          echo "Verifying nginx proxy health..."
+          for i in $(seq 1 15); do
+            if $COMPOSE_CMD exec -T nginx wget -q -O - http://127.0.0.1/healthz >/dev/null 2>&1; then
+              break
+            fi
+            sleep 2
+          done
+          $COMPOSE_CMD exec -T nginx wget -q -O - http://127.0.0.1/healthz
+          $COMPOSE_CMD exec -T nginx wget -q -O - http://127.0.0.1/readyz
+          docker image prune -f
+          SCRIPT_EOF
+          )
 
-            echo "Waiting for API container health..."
-            for i in $(seq 1 30); do
-              if $COMPOSE_CMD exec -T api python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz', timeout=3)" >/dev/null 2>&1; then
-                break
-              fi
-              sleep 2
-            done
+          for attempt in 1 2 3; do
+            if ssh $SSH_OPTS "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}" "bash -s" <<< "$REMOTE_SCRIPT"; then
+              rm -f ~/.ssh/id_deploy
+              exit 0
+            fi
+            echo "Deploy SSH attempt $attempt failed, retrying in 8s..."
+            sleep 8
+          done
 
-            $COMPOSE_CMD exec -T api alembic upgrade head
-
-            echo "Verifying nginx proxy health..."
-            for i in $(seq 1 15); do
-              if $COMPOSE_CMD exec -T nginx wget -q -O - http://127.0.0.1/healthz >/dev/null 2>&1; then
-                break
-              fi
-              sleep 2
-            done
-            $COMPOSE_CMD exec -T nginx wget -q -O - http://127.0.0.1/healthz
-            $COMPOSE_CMD exec -T nginx wget -q -O - http://127.0.0.1/readyz
-
-            docker image prune -f
+          rm -f ~/.ssh/id_deploy
+          exit 1
 
   deploy-web:
     name: Build & Deploy Flutter Web Apps
@@ -123,6 +140,7 @@ jobs:
       ((github.event_name == 'workflow_dispatch' && inputs.deploy_web) ||
       (github.event_name != 'workflow_dispatch' && needs.changes.outputs.flutter == 'true'))
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
 
@@ -161,26 +179,34 @@ jobs:
 
       - name: Sync Web bundles to VPS
         run: |
+          set -euo pipefail
           install -d -m 700 ~/.ssh
           printf '%s\n' "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/id_deploy
           chmod 600 ~/.ssh/id_deploy
-          ssh-keyscan -H "${{ secrets.VPS_HOST }}" >> ~/.ssh/known_hosts
 
-          SSH_CMD="ssh -i ~/.ssh/id_deploy -o StrictHostKeyChecking=yes"
+          for attempt in 1 2 3; do
+            if ssh-keyscan -4 -T 10 -H "${{ secrets.VPS_HOST }}" >> ~/.ssh/known_hosts 2>/dev/null; then
+              break
+            fi
+            sleep 5
+          done
+
+          SSH_CMD="ssh -4 -i ~/.ssh/id_deploy -o StrictHostKeyChecking=yes -o ConnectTimeout=20 -o ServerAliveInterval=15"
           APP_DIR="${{ secrets.VPS_APP_DIR }}"
 
-          $SSH_CMD "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}" \
-            "mkdir -p '$APP_DIR/www/renter' '$APP_DIR/www/staff'"
-
-          rsync -az --delete -e "$SSH_CMD" \
-            apps/venue_booking_app/build/web/ \
-            "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}:$APP_DIR/www/renter/"
-
-          rsync -az --delete -e "$SSH_CMD" \
-            apps/staff_console/build/web/ \
-            "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}:$APP_DIR/www/staff/"
+          for attempt in 1 2 3; do
+            if $SSH_CMD "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}" "mkdir -p '$APP_DIR/www/renter' '$APP_DIR/www/staff'" && \
+               rsync -az --delete -e "$SSH_CMD" apps/venue_booking_app/build/web/ "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}:$APP_DIR/www/renter/" && \
+               rsync -az --delete -e "$SSH_CMD" apps/staff_console/build/web/ "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}:$APP_DIR/www/staff/"; then
+              rm -f ~/.ssh/id_deploy
+              exit 0
+            fi
+            echo "Sync attempt $attempt failed, retrying in 8s..."
+            sleep 8
+          done
 
           rm -f ~/.ssh/id_deploy
+          exit 1
 
   build-apks:
     name: Build & Publish Android APKs
@@ -189,6 +215,7 @@ jobs:
       !failure() && !cancelled() &&
       needs.changes.outputs.apks == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -243,19 +270,29 @@ jobs:
 
       - name: Publish APKs to VPS /downloads/
         run: |
+          set -euo pipefail
           install -d -m 700 ~/.ssh
           printf '%s\n' "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/id_deploy
           chmod 600 ~/.ssh/id_deploy
-          ssh-keyscan -H "${{ secrets.VPS_HOST }}" >> ~/.ssh/known_hosts
 
-          SSH_CMD="ssh -i ~/.ssh/id_deploy -o StrictHostKeyChecking=yes"
+          for attempt in 1 2 3; do
+            if ssh-keyscan -4 -T 10 -H "${{ secrets.VPS_HOST }}" >> ~/.ssh/known_hosts 2>/dev/null; then
+              break
+            fi
+            sleep 5
+          done
+
+          SSH_CMD="ssh -4 -i ~/.ssh/id_deploy -o StrictHostKeyChecking=yes -o ConnectTimeout=20 -o ServerAliveInterval=15"
           APP_DIR="${{ secrets.VPS_APP_DIR }}"
 
-          $SSH_CMD "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}" \
-            "mkdir -p '$APP_DIR/www/downloads'"
-
-          rsync -az -e "$SSH_CMD" \
-            dist-apks/*.apk \
-            "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}:$APP_DIR/www/downloads/"
+          for attempt in 1 2 3; do
+            if $SSH_CMD "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}" "mkdir -p '$APP_DIR/www/downloads'" && \
+               rsync -az -e "$SSH_CMD" dist-apks/*.apk "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}:$APP_DIR/www/downloads/"; then
+              rm -f ~/.ssh/id_deploy
+              exit 0
+            fi
+            sleep 8
+          done
 
           rm -f ~/.ssh/id_deploy
+          exit 1
