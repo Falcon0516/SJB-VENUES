@@ -8,6 +8,7 @@ import 'package:venue_booking_app/features/booking_flow/models/booking_draft.dar
 import 'package:venue_booking_app/features/bookings/data/booking_file_actions.dart';
 import 'package:venue_booking_app/features/bookings/data/renter_bookings_service.dart';
 import 'package:venue_booking_app/features/payments/controllers/payment_controller.dart';
+import 'package:venue_booking_app/features/payments/data/gateway/razorpay_checkout_gateway.dart';
 import 'package:venue_booking_app/features/payments/models/payment_models.dart';
 import 'package:venue_booking_app/features/payments/presentation/widgets/mock_checkout_sheet.dart';
 import 'package:venue_booking_app/features/payments/presentation/widgets/payment_result_views.dart';
@@ -57,7 +58,13 @@ class _PaymentFlowPageState extends ConsumerState<PaymentFlowPage> {
     super.dispose();
   }
 
+  String _colorHex(Color color) {
+    final rgb = color.toARGB32() & 0xFFFFFF;
+    return '#${rgb.toRadixString(16).padLeft(6, '0').toUpperCase()}';
+  }
+
   Future<void> _launchCheckout() async {
+    final themeHex = _colorHex(context.colors.navy900);
     final ctrl = ref.read(paymentControllerProvider.notifier);
     final order = await ctrl.createOrder();
     if (order == null || !mounted) return;
@@ -73,46 +80,23 @@ class _PaymentFlowPageState extends ConsumerState<PaymentFlowPage> {
       return;
     }
 
-    // Razorpay provider bridge (native razorpay_flutter / web JS interop callback)
-    final confirmed = await AppDialog.show<bool>(
-      context,
-      title: 'Razorpay Checkout',
-      icon: AppIcons.card,
-      body: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Order ${order.orderId} ready for ${formatInrFromPaise(order.amountPaise)}.',
-            style: context.text.body,
-          ),
-          SizedBox(height: context.space.sm),
-          Text(
-            'Proceed to authorize UPI, card, or net banking via Razorpay (${order.keyId}).',
-            style: context.text.caption,
-          ),
-        ],
+    final gateway = ref.read(razorpayCheckoutGatewayProvider);
+    final result = await gateway.openCheckout(
+      RazorpayCheckoutRequest(
+        keyId: order.keyId,
+        orderId: order.orderId,
+        amountPaise: order.amountPaise,
+        currency: order.currency,
+        receipt: order.receipt,
+        description: 'Booking ${order.receipt}',
+        themeColorHex: themeHex,
+        prefillName: order.prefillName,
+        prefillEmail: order.prefillEmail,
+        prefillPhone: order.prefillPhone,
       ),
-      actions: [
-        AppSecondaryButton(
-          label: 'Cancel',
-          onPressed: () => Navigator.of(context).pop(false),
-        ),
-        AppPrimaryButton(
-          label: 'Authorize payment',
-          onPressed: () => Navigator.of(context).pop(true),
-        ),
-      ],
     );
     if (!mounted) return;
-    if (confirmed ?? false) {
-      await ctrl.handleRazorpayCallback(
-        razorpayPaymentId: 'pay_rzp_${order.orderId}',
-        razorpaySignature: 'sig_${order.orderId}',
-      );
-    } else {
-      ctrl.cancelCheckoutModal();
-    }
+    await ctrl.handleGatewayResult(result);
   }
 
   @override
@@ -190,7 +174,9 @@ class _PaymentFlowPageState extends ConsumerState<PaymentFlowPage> {
       );
     }
 
-    if (state.phase == PaymentFlowPhase.confirmingWebhook) {
+    if (state.phase == PaymentFlowPhase.verifying ||
+        state.phase == PaymentFlowPhase.confirmingWebhook) {
+      final isVerifying = state.phase == PaymentFlowPhase.verifying;
       return Scaffold(
         backgroundColor: c.ivory50,
         body: SafeArea(
@@ -203,16 +189,28 @@ class _PaymentFlowPageState extends ConsumerState<PaymentFlowPage> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
+                      if (state.isTestModeKey) ...[
+                        const StatusPill(
+                          label: 'Test Mode · No real money is charged',
+                          tone: StatusTone.brass,
+                          icon: AppIcons.shieldCheck,
+                        ),
+                        SizedBox(height: s.md),
+                      ],
                       const BrassArcIndicator(size: 40),
                       SizedBox(height: s.lg),
                       Text(
-                        'Confirming your payment',
+                        isVerifying
+                            ? 'Verifying payment'
+                            : 'Confirming your payment',
                         style: t.h2,
                         textAlign: TextAlign.center,
                       ),
                       SizedBox(height: s.xs),
                       Text(
-                        'Waiting for payment gateway verification before issuing your QR pass and GST invoice.',
+                        isVerifying
+                            ? 'Checking the payment gateway signature before confirming your booking.'
+                            : 'Waiting for payment gateway verification before issuing your QR pass and GST invoice.',
                         style: t.body.withColor(c.inkMuted),
                         textAlign: TextAlign.center,
                       ),
@@ -222,6 +220,19 @@ class _PaymentFlowPageState extends ConsumerState<PaymentFlowPage> {
               ),
             ),
           ),
+        ),
+      );
+    }
+
+    if (state.phase == PaymentFlowPhase.pendingConfirmation &&
+        state.booking != null) {
+      final b = state.booking!;
+      return Scaffold(
+        backgroundColor: c.ivory50,
+        body: PaymentPendingConfirmationView(
+          referenceCode: b.summary.referenceCode,
+          onRefreshStatus: ctrl.refreshPendingStatus,
+          onViewBooking: () => widget.onViewBooking(b.summary.id),
         ),
       );
     }
@@ -327,6 +338,59 @@ class _PaymentFlowPageState extends ConsumerState<PaymentFlowPage> {
                         : Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
+                              if (state.isTestModeKey) ...[
+                                Container(
+                                  padding: EdgeInsets.all(s.sm),
+                                  decoration: BoxDecoration(
+                                    color: c.brass100,
+                                    borderRadius: r.mdBorder,
+                                    border: Border.all(color: c.brass500),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      AppIcon(
+                                        AppIcons.shieldCheck,
+                                        size: 16,
+                                        color: c.brass500,
+                                      ),
+                                      SizedBox(width: s.xs),
+                                      Expanded(
+                                        child: Text(
+                                          'Test Mode · No real money is charged',
+                                          style: t.caption.semibold,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                SizedBox(height: s.md),
+                              ],
+                              if (state.phase == PaymentFlowPhase.dismissed) ...[
+                                Container(
+                                  padding: EdgeInsets.all(s.md),
+                                  decoration: BoxDecoration(
+                                    color: c.warningSoft,
+                                    borderRadius: r.mdBorder,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      AppIcon(
+                                        AppIcons.alert,
+                                        size: 18,
+                                        color: c.warning,
+                                      ),
+                                      SizedBox(width: s.sm),
+                                      Expanded(
+                                        child: Text(
+                                          'Checkout was closed before payment completed. Your hold is still active — tap Pay to resume.',
+                                          style: t.body,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                SizedBox(height: s.md),
+                              ],
                               if (state.resumedFromInterruptedPayment) ...[
                                 Container(
                                   padding: EdgeInsets.all(s.md),

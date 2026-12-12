@@ -1,5 +1,7 @@
 """Payments service: order creation with idempotency, client verification, mock checkout, and queries."""
 
+import hashlib
+import hmac
 import json
 import secrets
 import uuid
@@ -25,6 +27,7 @@ from app.core.enums import (
 )
 from app.core.errors import AppError
 from app.core.idempotency import IdempotencyStore, compute_request_hash
+from app.core.logging import get_logger
 from app.core.models.auth import User
 from app.core.models.bookings import Booking, BookingEvent
 from app.core.models.payments import Payment, Refund
@@ -33,7 +36,7 @@ from app.core.pagination import CursorPage, decode_cursor, encode_cursor
 from app.core.redis import get_redis_client
 from app.core.time import utc_now
 from app.modules.audit import service as audit_service
-from app.modules.payments import repository
+from app.modules.payments import reconcile, repository
 from app.modules.payments.refunds import RefundService
 from app.modules.payments.schemas import (
     CheckoutPayload,
@@ -46,6 +49,7 @@ from app.modules.payments.schemas import (
 )
 from app.modules.payments.webhooks import WebhookService
 
+logger = get_logger("app.modules.payments.service")
 TEMPLATES_DIR = Path(__file__).resolve().parents[2] / "templates"
 
 
@@ -203,8 +207,8 @@ async def create_payment_order(
             receipt=booking.reference,
             notes={
                 "booking_id": str(booking.id),
-                "booking_reference": booking.reference,
-                "user_id": str(user.id),
+                "booking_ref": booking.reference,
+                "env": settings.app_env.value,
             },
         )
 
@@ -294,17 +298,113 @@ async def create_payment_order(
             )
 
 
+async def _try_demo_verify_fallback(
+    db: AsyncSession,
+    redis: Redis,
+    settings: Settings,
+    adapters: AdapterRegistry,
+    *,
+    payment: Payment,
+    booking: Booking,
+    razorpay_payment_id: str,
+) -> None:
+    """When explicitly enabled in non-prod Test Mode, pull-verify capture via webhook handler."""
+    try:
+        fetched = await reconcile.fetch_provider_payment(adapters.payment, payment)
+    except Exception as exc:
+        logger.warning(
+            "payments.verify_fallback.fetch_failed",
+            payment_id=str(payment.id),
+            error_type=type(exc).__name__,
+        )
+        return
+
+    provider_status = str(fetched.get("status") or "").lower()
+    if provider_status != "captured":
+        logger.info(
+            "payments.verify_fallback.not_captured",
+            payment_id=str(payment.id),
+            provider_status=provider_status,
+        )
+        return
+
+    fetched_order_id = str(fetched.get("order_id") or "")
+    try:
+        fetched_amount = int(fetched.get("amount"))  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        fetched_amount = -1
+    fetched_currency = fetched.get("currency")
+
+    if (
+        fetched_order_id != (payment.razorpay_order_id or "")
+        or fetched_amount != payment.amount_paise
+        or (fetched_currency is not None and str(fetched_currency) != payment.currency)
+    ):
+        logger.warning(
+            "payments.verify_fallback.mismatch",
+            payment_id=str(payment.id),
+            expected_amount=payment.amount_paise,
+            fetched_amount=fetched_amount,
+        )
+        return
+
+    event_payload: dict[str, Any] = {
+        "entity": "event",
+        "account_id": "acc_demo_fallback",
+        "event": "payment.captured",
+        "contains": ["payment"],
+        "payload": {
+            "payment": {
+                "entity": {
+                    "id": str(fetched.get("id") or razorpay_payment_id),
+                    "order_id": payment.razorpay_order_id,
+                    "amount": payment.amount_paise,
+                    "currency": payment.currency,
+                    "status": "captured",
+                    "method": fetched.get("method") or "card",
+                }
+            }
+        },
+        "created_at": int(utc_now().timestamp()),
+    }
+    raw_body = json.dumps(event_payload, separators=(",", ":")).encode("utf-8")
+    webhook_secret = (
+        getattr(adapters.payment, "webhook_secret", None)
+        or settings.razorpay_webhook_secret
+    )
+    signature = hmac.new(
+        webhook_secret.encode("utf-8"),
+        raw_body,
+        hashlib.sha256,
+    ).hexdigest()
+
+    await WebhookService.handle_razorpay_webhook(
+        db,
+        redis,
+        settings,
+        adapters,
+        raw_body=raw_body,
+        signature=signature,
+        event_id_header=f"verify-fallback:{razorpay_payment_id}",
+    )
+    await db.refresh(payment)
+    await db.refresh(booking)
+
+
 async def verify_client_callback(
     db: AsyncSession,
     adapters: AdapterRegistry,
     *,
+    settings: Settings | None = None,
+    redis: Redis | None = None,
     user: User,
     order_id: str,
     payment_id: str,
     signature: str,
 ) -> VerifyPaymentResponse:
-    """Verify Checkout HMAC signature without marking paid (webhook remains source of truth)."""
-    payment = await repository.get_payment_by_order_id(db, order_id)
+    """Verify Checkout HMAC signature without marking paid unless demo fallback is enabled."""
+    target_settings = settings or get_settings()
+    payment = await repository.get_payment_by_order_id(db, order_id, for_update=True)
     if payment is None:
         raise AppError(ErrorCode.NOT_FOUND, "Payment order not found.", status_code=404)
 
@@ -319,7 +419,9 @@ async def verify_client_callback(
         )
 
     is_mock_shortcircuit = (
-        payment.provider == PaymentProviderType.MOCK.value and signature == "mock_ok"
+        target_settings.app_env == AppEnv.LOCAL
+        and payment.provider == PaymentProviderType.MOCK.value
+        and signature == "mock_ok"
     )
     if not is_mock_shortcircuit:
         valid = adapters.payment.verify_payment_signature(
@@ -335,9 +437,33 @@ async def verify_client_callback(
             )
 
     # Do NOT mark captured here; webhook is the source of truth!
-    if payment.status == PaymentStatus.CREATED.value:
-        payment.razorpay_payment_id = payment.razorpay_payment_id or payment_id
+    if payment.status in (
+        PaymentStatus.CREATED.value,
+        PaymentStatus.AUTHORIZED.value,
+        PaymentStatus.FAILED.value,
+    ):
+        if not payment.razorpay_payment_id or payment.razorpay_payment_id != payment_id:
+            payment.razorpay_payment_id = payment_id
         await db.commit()
+
+    if (
+        target_settings.effective_demo_verify_fallback
+        and payment.status
+        not in (
+            PaymentStatus.CAPTURED.value,
+            PaymentStatus.PARTIALLY_REFUNDED.value,
+            PaymentStatus.REFUNDED.value,
+        )
+    ):
+        await _try_demo_verify_fallback(
+            db,
+            redis or get_redis_client(),
+            target_settings,
+            adapters,
+            payment=payment,
+            booking=booking,
+            razorpay_payment_id=payment_id,
+        )
 
     client_status = (
         "captured"

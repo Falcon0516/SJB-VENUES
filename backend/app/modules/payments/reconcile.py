@@ -30,8 +30,11 @@ async def fetch_provider_payment(
         return dict(res)
 
     if isinstance(provider_adapter, RazorpayPaymentProvider) and payment.razorpay_payment_id:
-        fetched = await asyncio.to_thread(
-            provider_adapter.client.payment.fetch, payment.razorpay_payment_id
+        fetched = await asyncio.wait_for(
+            asyncio.to_thread(
+                provider_adapter.client.payment.fetch, payment.razorpay_payment_id
+            ),
+            timeout=provider_adapter.timeout_seconds,
         )
         return dict(fetched)
 

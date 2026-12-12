@@ -78,12 +78,16 @@ async def verify_client_payment(
     payload: VerifyPaymentRequest,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
+    redis: Redis = Depends(get_redis),
+    settings: Settings = Depends(get_settings),
     adapters: AdapterRegistry = Depends(get_adapters),
 ) -> VerifyPaymentResponse:
-    """Verify checkout callback HMAC signature (returns processing until webhook captures)."""
+    """Verify checkout callback HMAC signature (or pull-verify when demo fallback is enabled)."""
     return await service.verify_client_callback(
         db,
         adapters,
+        settings=settings,
+        redis=redis,
         user=user,
         order_id=payload.razorpay_order_id,
         payment_id=payload.razorpay_payment_id,

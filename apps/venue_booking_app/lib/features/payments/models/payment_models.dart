@@ -89,6 +89,7 @@ class PendingPaymentRecord {
     required this.orderId,
     required this.provider,
     required this.createdAtIso,
+    this.idempotencyKey,
   });
 
   factory PendingPaymentRecord.fromJson(Map<String, dynamic> json) =>
@@ -98,6 +99,7 @@ class PendingPaymentRecord {
         orderId: (json['order_id'] ?? '').toString(),
         provider: CheckoutProviderKind.fromWire(json['provider'] as String?),
         createdAtIso: (json['created_at_iso'] as String?) ?? '',
+        idempotencyKey: json['idempotency_key'] as String?,
       );
 
   final String bookingId;
@@ -105,6 +107,7 @@ class PendingPaymentRecord {
   final String orderId;
   final CheckoutProviderKind provider;
   final String createdAtIso;
+  final String? idempotencyKey;
 
   Map<String, dynamic> toJson() => {
         'booking_id': bookingId,
@@ -112,6 +115,8 @@ class PendingPaymentRecord {
         'order_id': orderId,
         'provider': provider.wireValue,
         'created_at_iso': createdAtIso,
+        if (idempotencyKey != null && idempotencyKey!.isNotEmpty)
+          'idempotency_key': idempotencyKey,
       };
 
   String encode() => jsonEncode(toJson());
@@ -137,9 +142,12 @@ enum PaymentFlowPhase {
   readyToPay,
   creatingOrder,
   checkoutOpen,
+  verifying,
   confirmingWebhook,
   succeeded,
   failed,
+  dismissed,
+  pendingConfirmation,
 }
 
 @immutable
@@ -163,6 +171,8 @@ class PaymentFlowState {
   final String? failureReason;
   final AppFailure? error;
   final String selectedMethodLabel;
+
+  bool get isTestModeKey => order?.keyId.startsWith('rzp_test_') ?? false;
 
   PaymentFlowState copyWith({
     PaymentFlowPhase? phase,

@@ -88,12 +88,15 @@ Future<void> showPaymentRefundDialog(
               if (!ctx.mounted) return;
               res.fold(
                 ok: (_) {
+                  ref.read(pendingRefundPaymentIdsProvider.notifier).update(
+                        (ids) => <String>{...ids, payment.id},
+                      );
                   ref.invalidate(paymentsTransactionsProvider);
                   Navigator.of(ctx).pop();
                   AppToast.show(
                     context,
                     message:
-                        'Refund of ${formatInrFromPaise(paise)} processed.',
+                        'Refund of ${formatInrFromPaise(paise)} submitted — processing at gateway.',
                     tone: AppToastTone.success,
                   );
                 },
@@ -500,6 +503,8 @@ class _PaymentsOverviewScreenState
                     PaymentsOverviewTab.transactions => canPaymentsView
                         ? _TransactionsSection(
                             transactionsAsync: transactionsAsync,
+                            pendingRefundIds:
+                                ref.watch(pendingRefundPaymentIdsProvider),
                             search: _search,
                             statusFilter: _statusFilter,
                             page: _page,
@@ -680,6 +685,7 @@ class _TransactionsSection extends StatelessWidget {
     required this.onStatusChanged,
     required this.onPageChanged,
     required this.onRetry,
+    this.pendingRefundIds = const <String>{},
     this.onOpenBooking,
     this.onIssueRefund,
   });
@@ -693,6 +699,7 @@ class _TransactionsSection extends StatelessWidget {
   final ValueChanged<PaymentStatus?> onStatusChanged;
   final ValueChanged<int> onPageChanged;
   final VoidCallback onRetry;
+  final Set<String> pendingRefundIds;
   final ValueChanged<String>? onOpenBooking;
   final ValueChanged<StaffPaymentRecord>? onIssueRefund;
 
@@ -802,10 +809,7 @@ class _TransactionsSection extends StatelessWidget {
                                     style: t.body.semibold.tabular,
                                   ),
                                 ),
-                                StatusPill(
-                                  label: _paymentStatusLabel(row.status),
-                                  tone: _paymentStatusTone(row.status),
-                                ),
+                                _buildRowStatusPill(row),
                               ],
                             ),
                             SizedBox(height: s.xs),
@@ -844,7 +848,8 @@ class _TransactionsSection extends StatelessWidget {
                                           onOpenBooking!(row.bookingId),
                                     ),
                                   if (onIssueRefund != null &&
-                                      row.status == PaymentStatus.captured)
+                                      row.status == PaymentStatus.captured &&
+                                      !_isPendingGatewayRefund(row))
                                     AppSecondaryButton(
                                       label: 'Refund',
                                       onPressed: () => onIssueRefund!(row),
@@ -945,10 +950,7 @@ class _TransactionsSection extends StatelessWidget {
                     cellBuilder: (_, row) => FittedBox(
                       fit: BoxFit.scaleDown,
                       alignment: Alignment.centerLeft,
-                      child: StatusPill(
-                        label: _paymentStatusLabel(row.status),
-                        tone: _paymentStatusTone(row.status),
-                      ),
+                      child: _buildRowStatusPill(row),
                     ),
                   ),
                   StaffTableColumn(
@@ -965,7 +967,8 @@ class _TransactionsSection extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     if (onIssueRefund != null &&
-                        row.status == PaymentStatus.captured)
+                        row.status == PaymentStatus.captured &&
+                        !_isPendingGatewayRefund(row))
                       AppIconButton(
                         icon: AppIcons.refund,
                         tooltip: 'Issue refund',
@@ -994,9 +997,26 @@ class _TransactionsSection extends StatelessWidget {
     );
   }
 
+  bool _isPendingGatewayRefund(StaffPaymentRecord row) =>
+      row.status == PaymentStatus.captured &&
+      pendingRefundIds.contains(row.id);
+
+  StatusPill _buildRowStatusPill(StaffPaymentRecord row) {
+    final pendingRefund = _isPendingGatewayRefund(row);
+    return StatusPill(
+      label: pendingRefund
+          ? 'Processing at gateway'
+          : _paymentStatusLabel(row.status),
+      tone: pendingRefund
+          ? StatusTone.warning
+          : _paymentStatusTone(row.status),
+    );
+  }
+
   void _showTransactionDialog(BuildContext context, StaffPaymentRecord row) {
     final s = context.space;
     final t = context.text;
+    final pendingRefund = _isPendingGatewayRefund(row);
     AppDialog.show<void>(
       context,
       icon: AppIcons.receipt,
@@ -1040,7 +1060,9 @@ class _TransactionsSection extends StatelessWidget {
           ),
           _KeyValueRow(
             label: 'Status',
-            value: _paymentStatusLabel(row.status),
+            value: pendingRefund
+                ? '${_paymentStatusLabel(row.status)} · Processing at gateway'
+                : _paymentStatusLabel(row.status),
           ),
           _KeyValueRow(
             label: 'Amount',
@@ -1057,7 +1079,9 @@ class _TransactionsSection extends StatelessWidget {
         ],
       ),
       actions: [
-        if (onIssueRefund != null && row.status == PaymentStatus.captured)
+        if (onIssueRefund != null &&
+            row.status == PaymentStatus.captured &&
+            !pendingRefund)
           AppDestructiveButton(
             label: 'Refund',
             onPressed: () {
