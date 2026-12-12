@@ -203,8 +203,8 @@ async def create_payment_order(
             receipt=booking.reference,
             notes={
                 "booking_id": str(booking.id),
-                "booking_reference": booking.reference,
-                "user_id": str(user.id),
+                "booking_ref": booking.reference,
+                "env": settings.app_env.value,
             },
         )
 
@@ -298,13 +298,15 @@ async def verify_client_callback(
     db: AsyncSession,
     adapters: AdapterRegistry,
     *,
+    settings: Settings | None = None,
     user: User,
     order_id: str,
     payment_id: str,
     signature: str,
 ) -> VerifyPaymentResponse:
     """Verify Checkout HMAC signature without marking paid (webhook remains source of truth)."""
-    payment = await repository.get_payment_by_order_id(db, order_id)
+    target_settings = settings or get_settings()
+    payment = await repository.get_payment_by_order_id(db, order_id, for_update=True)
     if payment is None:
         raise AppError(ErrorCode.NOT_FOUND, "Payment order not found.", status_code=404)
 
@@ -319,7 +321,9 @@ async def verify_client_callback(
         )
 
     is_mock_shortcircuit = (
-        payment.provider == PaymentProviderType.MOCK.value and signature == "mock_ok"
+        target_settings.app_env == AppEnv.LOCAL
+        and payment.provider == PaymentProviderType.MOCK.value
+        and signature == "mock_ok"
     )
     if not is_mock_shortcircuit:
         valid = adapters.payment.verify_payment_signature(
@@ -335,8 +339,13 @@ async def verify_client_callback(
             )
 
     # Do NOT mark captured here; webhook is the source of truth!
-    if payment.status == PaymentStatus.CREATED.value:
-        payment.razorpay_payment_id = payment.razorpay_payment_id or payment_id
+    if payment.status in (
+        PaymentStatus.CREATED.value,
+        PaymentStatus.AUTHORIZED.value,
+        PaymentStatus.FAILED.value,
+    ):
+        if not payment.razorpay_payment_id or payment.razorpay_payment_id != payment_id:
+            payment.razorpay_payment_id = payment_id
         await db.commit()
 
     client_status = (

@@ -111,10 +111,16 @@ class WebhookService:
         event_id = _extract_event_id(payload, raw_body, event_id_header)
         now = utc_now()
         body_hash = hashlib.sha256(raw_body).hexdigest()
+        raw_event_key = f"webhook:razorpay:{event_id}"
+        event_key = (
+            raw_event_key
+            if len(raw_event_key) <= 255
+            else f"webhook:razorpay:sha256:{hashlib.sha256(event_id.encode('utf-8')).hexdigest()}"
+        )
 
         claimed = await repository.try_claim_webhook_event(
             db,
-            event_key=f"webhook:razorpay:{event_id}",
+            event_key=event_key,
             request_hash=body_hash,
             now=now,
         )
@@ -167,6 +173,7 @@ class WebhookService:
 
             payment = await repository.get_payment_by_order_id(db, order_id, for_update=True)
             if payment is None:
+                logger.warning("webhook_unknown_order", webhook_event=event_name, order_id=order_id)
                 result["status"] = "ignored"
                 result["reason"] = "payment_order_not_found"
                 await db.commit()
@@ -176,6 +183,12 @@ class WebhookService:
                 db, payment.booking_id, for_update=True
             )
             if booking is None:
+                logger.warning(
+                    "webhook_missing_booking",
+                    webhook_event=event_name,
+                    order_id=order_id,
+                    payment_id=str(payment.id),
+                )
                 result["status"] = "ignored"
                 result["reason"] = "booking_not_found"
                 await db.commit()
@@ -196,7 +209,64 @@ class WebhookService:
                 await db.commit()
                 return result
 
-            rzp_pay_id = str(payment_entity.get("id") or f"pay_{order_id}")
+            entity_order_id = str(
+                payment_entity.get("order_id") or order_entity.get("id") or ""
+            )
+            raw_amount = (
+                payment_entity.get("amount")
+                if payment_entity.get("amount") is not None
+                else (
+                    order_entity.get("amount_paid")
+                    if order_entity.get("amount_paid") is not None
+                    else order_entity.get("amount")
+                )
+            )
+            raw_currency = payment_entity.get("currency") or order_entity.get("currency")
+            try:
+                captured_amount = int(raw_amount) if raw_amount is not None else None
+            except (TypeError, ValueError):
+                captured_amount = -1
+            currency_mismatch = (
+                raw_currency is not None
+                and str(raw_currency).strip().upper() != payment.currency.upper()
+            )
+            amount_mismatch = (
+                captured_amount is None or captured_amount != payment.amount_paise
+            )
+            order_mismatch = entity_order_id != (payment.razorpay_order_id or "")
+            if order_mismatch or amount_mismatch or currency_mismatch:
+                logger.warning(
+                    "webhook_payment_mismatch",
+                    webhook_event=event_name,
+                    payment_id=str(payment.id),
+                    expected_amount=payment.amount_paise,
+                    received_amount=captured_amount,
+                )
+                await audit_service.log(
+                    db,
+                    None,
+                    "payment.amount_mismatch",
+                    "payment",
+                    payment.id,
+                    after={
+                        "booking_id": str(booking.id),
+                        "expected_order_id": payment.razorpay_order_id,
+                        "received_order_id": entity_order_id,
+                        "expected_amount_paise": payment.amount_paise,
+                        "received_amount_paise": captured_amount,
+                        "expected_currency": payment.currency,
+                        "received_currency": str(raw_currency) if raw_currency is not None else None,
+                    },
+                )
+                await db.commit()
+                result["status"] = "mismatch"
+                result["payment_status"] = payment.status
+                result["booking_status"] = booking.status
+                return result
+
+            rzp_pay_id = str(
+                payment_entity.get("id") or payment.razorpay_payment_id or f"pay_{order_id}"
+            )
             payment.status = PaymentStatus.CAPTURED.value
             payment.razorpay_payment_id = rzp_pay_id
             payment.method = _normalize_method(payment_entity.get("method"))
@@ -343,6 +413,45 @@ class WebhookService:
                         publish_realtime=True,
                     )
                 )
+                result["payment_status"] = payment.status
+                result["booking_status"] = booking.status
+                result["invoice_number"] = invoice.number
+                return result
+
+            if booking.status == BookingStatus.CONFIRMED.value:
+                # Additional balance capture (e.g., reschedule balance) on an already-confirmed booking
+                db.add(
+                    BookingEvent(
+                        booking_id=booking.id,
+                        actor_id=booking.user_id,
+                        type=BookingEventType.PAYMENT_CAPTURED.value,
+                        from_status=booking.status,
+                        to_status=booking.status,
+                        note=f"Additional payment of {format_inr(payment.amount_paise)} captured ({payment.method}).",
+                        metadata_json={
+                            "payment_id": str(payment.id),
+                            "razorpay_payment_id": rzp_pay_id,
+                            "amount_paise": payment.amount_paise,
+                        },
+                    )
+                )
+                await audit_service.log(
+                    db,
+                    None,
+                    "payment.captured",
+                    "payment",
+                    payment.id,
+                    after={
+                        "booking_id": str(booking.id),
+                        "amount_paise": payment.amount_paise,
+                        "razorpay_payment_id": rzp_pay_id,
+                        "method": payment.method,
+                    },
+                )
+                invoice = await invoice_service.issue_for_payment(
+                    db, redis, settings, adapters, booking=booking, payment=payment
+                )
+                await db.commit()
                 result["payment_status"] = payment.status
                 result["booking_status"] = booking.status
                 result["invoice_number"] = invoice.number
