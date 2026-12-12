@@ -1,0 +1,54 @@
+name: sjb-venue-hub-vps
+
+services:
+  postgres:
+    ports: !override []
+
+  redis:
+    ports: !override []
+
+  minio:
+    ports: !override []
+
+  mailpit:
+    profiles: ["never"]
+    ports: !override []
+
+  api:
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2
+    ports: !override []
+    volumes: !override
+      - ../docs:/docs
+      - ../assets_src:/assets_src:ro
+      - ../tools:/tools:ro
+
+  worker:
+    volumes: !override
+      - ../assets_src:/assets_src:ro
+      - ../tools:/tools:ro
+
+  nginx:
+    profiles: !override []
+    ports: !override []
+    volumes: !override
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ../www/renter:/usr/share/nginx/html/renter:ro
+      - ../www/staff:/usr/share/nginx/html/staff:ro
+      - ../www/downloads:/usr/share/nginx/html/downloads:ro
+    networks:
+      - default
+      - gigbirds_default
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=gigbirds_default"
+      - "traefik.http.routers.sjb-https.rule=Host(`${SJB_DOMAIN:-sjb.187.127.150.33.sslip.io}`)"
+      - "traefik.http.routers.sjb-https.entrypoints=https"
+      - "traefik.http.routers.sjb-https.tls=true"
+      - "traefik.http.routers.sjb-https.tls.certresolver=le"
+      - "traefik.http.routers.sjb-http.rule=Host(`${SJB_DOMAIN:-sjb.187.127.150.33.sslip.io}`)"
+      - "traefik.http.routers.sjb-http.entrypoints=http"
+      - "traefik.http.services.sjb.loadbalancer.server.port=80"
+
+networks:
+  gigbirds_default:
+    external: true

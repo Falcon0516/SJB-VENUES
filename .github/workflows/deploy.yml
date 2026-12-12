@@ -1,0 +1,255 @@
+name: Deploy SJB Venue Hub to VPS
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      deploy_backend:
+        description: Rebuild & restart backend containers
+        type: boolean
+        default: true
+      deploy_web:
+        description: Build & deploy both Flutter Web apps
+        type: boolean
+        default: true
+      build_apks:
+        description: Build Android release APKs & publish to /downloads/
+        type: boolean
+        default: false
+
+concurrency:
+  group: deploy-sjb-venue-hub-vps
+  cancel-in-progress: false
+
+env:
+  SJB_DOMAIN: sjb.187.127.150.33.sslip.io
+  API_BASE_URL: https://sjb.187.127.150.33.sslip.io/api/v1
+  FLUTTER_VERSION: '3.47.7'
+
+jobs:
+  changes:
+    name: Detect Changed Components
+    runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.filter.outputs.backend }}
+      flutter: ${{ steps.filter.outputs.flutter }}
+      apks: ${{ steps.decide.outputs.apks }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            backend:
+              - 'backend/**'
+              - 'infra/**'
+              - 'tools/**'
+              - '.github/workflows/deploy.yml'
+            flutter:
+              - 'apps/**'
+              - 'packages/**'
+              - 'pubspec.*'
+              - '.github/workflows/deploy.yml'
+
+      - name: Determine APK build
+        id: decide
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" && "${{ inputs.build_apks }}" == "true" ]] || [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            echo "apks=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "apks=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  deploy-backend:
+    name: Rebuild & Deploy Backend Stack
+    needs: changes
+    if: >
+      (github.event_name == 'workflow_dispatch' && inputs.deploy_backend) ||
+      (github.event_name != 'workflow_dispatch' && needs.changes.outputs.backend == 'true')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pull, rebuild, migrate & restart via SSH
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          command_timeout: 20m
+          script: |
+            set -euo pipefail
+            APP_DIR="${{ secrets.VPS_APP_DIR }}"
+            cd "$APP_DIR"
+
+            git fetch origin main
+            git reset --hard origin/main
+
+            mkdir -p www/renter www/staff www/downloads
+
+            COMPOSE_CMD="docker compose --env-file .env -f infra/docker-compose.yml -f infra/docker-compose.vps.yml"
+            $COMPOSE_CMD up -d --build --remove-orphans
+
+            echo "Waiting for API container health..."
+            for i in $(seq 1 30); do
+              if $COMPOSE_CMD exec -T api python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz', timeout=3)" >/dev/null 2>&1; then
+                break
+              fi
+              sleep 2
+            done
+
+            $COMPOSE_CMD exec -T api alembic upgrade head
+
+            echo "Verifying nginx proxy health..."
+            $COMPOSE_CMD exec -T nginx wget -q -O - http://localhost/healthz
+            $COMPOSE_CMD exec -T nginx wget -q -O - http://localhost/readyz
+
+            docker image prune -f
+
+  deploy-web:
+    name: Build & Deploy Flutter Web Apps
+    needs: [changes, deploy-backend]
+    if: >
+      !failure() && !cancelled() &&
+      ((github.event_name == 'workflow_dispatch' && inputs.deploy_web) ||
+      (github.event_name != 'workflow_dispatch' && needs.changes.outputs.flutter == 'true'))
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Bootstrap workspace & l10n
+        run: |
+          flutter pub get
+          (cd apps/venue_booking_app && flutter gen-l10n)
+          (cd apps/staff_console && flutter gen-l10n)
+
+      - name: Build Renter Web (/)
+        working-directory: apps/venue_booking_app
+        run: |
+          flutter build web --release \
+            --base-href / \
+            --dart-define=API_BASE_URL=${{ env.API_BASE_URL }} \
+            --dart-define=USE_FAKE_API=false \
+            --dart-define=ENV=local \
+            --dart-define=AUTH_MODE=dev
+
+      - name: Build Staff Console Web (/staff/)
+        working-directory: apps/staff_console
+        run: |
+          flutter build web --release \
+            --base-href /staff/ \
+            --dart-define=API_BASE_URL=${{ env.API_BASE_URL }} \
+            --dart-define=USE_FAKE_API=false \
+            --dart-define=ENV=local \
+            --dart-define=AUTH_MODE=dev
+
+      - name: Sync Web bundles to VPS
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -H "${{ secrets.VPS_HOST }}" >> ~/.ssh/known_hosts
+
+          SSH_CMD="ssh -i ~/.ssh/id_deploy -o StrictHostKeyChecking=yes"
+          APP_DIR="${{ secrets.VPS_APP_DIR }}"
+
+          $SSH_CMD "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}" \
+            "mkdir -p '$APP_DIR/www/renter' '$APP_DIR/www/staff'"
+
+          rsync -az --delete -e "$SSH_CMD" \
+            apps/venue_booking_app/build/web/ \
+            "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}:$APP_DIR/www/renter/"
+
+          rsync -az --delete -e "$SSH_CMD" \
+            apps/staff_console/build/web/ \
+            "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}:$APP_DIR/www/staff/"
+
+          rm -f ~/.ssh/id_deploy
+
+  build-apks:
+    name: Build & Publish Android APKs
+    needs: [changes, deploy-backend]
+    if: >
+      !failure() && !cancelled() &&
+      needs.changes.outputs.apks == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Bootstrap workspace & l10n
+        run: |
+          flutter pub get
+          (cd apps/venue_booking_app && flutter gen-l10n)
+          (cd apps/staff_console && flutter gen-l10n)
+
+      - name: Build Renter APK
+        working-directory: apps/venue_booking_app
+        run: |
+          flutter build apk --release \
+            --dart-define=API_BASE_URL=${{ env.API_BASE_URL }} \
+            --dart-define=USE_FAKE_API=false \
+            --dart-define=ENV=local \
+            --dart-define=AUTH_MODE=dev
+
+      - name: Build Staff Console APK
+        working-directory: apps/staff_console
+        run: |
+          flutter build apk --release \
+            --dart-define=API_BASE_URL=${{ env.API_BASE_URL }} \
+            --dart-define=USE_FAKE_API=false \
+            --dart-define=ENV=local \
+            --dart-define=AUTH_MODE=dev
+
+      - name: Stage APKs
+        run: |
+          mkdir -p dist-apks
+          cp apps/venue_booking_app/build/app/outputs/flutter-apk/app-release.apk dist-apks/sjb-venue-booking.apk
+          cp apps/staff_console/build/app/outputs/flutter-apk/app-release.apk dist-apks/sjb-staff-console.apk
+
+      - name: Upload APK Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: sjb-android-apks
+          path: dist-apks/*.apk
+
+      - name: Publish APKs to VPS /downloads/
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -H "${{ secrets.VPS_HOST }}" >> ~/.ssh/known_hosts
+
+          SSH_CMD="ssh -i ~/.ssh/id_deploy -o StrictHostKeyChecking=yes"
+          APP_DIR="${{ secrets.VPS_APP_DIR }}"
+
+          $SSH_CMD "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}" \
+            "mkdir -p '$APP_DIR/www/downloads'"
+
+          rsync -az -e "$SSH_CMD" \
+            dist-apks/*.apk \
+            "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}:$APP_DIR/www/downloads/"
+
+          rm -f ~/.ssh/id_deploy
