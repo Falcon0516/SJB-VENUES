@@ -68,6 +68,12 @@ class PaymentController extends Notifier<PaymentFlowState> {
           );
           return;
         }
+        if (booking.summary.status == BookingStatus.cancelled ||
+            booking.summary.status == BookingStatus.expired ||
+            booking.summary.status == BookingStatus.rejected ||
+            booking.summary.status == BookingStatus.completed) {
+          await _savePending(null);
+        }
 
         // Check if app was closed mid-payment for this booking.
         final pending = readInterruptedPayment();
@@ -77,6 +83,37 @@ class PaymentController extends Notifier<PaymentFlowState> {
             booking: booking,
             resumedFromInterruptedPayment: true,
           );
+          final paymentStatusRes = await _service.loadPaymentStatus(pending.paymentId);
+          final paymentStatus = paymentStatusRes.getOrNull?.toLowerCase();
+          if (paymentStatus == 'captured' ||
+              paymentStatus == 'partially_refunded' ||
+              paymentStatus == 'refunded' ||
+              paymentStatus == 'authorized') {
+            final pollRes = await _service.pollUntilConfirmed(bookingId);
+            await pollRes.fold(
+              ok: (confirmed) async {
+                await _savePending(null);
+                state = PaymentFlowState(
+                  phase: PaymentFlowPhase.succeeded,
+                  booking: confirmed,
+                  conditionsAcknowledged: true,
+                );
+              },
+              err: (failure) async {
+                // Keep pending record so user never gets double-charged on retry.
+                state = PaymentFlowState(
+                  phase: PaymentFlowPhase.failed,
+                  booking: booking,
+                  conditionsAcknowledged: true,
+                  resumedFromInterruptedPayment: true,
+                  failureReason: failure.message,
+                  error: failure,
+                );
+              },
+            );
+            return;
+          }
+
           final pollRes = await _service.pollUntilConfirmed(
             bookingId,
             maxAttempts: 2,
@@ -91,7 +128,7 @@ class PaymentController extends Notifier<PaymentFlowState> {
               );
             },
             err: (_) async {
-              // Still unpaid — return cleanly to checkout step with resume banner.
+              // Still unpaid — return cleanly to checkout step keeping pending key for retry.
               state = _initialReadyState(booking, resumed: true);
             },
           );
@@ -154,9 +191,17 @@ class PaymentController extends Notifier<PaymentFlowState> {
       clearFailureReason: true,
     );
 
+    final existingPending = readInterruptedPayment();
+    final reusableKey = (existingPending != null &&
+            existingPending.bookingId == booking.summary.id &&
+            existingPending.idempotencyKey != null &&
+            existingPending.idempotencyKey!.isNotEmpty)
+        ? existingPending.idempotencyKey!
+        : newIdempotencyKey();
+
     final res = await _service.createPaymentOrder(
       booking: booking,
-      idempotencyKey: newIdempotencyKey(),
+      idempotencyKey: reusableKey,
     );
 
     return res.fold(
@@ -176,6 +221,7 @@ class PaymentController extends Notifier<PaymentFlowState> {
             orderId: order.orderId,
             provider: order.provider,
             createdAtIso: DateTime.now().toUtc().toIso8601String(),
+            idempotencyKey: reusableKey,
           ),
         );
         state = state.copyWith(
@@ -186,6 +232,8 @@ class PaymentController extends Notifier<PaymentFlowState> {
       },
     );
   }
+
+  Future<void> clearPendingPayment() => _savePending(null);
 
   Future<void> handleMockOutcome(MockCheckoutOutcome outcome) async {
     final booking = state.booking;
@@ -207,7 +255,6 @@ class PaymentController extends Notifier<PaymentFlowState> {
 
     await mockRes.fold(
       err: (failure) async {
-        await _savePending(null);
         state = state.copyWith(
           phase: PaymentFlowPhase.failed,
           failureReason: failure.message,
@@ -260,7 +307,6 @@ class PaymentController extends Notifier<PaymentFlowState> {
 
     await verifyRes.fold(
       err: (failure) async {
-        await _savePending(null);
         state = state.copyWith(
           phase: PaymentFlowPhase.failed,
           failureReason: failure.message,

@@ -80,17 +80,43 @@ class PaymentsService {
     }
 
     try {
-      final dio = _ref.read(dioProvider);
-      final resp = await dio.post<Map<String, dynamic>>(
-        '/payments/orders',
-        data: {
-          'booking_id': booking.summary.id,
-          'idempotency_key': idempotencyKey,
-        },
+      final api = SjbApiClient(_ref.read(dioProvider));
+      final orderResp = await api.paymentsOrdersCreate(
+        body: CreateOrderRequest(bookingId: booking.summary.id),
+        idempotencyKey: idempotencyKey,
       );
+      final prefill = orderResp.checkout.prefill;
       return Result.ok(
-        PaymentOrderInfo.fromJson(resp.data ?? const <String, dynamic>{}),
+        PaymentOrderInfo(
+          paymentId: orderResp.paymentId,
+          bookingId: orderResp.bookingId,
+          provider: CheckoutProviderKind.fromWire(orderResp.checkout.provider),
+          orderId: orderResp.checkout.orderId,
+          keyId: orderResp.checkout.keyId,
+          amountPaise: orderResp.checkout.amountPaise,
+          currency: orderResp.checkout.currency,
+          receipt: orderResp.checkout.receipt,
+          checkoutUrl: orderResp.checkout.checkoutUrl,
+          prefillName: prefill?['name'] as String?,
+          prefillEmail: prefill?['email'] as String?,
+          prefillPhone: prefill?['phone'] as String?,
+        ),
       );
+    } on AppFailure catch (failure) {
+      return Result.err(failure);
+    } catch (_) {
+      return const Result.err(NetworkFailure());
+    }
+  }
+
+  Future<Result<String?, AppFailure>> loadPaymentStatus(String paymentId) async {
+    if (_useFake || paymentId.trim().isEmpty) {
+      return const Result.ok(null);
+    }
+    try {
+      final api = SjbApiClient(_ref.read(dioProvider));
+      final detail = await api.paymentsPaymentIdGet(paymentId: paymentId);
+      return Result.ok(detail.status);
     } on AppFailure catch (failure) {
       return Result.err(failure);
     } catch (_) {
