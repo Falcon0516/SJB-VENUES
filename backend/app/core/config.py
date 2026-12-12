@@ -1,6 +1,8 @@
 """Application settings loaded from environment variables."""
 
 import json
+import logging
+import re
 from functools import lru_cache
 from typing import Annotated, Any
 
@@ -18,6 +20,33 @@ from app.core.enums import (
 )
 
 DEFAULT_DEV_SECRET = "local-dev-secret-key-change-in-production-minimum-32-bytes"
+_RAZORPAY_KEY_ID_RE = re.compile(r"^rzp_(test|live)_[A-Za-z0-9]+$")
+_MIN_WEBHOOK_SECRET_LEN = 16
+_config_logger = logging.getLogger("app.core.config")
+
+
+def mask_razorpay_key_id(key_id: str) -> str:
+    """Return a masked Razorpay key ID (e.g. rzp_test_****abcd) safe for logs."""
+    cleaned = key_id.strip()
+    if not cleaned:
+        return "UNSET"
+    match = _RAZORPAY_KEY_ID_RE.match(cleaned)
+    if match:
+        prefix = f"rzp_{match.group(1)}_"
+        tail = cleaned[-4:] if len(cleaned) >= 4 else cleaned
+        return f"{prefix}****{tail}"
+    if len(cleaned) <= 4:
+        return "****"
+    return f"****{cleaned[-4:]}"
+
+
+def _is_placeholder_secret(value: str) -> bool:
+    cleaned = value.strip()
+    return (
+        not cleaned
+        or "REPLACE_ME" in cleaned.upper()
+        or cleaned.endswith("_local_mock")
+    )
 
 
 class Settings(BaseSettings):
@@ -72,6 +101,7 @@ class Settings(BaseSettings):
     razorpay_key_id: str = "rzp_test_local_mock"
     razorpay_key_secret: str = "rzp_secret_local_mock"
     razorpay_webhook_secret: str = "rzp_webhook_local_mock"
+    razorpay_demo_verify_fallback: bool = False
 
     sms_provider: SMSProviderType = SMSProviderType.CONSOLE
     sms_provider_api_key: str = ""
@@ -142,10 +172,144 @@ class Settings(BaseSettings):
                 raise ValueError("PUSH_PROVIDER=log is forbidden in production.")
             if self.email_provider == EmailProviderType.SMTP and self.smtp_host == "mailpit":
                 raise ValueError("Mailpit SMTP is forbidden in production.")
+
+        if self.razorpay_demo_verify_fallback and (
+            self.app_env == AppEnv.PRODUCTION or self.razorpay_mode == "live"
+        ):
+            raise ValueError(
+                "RAZORPAY_DEMO_VERIFY_FALLBACK=true is forbidden when APP_ENV=production "
+                "or when using live Razorpay keys (rzp_live_*)."
+            )
+
+        if self.payment_provider == PaymentProviderType.RAZORPAY:
+            using_all_legacy_mock_defaults = (
+                self.razorpay_key_id == "rzp_test_local_mock"
+                and self.razorpay_key_secret == "rzp_secret_local_mock"
+                and self.razorpay_webhook_secret == "rzp_webhook_local_mock"
+            )
+            if not using_all_legacy_mock_defaults:
+                validate_razorpay_config(self)
+            elif self.app_env != AppEnv.PRODUCTION and self.razorpay_demo_verify_fallback:
+                _config_logger.warning(
+                    "RAZORPAY_DEMO_VERIFY_FALLBACK=true is enabled in non-production mode."
+                )
         return self
+
+    @property
+    def razorpay_mode(self) -> str:
+        """Derived payment mode: 'mock', 'test', or 'live' (or 'invalid')."""
+        if self.payment_provider == PaymentProviderType.MOCK:
+            return "mock"
+        match = _RAZORPAY_KEY_ID_RE.match(self.razorpay_key_id.strip())
+        if match:
+            return match.group(1)
+        return "invalid"
+
+    @property
+    def masked_razorpay_key_id(self) -> str:
+        """Return masked Razorpay key ID for safe logs and preflight output."""
+        if self.payment_provider == PaymentProviderType.MOCK:
+            return "MOCK"
+        return mask_razorpay_key_id(self.razorpay_key_id)
+
+    @property
+    def effective_demo_verify_fallback(self) -> bool:
+        """True only when fallback is enabled in non-production test mode."""
+        return (
+            self.razorpay_demo_verify_fallback
+            and self.app_env != AppEnv.PRODUCTION
+            and self.payment_provider == PaymentProviderType.RAZORPAY
+            and self.razorpay_mode == "test"
+        )
+
+    def payment_summary_line(self) -> str:
+        """Non-secret startup summary for payments configuration."""
+        webhook_state = (
+            "MOCK"
+            if self.payment_provider == PaymentProviderType.MOCK
+            else ("UNSET" if _is_placeholder_secret(self.razorpay_webhook_secret) else "SET")
+        )
+        return (
+            f"payments: provider={self.payment_provider.value} "
+            f"mode={self.razorpay_mode.upper()} "
+            f"key={self.masked_razorpay_key_id} "
+            f"webhook_secret={webhook_state} "
+            f"env={self.app_env.value}"
+        )
+
+
+def validate_razorpay_config(settings: Settings) -> str:
+    """Validate Razorpay settings fail-closed at startup without echoing secret values.
+
+    Returns derived mode ('mock', 'test', or 'live').
+    """
+    if settings.razorpay_demo_verify_fallback and (
+        settings.app_env == AppEnv.PRODUCTION or settings.razorpay_mode == "live"
+    ):
+        raise ValueError(
+            "RAZORPAY_DEMO_VERIFY_FALLBACK=true is forbidden when APP_ENV=production "
+            "or with live Razorpay keys (rzp_live_*)."
+        )
+
+    if settings.payment_provider == PaymentProviderType.MOCK:
+        if settings.razorpay_demo_verify_fallback:
+            _config_logger.warning(
+                "STARTUP WARNING: RAZORPAY_DEMO_VERIFY_FALLBACK=true is enabled (inactive in mock mode)."
+            )
+        return "mock"
+
+    key_id = settings.razorpay_key_id.strip()
+    key_secret = settings.razorpay_key_secret.strip()
+    webhook_secret = settings.razorpay_webhook_secret.strip()
+
+    if _is_placeholder_secret(key_id):
+        raise ValueError(
+            "RAZORPAY_KEY_ID must be set to a non-placeholder key when PAYMENT_PROVIDER=razorpay."
+        )
+    match = _RAZORPAY_KEY_ID_RE.match(key_id)
+    if match is None:
+        raise ValueError(
+            "RAZORPAY_KEY_ID must match ^rzp_(test|live)_[A-Za-z0-9]+$ when PAYMENT_PROVIDER=razorpay."
+        )
+    mode = match.group(1)
+
+    if _is_placeholder_secret(key_secret):
+        raise ValueError(
+            "RAZORPAY_KEY_SECRET must be set to a non-placeholder secret when PAYMENT_PROVIDER=razorpay."
+        )
+    if _is_placeholder_secret(webhook_secret):
+        raise ValueError(
+            "RAZORPAY_WEBHOOK_SECRET must be set to a non-placeholder secret when PAYMENT_PROVIDER=razorpay."
+        )
+    if len(webhook_secret) < _MIN_WEBHOOK_SECRET_LEN:
+        raise ValueError(
+            f"RAZORPAY_WEBHOOK_SECRET must be at least {_MIN_WEBHOOK_SECRET_LEN} characters long."
+        )
+    if webhook_secret == key_secret:
+        raise ValueError(
+            "RAZORPAY_WEBHOOK_SECRET must differ from RAZORPAY_KEY_SECRET."
+        )
+
+    if settings.app_env in (AppEnv.LOCAL, AppEnv.STAGING) and mode == "live":
+        raise ValueError(
+            "RAZORPAY_KEY_ID with rzp_live_ prefix is forbidden when APP_ENV is local or staging."
+        )
+    if settings.app_env == AppEnv.PRODUCTION and mode == "test":
+        _config_logger.warning(
+            "STARTUP WARNING: PAYMENT_PROVIDER=razorpay is running with TEST keys (rzp_test_*) "
+            "while APP_ENV=production. Ensure this is an intentional public demo deployment."
+        )
+    if settings.razorpay_demo_verify_fallback:
+        _config_logger.warning(
+            "STARTUP WARNING: RAZORPAY_DEMO_VERIFY_FALLBACK=true is enabled (dev/staging only)."
+        )
+    return mode
 
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
-    """Return cached application settings."""
-    return Settings()
+    """Return cached application settings and validate runtime payment config."""
+    settings = Settings()
+    validate_razorpay_config(settings)
+    _config_logger.info(settings.payment_summary_line())
+    return settings

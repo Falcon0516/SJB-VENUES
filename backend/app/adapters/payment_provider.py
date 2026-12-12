@@ -8,7 +8,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any
 
-from app.core.config import Settings
+from app.core.config import Settings, validate_razorpay_config
 from app.core.enums import PaymentProviderType
 
 
@@ -211,6 +211,7 @@ class RazorpayPaymentProvider(PaymentProviderAdapter):
 
 
 def build_payment_provider(settings: Settings) -> PaymentProviderAdapter:
+    validate_razorpay_config(settings)
     if settings.payment_provider == PaymentProviderType.MOCK:
         return MockPaymentProvider(settings.razorpay_key_secret, settings.razorpay_webhook_secret)
     return RazorpayPaymentProvider(
