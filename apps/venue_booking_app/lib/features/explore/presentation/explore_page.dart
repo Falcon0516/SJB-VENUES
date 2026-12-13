@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui';
 
 import 'package:api_client/api_client.dart';
@@ -15,6 +16,7 @@ import 'package:venue_booking_app/features/explore/data/explore_repository.dart'
 import 'package:venue_booking_app/features/explore/domain/explore_models.dart';
 import 'package:venue_booking_app/features/explore/presentation/explore_providers.dart';
 import 'package:venue_booking_app/features/explore/presentation/widgets/explore_filter_sheet.dart';
+import 'package:venue_booking_app/features/notifications/notifications.dart';
 import 'package:venue_booking_app/features/profile/controllers/profile_controller.dart';
 import 'package:venue_booking_app/features/splash/splash.dart';
 import 'package:venue_booking_app/features/venues/domain/venue_media_resolver.dart';
@@ -113,7 +115,11 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
       ..invalidate(exploreFeedProvider)
       ..invalidate(exploreBannersProvider)
       ..invalidate(publicSettingsProvider)
-      ..invalidate(upcomingBookingProvider);
+      ..invalidate(upcomingBookingProvider)
+      ..invalidate(unreadNotificationCountProvider);
+    unawaited(
+      ref.read(notificationsControllerProvider.notifier).refreshSilently(),
+    );
     await ref.read(exploreFeedProvider.future).catchError(
           (_) => const ExploreFeedResult(
             venues: [],

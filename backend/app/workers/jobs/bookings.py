@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.registry import AdapterRegistry, get_adapters
+from app.core.config import get_settings
 from app.core.database import get_session_factory
 from app.core.enums import (
     BookingEventType,
@@ -25,6 +26,7 @@ from app.core.models.auth import User
 from app.core.models.bookings import Booking, BookingEvent
 from app.core.models.content import NotificationLog
 from app.core.models.payments import Deposit
+from app.core.models.venues import Venue
 from app.core.redis import get_redis_client
 from app.core.time import ensure_utc, utc_now
 from app.modules.audit import service as audit_service
@@ -34,6 +36,7 @@ from app.modules.bookings.state_machine import (
     TransitionContext,
     assert_transition,
 )
+from app.modules.notifications import service as notification_service
 from app.modules.settings import service as settings_service
 
 logger = get_logger(__name__)
@@ -494,43 +497,118 @@ async def run_deliver_delayed_notification(
         return False
 
     data = json.loads(raw)
-    await redis.set(f"{pricing_bridge.NOTIF_DELIVERED_PREFIX}{cancel_token_id}", "1", ex=300)
+    log_row: NotificationLog | None = None
+    if data.get("log_id"):
+        try:
+            log_id = uuid.UUID(str(data["log_id"]))
+            log_row = (
+                await db.execute(select(NotificationLog).where(NotificationLog.id == log_id))
+            ).scalar_one_or_none()
+        except ValueError:
+            log_row = None
 
-    log_id = uuid.UUID(str(data["log_id"]))
-    log_row = (
-        await db.execute(select(NotificationLog).where(NotificationLog.id == log_id))
-    ).scalar_one_or_none()
     if log_row is not None and log_row.status == NotificationDeliveryStatus.SKIPPED.value:
         return False
 
-    recipient_email = data.get("recipient_email")
-    subject = str(data.get("subject", "Booking update"))
-    body = str(data.get("body", ""))
+    await redis.set(f"{pricing_bridge.NOTIF_DELIVERED_PREFIX}{cancel_token_id}", "1", ex=300)
+
+    event_val = str(data.get("event") or NotificationEvent.APPROVED_PAY_NOW.value)
+    user_id = uuid.UUID(str(data["user_id"])) if data.get("user_id") else None
+    booking_id = uuid.UUID(str(data["booking_id"])) if data.get("booking_id") else None
+    venue_id = uuid.UUID(str(data["venue_id"])) if data.get("venue_id") else None
+    target_roles = data.get("target_roles") if isinstance(data.get("target_roles"), list) else None
+    context = (
+        dict(data["context"])
+        if isinstance(data.get("context"), dict)
+        else {
+            "subject": str(data.get("subject", "Booking update")),
+            "body": str(data.get("body", "")),
+            "reason": str(data.get("body", "")),
+        }
+    )
+
     delivered = False
-
-    if recipient_email:
-        try:
-            res = await adapters.email.send_email(
-                to=str(recipient_email),
-                subject=subject,
-                body_text=body,
-            )
-            if log_row is not None:
-                log_row.status = NotificationDeliveryStatus.SENT.value
-                log_row.provider_message_id = res.message_id
-                log_row.sent_at = utc_now()
+    logs: list[NotificationLog] = []
+    try:
+        logs = await notification_service.dispatch_event(
+            db,
+            redis,
+            adapters,
+            event=event_val,
+            user_id=user_id,
+            booking_id=booking_id,
+            venue_id=venue_id,
+            target_roles=target_roles,
+            context=context,
+        )
+        if logs:
             delivered = True
-        except Exception as exc:
-            if log_row is not None:
-                log_row.status = NotificationDeliveryStatus.FAILED.value
-                log_row.error_message = str(exc)
+    except Exception:
+        logger.exception("delayed_dispatch_event_failed", cancel_token_id=cancel_token_id)
 
-    recipient_phone = data.get("recipient_phone")
-    if recipient_phone:
-        try:
-            await adapters.sms.send_sms(phone=str(recipient_phone), message=body)
-        except Exception:
-            logger.warning("delayed_sms_failed", cancel_token_id=cancel_token_id)
+    if booking_id is not None:
+        booking = (
+            await db.execute(select(Booking).where(Booking.id == booking_id))
+        ).scalar_one_or_none()
+        if booking is not None:
+            venue = (
+                await db.execute(select(Venue).where(Venue.id == booking.venue_id))
+            ).scalar_one_or_none()
+            renter = (
+                await db.execute(select(User).where(User.id == booking.user_id))
+            ).scalar_one_or_none()
+            if venue is not None:
+                status_label = str(
+                    data.get("hod_status_label")
+                    or {
+                        NotificationEvent.APPROVED_PAY_NOW.value: "Approved",
+                        NotificationEvent.REJECTED.value: "Rejected",
+                        NotificationEvent.CANCELLED.value: "Cancelled",
+                        NotificationEvent.NEEDS_CHANGES.value: "Changes Requested",
+                    }.get(event_val, event_val.replace("_", " ").title())
+                )
+                try:
+                    await notification_service.dispatch_hod_sms_alert(
+                        db,
+                        adapters,
+                        redis,
+                        get_settings(),
+                        booking=booking,
+                        venue=venue,
+                        renter=renter,
+                        event=event_val,
+                        status_label=status_label,
+                    )
+                except Exception:
+                    logger.warning("delayed_hod_sms_failed", cancel_token_id=cancel_token_id)
+
+    if not logs:
+        recipient_email = data.get("recipient_email")
+        subject = str(data.get("subject", "Booking update"))
+        body = str(data.get("body", ""))
+        if recipient_email:
+            try:
+                res = await adapters.email.send_email(
+                    to=str(recipient_email),
+                    subject=subject,
+                    body_text=body,
+                )
+                if log_row is not None:
+                    log_row.status = NotificationDeliveryStatus.SENT.value
+                    log_row.provider_message_id = res.message_id
+                    log_row.sent_at = utc_now()
+                delivered = True
+            except Exception as exc:
+                if log_row is not None:
+                    log_row.status = NotificationDeliveryStatus.FAILED.value
+                    log_row.error_message = str(exc)
+    elif log_row is not None:
+        log_row.status = NotificationDeliveryStatus.SENT.value
+        log_row.provider_message_id = next(
+            (item.provider_message_id for item in logs if item.provider_message_id),
+            f"dispatched:{cancel_token_id}",
+        )
+        log_row.sent_at = utc_now()
 
     await db.commit()
     return delivered

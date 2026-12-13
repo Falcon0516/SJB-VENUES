@@ -19,6 +19,7 @@ from app.core.enums import ErrorCode, PermissionCode, UserRoleType
 from app.core.errors import AppError
 from app.core.events import STAFF_EVENTS_CHANNEL
 from app.core.logging import get_logger
+from app.core.models.auth import User
 from app.core.security import decode_jwt
 from app.core.time import utc_now
 from app.modules.auth import repository as auth_repo
@@ -103,6 +104,35 @@ async def issue_stream_token(
         expires_in=STREAM_TOKEN_TTL_SECONDS,
         expires_at=expires_at,
         stream_url=f"{settings.api_prefix}/staff/stream?token={token}",
+    )
+
+
+async def issue_renter_stream_token(
+    redis: Redis,
+    settings: Settings,
+    *,
+    user: User,
+) -> StreamTokenResponse:
+    """Mint a 120-second single-purpose SSE stream token scoped to an authenticated renter."""
+    token = secrets.token_urlsafe(32)
+    now = utc_now()
+    expires_at = now + timedelta(seconds=STREAM_TOKEN_TTL_SECONDS)
+    record = {
+        "user_id": str(user.id),
+        "role_type": UserRoleType.RENTER.value,
+        "issued_at": now.isoformat(),
+        "expires_at": expires_at.isoformat(),
+    }
+    key = _stream_token_key(token)
+    await redis.set(key, json.dumps(record), ex=STREAM_TOKEN_TTL_SECONDS)
+    await redis.zadd(STREAM_TOKEN_INDEX_KEY, {key: expires_at.timestamp()})
+    await redis.expire(STREAM_TOKEN_INDEX_KEY, STREAM_TOKEN_TTL_SECONDS * 4)
+
+    return StreamTokenResponse(
+        token=token,
+        expires_in=STREAM_TOKEN_TTL_SECONDS,
+        expires_at=expires_at,
+        stream_url=f"{settings.api_prefix}/me/stream?token={token}",
     )
 
 
@@ -212,7 +242,112 @@ async def authenticate_stream_connection(
     )
 
 
+async def authenticate_renter_stream_connection(
+    *,
+    db: AsyncSession,
+    redis: Redis,
+    stream_token: str | None,
+    authorization_header: str | None,
+) -> StreamIdentity:
+    """Authenticate an SSE connection for a renter via short-lived stream token or Bearer JWT."""
+    if stream_token:
+        raw = await redis.get(_stream_token_key(stream_token))
+        if raw is None:
+            raise AppError(
+                ErrorCode.UNAUTHENTICATED,
+                "Invalid or expired realtime stream token.",
+                status_code=status.HTTP_401_UNAUTHORIZED,
+            )
+        data = json.loads(raw)
+        if data.get("role_type") != UserRoleType.RENTER.value:
+            raise AppError(
+                ErrorCode.FORBIDDEN,
+                "Renter stream token required.",
+                status_code=status.HTTP_403_FORBIDDEN,
+            )
+        user_id = uuid.UUID(str(data["user_id"]))
+        user = await auth_repo.get_user_by_id(db, user_id)
+        if user is None or user.role_type != UserRoleType.RENTER.value:
+            raise AppError(
+                ErrorCode.UNAUTHENTICATED,
+                "Stream token user is no longer active.",
+                status_code=status.HTTP_401_UNAUTHORIZED,
+            )
+        if user.is_blocked:
+            raise AppError(
+                ErrorCode.ACCOUNT_BLOCKED,
+                "Your account has been blocked.",
+                status_code=status.HTTP_403_FORBIDDEN,
+            )
+        return StreamIdentity(
+            user_id=user.id,
+            roles=frozenset({UserRoleType.RENTER.value}),
+            permissions=frozenset(),
+            assigned_venue_ids=None,
+        )
+
+    if authorization_header and authorization_header.lower().startswith("bearer "):
+        jwt_tok = authorization_header[7:].strip()
+        payload = decode_jwt(jwt_tok, expected_type="access")
+        try:
+            user_id = uuid.UUID(str(payload["sub"]))
+        except (KeyError, ValueError) as exc:
+            raise AppError(
+                ErrorCode.UNAUTHENTICATED,
+                "Malformed authentication token.",
+                status_code=status.HTTP_401_UNAUTHORIZED,
+            ) from exc
+        revoked_after_raw = await redis.get(user_revoked_after_key(user_id))
+        if revoked_after_raw is not None:
+            revoked_val = int(revoked_after_raw)
+            revoked_after_us = revoked_val * 1_000_000 if revoked_val < 10**12 else revoked_val
+            token_iat_us = (
+                int(payload["iat_us"])
+                if "iat_us" in payload
+                else int(payload.get("iat", 0)) * 1_000_000
+            )
+            if token_iat_us <= revoked_after_us:
+                raise AppError(
+                    ErrorCode.UNAUTHENTICATED,
+                    "Session has been revoked.",
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                )
+        user = await auth_repo.get_user_by_id(db, user_id)
+        if user is None:
+            raise AppError(
+                ErrorCode.UNAUTHENTICATED,
+                "User account does not exist.",
+                status_code=status.HTTP_401_UNAUTHORIZED,
+            )
+        if user.is_blocked:
+            raise AppError(
+                ErrorCode.ACCOUNT_BLOCKED,
+                "Your account has been blocked.",
+                status_code=status.HTTP_403_FORBIDDEN,
+            )
+        if user.role_type != UserRoleType.RENTER.value:
+            raise AppError(
+                ErrorCode.FORBIDDEN,
+                "Renter account required for renter realtime stream.",
+                status_code=status.HTTP_403_FORBIDDEN,
+            )
+        return StreamIdentity(
+            user_id=user.id,
+            roles=frozenset({UserRoleType.RENTER.value}),
+            permissions=frozenset(),
+            assigned_venue_ids=None,
+        )
+
+    raise AppError(
+        ErrorCode.UNAUTHENTICATED,
+        "Provide a short-lived stream token or bearer token.",
+        status_code=status.HTTP_401_UNAUTHORIZED,
+    )
+
+
 def permitted_channels_for_identity(identity: StreamIdentity) -> list[str]:
+    if UserRoleType.RENTER.value in identity.roles:
+        return [SCOPE_CHANNELS["notifications"]]
     channels: list[str] = [SCOPE_CHANNELS["notifications"], STAFF_EVENTS_CHANNEL]
     if PermissionCode.BOOKINGS_VIEW.value in identity.permissions:
         channels.append(SCOPE_CHANNELS["bookings"])
@@ -231,6 +366,9 @@ def is_event_permitted(identity: StreamIdentity, envelope: dict[str, Any]) -> bo
     event_name = str(envelope.get("event") or "")
     payload = envelope.get("payload")
     payload_dict = payload if isinstance(payload, dict) else {}
+
+    if UserRoleType.RENTER.value in identity.roles:
+        return str(payload_dict.get("target_user_id") or "") == str(identity.user_id)
 
     mapping = CANONICAL_EVENTS.get(event_name)
     if mapping is not None:

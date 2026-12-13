@@ -174,6 +174,13 @@ class StaffConsoleShell extends ConsumerWidget {
                     onNavigate(StaffConsoleRoutes.requestDetail(id));
                   }
                 },
+                onOpenNotifications: auth.hasPermission(
+                  PermissionCode.notificationsEdit,
+                )
+                    ? () => onNavigate('/notifications?section=broadcast')
+                    : (auth.hasPermission(PermissionCode.bookingsView)
+                        ? () => onNavigate('${StaffConsoleRoutes.mobile}?tab=alerts')
+                        : null),
               ),
             ),
             SizedBox(width: context.space.xs),
@@ -302,17 +309,25 @@ class _NotificationBellButton extends StatelessWidget {
 }
 
 class _NotificationDrawerDialog extends ConsumerWidget {
-  const _NotificationDrawerDialog({required this.onOpenRequest});
+  const _NotificationDrawerDialog({
+    required this.onOpenRequest,
+    this.onOpenNotifications,
+  });
 
   final ValueChanged<String> onOpenRequest;
+  final VoidCallback? onOpenNotifications;
 
   static Future<void> show(
     BuildContext context, {
     required ValueChanged<String> onOpenRequest,
+    VoidCallback? onOpenNotifications,
   }) {
     return showDialog<void>(
       context: context,
-      builder: (_) => _NotificationDrawerDialog(onOpenRequest: onOpenRequest),
+      builder: (_) => _NotificationDrawerDialog(
+        onOpenRequest: onOpenRequest,
+        onOpenNotifications: onOpenNotifications,
+      ),
     );
   }
 
@@ -327,7 +342,7 @@ class _NotificationDrawerDialog extends ConsumerWidget {
       icon: AppIcons.bell,
       title: 'Notifications',
       body: SizedBox(
-        width: 440,
+        width: 460,
         child: notificationsAsync.when(
           loading: () => const Column(
             mainAxisSize: MainAxisSize.min,
@@ -350,15 +365,38 @@ class _NotificationDrawerDialog extends ConsumerWidget {
                 icon: AppIcons.bell,
               );
             }
-            return ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 360),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+            final unread = items.where((n) => !n.isRead).length;
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
                   children: [
-                    for (final item in items.take(6)) ...[
-                      InkWell(
+                    StatusPill(
+                      label: '$unread unread · ${items.length} total',
+                      tone: unread > 0 ? StatusTone.brass : StatusTone.neutral,
+                      icon: AppIcons.bell,
+                    ),
+                    const Spacer(),
+                    AppIconButton(
+                      icon: AppIcons.refresh,
+                      tooltip: 'Refresh notifications',
+                      onPressed: () => ref
+                          .read(staffNotificationsProvider.notifier)
+                          .refresh(),
+                    ),
+                  ],
+                ),
+                SizedBox(height: s.xs),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 400),
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: items.length,
+                    separatorBuilder: (_, __) => SizedBox(height: s.xs),
+                    itemBuilder: (context, index) {
+                      final item = items[index];
+                      return InkWell(
                         onTap: () {
                           ref
                               .read(staffNotificationsProvider.notifier)
@@ -404,12 +442,11 @@ class _NotificationDrawerDialog extends ConsumerWidget {
                             ],
                           ),
                         ),
-                      ),
-                      SizedBox(height: s.xs),
-                    ],
-                  ],
+                      );
+                    },
+                  ),
                 ),
-              ),
+              ],
             );
           },
         ),
@@ -420,6 +457,15 @@ class _NotificationDrawerDialog extends ConsumerWidget {
           onPressed: () =>
               ref.read(staffNotificationsProvider.notifier).markAllRead(),
         ),
+        if (onOpenNotifications != null)
+          AppSecondaryButton(
+            label: 'Open Notifications',
+            leadingIcon: AppIcons.bell,
+            onPressed: () {
+              Navigator.of(context).pop();
+              onOpenNotifications!();
+            },
+          ),
         AppPrimaryButton(
           label: 'Close',
           onPressed: () => Navigator.of(context).pop(),

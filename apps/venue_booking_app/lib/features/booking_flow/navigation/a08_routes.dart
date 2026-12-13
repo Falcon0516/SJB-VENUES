@@ -14,6 +14,7 @@ import 'package:venue_booking_app/features/profile/profile.dart';
 
 /// Canonical route paths for all A08 renter features.
 abstract final class A08Routes {
+  static String venueDetail(String slug) => '/venues/$slug';
   static String bookVenue(String slug) => '/venues/$slug/book';
   static String payment(String bookingId) => '/payments/$bookingId';
   static const String customise = '/customise';
@@ -174,6 +175,8 @@ List<RouteBase> buildA08Routes({
       pageBuilder: (context, state) => NoTransitionPage<void>(
         key: state.pageKey,
         child: CustomisePage(
+          onOpenVenueDetail: (slug) =>
+              context.push(A08Routes.venueDetail(slug)),
           onOpenVenueBooking: (slug, prefill) =>
               context.push(A08Routes.bookVenue(slug), extra: prefill),
         ),

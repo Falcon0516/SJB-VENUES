@@ -882,6 +882,202 @@ CustomiserRecommendationDto mapCustomiserRecommendation(
   );
 }
 
+VenueRedirectTargetDto mapVenueRedirectTarget(
+  Map<String, dynamic> json, {
+  VenueSummaryDto? fallbackVenue,
+  String? originBaseUrl,
+}) {
+  final slug = _firstNonEmpty([
+        json['slug'],
+        json['venue_slug'],
+        fallbackVenue?.slug,
+      ]) ??
+      'main-auditorium';
+  final venueId = _firstNonEmpty([
+        json['venue_id'],
+        json['id'],
+        fallbackVenue?.id,
+      ]) ??
+      slug;
+  final name = _firstNonEmpty([
+        json['name'],
+        json['venue_name'],
+        fallbackVenue?.name,
+      ]) ??
+      'Campus Venue';
+  final detailPath = _firstNonEmpty([
+        json['venue_detail_path'],
+        json['detail_path'],
+        json['path'],
+      ]) ??
+      '/venues/$slug';
+  final bookPath = _firstNonEmpty([
+        json['book_path'],
+      ]) ??
+      '/venues/$slug/book';
+
+  return VenueRedirectTargetDto(
+    venueId: venueId,
+    slug: slug,
+    name: name,
+    detailPath: detailPath,
+    bookPath: bookPath,
+    category: _firstNonEmpty([json['category'], fallbackVenue?.category]),
+    campusLocation: _firstNonEmpty([
+      json['location_text'],
+      json['campus_location'],
+      fallbackVenue?.campusLocation,
+    ]),
+    capacity: (json['capacity'] as num?)?.toInt() ?? fallbackVenue?.capacity,
+    coverUrl: normalizeOptionalUrl(
+          _firstNonEmpty([json['cover_url'], json['card_url']]),
+          originBaseUrl: originBaseUrl,
+        ) ??
+        fallbackVenue?.coverMedia.cardUrl,
+  );
+}
+
+CustomiserAskMatchDto mapCustomiserAskMatch(
+  Map<String, dynamic> json, {
+  String? originBaseUrl,
+}) {
+  final venueJson = json['venue'] is Map
+      ? asJsonMap(json['venue'])
+      : json;
+  final venue = mapVenueSummary(venueJson, originBaseUrl: originBaseUrl);
+
+  final redirectJson = json['redirect_target'] is Map
+      ? asJsonMap(json['redirect_target'])
+      : (json['redirect'] is Map
+          ? asJsonMap(json['redirect'])
+          : const <String, dynamic>{});
+
+  final prefillMap = json['prefill'] is Map
+      ? asJsonMap(json['prefill'])
+      : (redirectJson['prefill'] is Map
+          ? asJsonMap(redirectJson['prefill'])
+          : const <String, dynamic>{});
+  final rangeMap = prefillMap['range'] is Map
+      ? asJsonMap(prefillMap['range'])
+      : const <String, dynamic>{};
+
+  final rawAddonIds = <String>[];
+  for (final a in asJsonMapList(json['suggested_addons'])) {
+    final id = (a['addon_id'] ?? a['id'] ?? '').toString().trim();
+    if (id.isNotEmpty) rawAddonIds.add(id);
+  }
+  if (rawAddonIds.isEmpty && json['suggested_addon_ids'] is List) {
+    for (final rawId in json['suggested_addon_ids'] as List) {
+      final id = rawId.toString().trim();
+      if (id.isNotEmpty) rawAddonIds.add(id);
+    }
+  }
+  if (rawAddonIds.isEmpty) {
+    for (final a in asJsonMapList(prefillMap['addons'])) {
+      final id = (a['addon_id'] ?? a['id'] ?? '').toString().trim();
+      if (id.isNotEmpty) rawAddonIds.add(id);
+    }
+  }
+
+  var rulesNote = _firstNonEmpty([
+    json['rules_note'],
+    json['rules_summary'],
+    json['rule_note'],
+  ]);
+  if (rulesNote == null && json['rules'] is List) {
+    final rulesList = (json['rules'] as List)
+        .map((e) => e.toString().trim())
+        .where((s) => s.isNotEmpty)
+        .toList();
+    if (rulesList.isNotEmpty) {
+      rulesNote = rulesList.join(' · ');
+    }
+  }
+
+  return CustomiserAskMatchDto(
+    venue: venue,
+    matchPercent: ((json['match_percent'] ??
+                json['match_percentage'] ??
+                json['score'] ??
+                85) as num)
+        .toInt()
+        .clamp(0, 100),
+    reasons: (json['reasons'] as List?)
+            ?.map((e) => e.toString())
+            .where((s) => s.trim().isNotEmpty)
+            .toList() ??
+        const <String>[],
+    estimatedCostPaise: ((json['estimated_cost_paise'] ??
+                json['estimated_total_paise'] ??
+                0) as num)
+        .toInt(),
+    rulesNote: rulesNote,
+    redirectTarget: mapVenueRedirectTarget(
+      redirectJson,
+      fallbackVenue: venue,
+      originBaseUrl: originBaseUrl,
+    ),
+    suggestedAddonIds: rawAddonIds,
+    prefillAttendees: (prefillMap['attendees'] as num?)?.toInt() ??
+        (json['prefill_attendees'] as num?)?.toInt(),
+    prefillEventType: _firstNonEmpty([
+      prefillMap['event_type'],
+      json['prefill_event_type'],
+    ]),
+    prefillLayout: _firstNonEmpty([
+      prefillMap['layout'],
+      json['prefill_layout'],
+    ]),
+    prefillStartsAtUtc: rangeMap['starts_at'] == null
+        ? null
+        : _parseUtcDate(rangeMap['starts_at']),
+    prefillEndsAtUtc: rangeMap['ends_at'] == null
+        ? null
+        : _parseUtcDate(rangeMap['ends_at']),
+  );
+}
+
+CustomiserAskResponseDto mapCustomiserAskResponse(
+  Map<String, dynamic> json, {
+  String? originBaseUrl,
+}) {
+  final rawMatches = asJsonMapList(
+    json['matches'] ?? json['results'] ?? json['recommendations'],
+  );
+  final matches = rawMatches
+      .map((m) => mapCustomiserAskMatch(m, originBaseUrl: originBaseUrl))
+      .toList();
+
+  final rawTargets = asJsonMapList(json['redirect_targets']);
+  final redirectTargets = rawTargets.isNotEmpty
+      ? rawTargets
+          .map((t) => mapVenueRedirectTarget(t, originBaseUrl: originBaseUrl))
+          .toList()
+      : matches.map((m) => m.redirectTarget).toList();
+
+  final extracted = json['extracted_fields'] is Map
+      ? asJsonMap(json['extracted_fields'])
+      : (json['fields'] is Map
+          ? asJsonMap(json['fields'])
+          : const <String, dynamic>{});
+
+  return CustomiserAskResponseDto(
+    answer: _firstNonEmpty([
+          json['formatted_answer'],
+          json['answer'],
+          json['reply'],
+          json['response'],
+          json['message'],
+          json['text'],
+        ]) ??
+        '',
+    matches: matches,
+    redirectTargets: redirectTargets,
+    source: _firstNonEmpty([json['source']]),
+    extractedFields: extracted,
+  );
+}
+
 StaffDashboardDto mapStaffDashboard(
   Map<String, dynamic> json, {
   String? originBaseUrl,

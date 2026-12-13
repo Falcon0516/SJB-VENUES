@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:auth/auth.dart';
 import 'package:core/core.dart';
 import 'package:design_system/design_system.dart';
@@ -28,21 +30,44 @@ final staffNotificationsProvider =
 
 class StaffNotificationsNotifier
     extends AsyncNotifier<List<StaffNotificationItem>> {
+  StreamSubscription<StaffRealtimeEvent>? _realtimeSub;
+
   @override
   Future<List<StaffNotificationItem>> build() async {
-    final res =
-        await ref.watch(staffConsoleRepositoryProvider).listNotifications();
+    final repo = ref.watch(staffConsoleRepositoryProvider);
+    await _realtimeSub?.cancel();
+    _realtimeSub = repo.realtimeEvents.listen((event) {
+      if (event.type == StaffRealtimeEventType.notificationCreated ||
+          event.type == StaffRealtimeEventType.requestCreated ||
+          event.type == StaffRealtimeEventType.requestDecided) {
+        unawaited(refresh());
+      }
+    });
+    ref.onDispose(() {
+      unawaited(_realtimeSub?.cancel());
+      _realtimeSub = null;
+    });
+    final res = await repo.listNotifications();
     return res.fold(ok: (v) => v, err: (e) => throw e);
+  }
+
+  Future<void> refresh() async {
+    final repo = ref.read(staffConsoleRepositoryProvider);
+    final res = await repo.listNotifications();
+    res.fold(
+      ok: (items) => state = AsyncData(items),
+      err: (_) {},
+    );
   }
 
   Future<void> markRead(String id) async {
     await ref.read(staffConsoleRepositoryProvider).markNotificationRead(id);
-    ref.invalidateSelf();
+    await refresh();
   }
 
   Future<void> markAllRead() async {
     await ref.read(staffConsoleRepositoryProvider).markAllNotificationsRead();
-    ref.invalidateSelf();
+    await refresh();
   }
 }
 

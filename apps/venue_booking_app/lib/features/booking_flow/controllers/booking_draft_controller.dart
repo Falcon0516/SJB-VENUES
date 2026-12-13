@@ -11,6 +11,8 @@ import 'package:venue_booking_app/bootstrap/app_bootstrap.dart';
 import 'package:venue_booking_app/core/cms_text_utils.dart';
 import 'package:venue_booking_app/features/booking_flow/data/booking_flow_service.dart';
 import 'package:venue_booking_app/features/booking_flow/models/booking_draft.dart';
+import 'package:venue_booking_app/features/explore/presentation/explore_providers.dart';
+import 'package:venue_booking_app/features/notifications/notifications.dart';
 
 const String kBookingDraftStorageKey = 'sjb.booking_draft.v1';
 
@@ -767,6 +769,14 @@ class BookingDraftController extends Notifier<BookingDraftState> {
           submittedBooking: booking,
         );
         unawaited(_persistDraft(null));
+        ref.invalidate(unreadNotificationCountProvider);
+        if (ref.exists(notificationsControllerProvider)) {
+          unawaited(
+            ref
+                .read(notificationsControllerProvider.notifier)
+                .refreshSilently(),
+          );
+        }
         return booking;
       },
       err: (failure) {

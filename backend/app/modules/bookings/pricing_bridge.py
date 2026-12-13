@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.registry import AdapterRegistry
+from app.core.config import get_settings
 from app.core.enums import (
     DepositMode,
     DepositStatus,
@@ -824,6 +825,140 @@ async def execute_refund(
     return refund
 
 
+async def _build_booking_notification_context(
+    db: AsyncSession,
+    *,
+    booking_id: uuid.UUID | None,
+    user_id: uuid.UUID | None,
+    event: NotificationEvent,
+    subject: str,
+    body: str,
+    extra_context: dict[str, Any] | None = None,
+) -> tuple[dict[str, Any], uuid.UUID | None]:
+    """Build enriched notification template context for booking lifecycle events."""
+    from app.core.money import format_inr
+    from app.core.time import format_ist_display
+
+    settings = get_settings()
+    base_url = settings.public_base_url.rstrip("/")
+
+    ctx: dict[str, Any] = {
+        "subject": subject,
+        "body": body,
+        "reason": body,
+        "pay_link": "",
+        "action_url": f"{base_url}/bookings",
+        "refund_amount": "",
+        "venue": "",
+        "date": "",
+        "booking_ref": "",
+        "renter_name": "",
+        "amount": "",
+    }
+    venue_id: uuid.UUID | None = None
+    renter_id = user_id
+
+    if booking_id is not None:
+        b_row = (
+            await db.execute(
+                select(Booking, Venue.id, Venue.name)
+                .join(Venue, Venue.id == Booking.venue_id)
+                .where(Booking.id == booking_id)
+            )
+        ).first()
+        if b_row is not None:
+            bk, v_id, v_name = b_row[0], b_row[1], str(b_row[2])
+            venue_id = v_id
+            renter_id = bk.user_id
+            is_staff_ev = event in {
+                NotificationEvent.REQUEST_RECEIVED_STAFF,
+                NotificationEvent.REQUEST_WAITING_TOO_LONG,
+                NotificationEvent.CALLBACK_REQUESTED,
+            }
+            action_url = (
+                f"{base_url}/staff/bookings/{bk.id}"
+                if is_staff_ev
+                else f"{base_url}/bookings/{bk.id}"
+            )
+            pay_link = f"{base_url}/bookings/{bk.id}?pay=1"
+            refund_total_paise = sum(
+                int(r.amount_paise)
+                for r in (
+                    await db.execute(
+                        select(Refund).where(
+                            Refund.booking_id == bk.id,
+                            Refund.status != RefundStatus.FAILED.value,
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            ctx.update(
+                {
+                    "booking_ref": bk.reference,
+                    "venue": v_name,
+                    "date": f"{format_ist_display(bk.starts_at)} – {format_ist_display(bk.ends_at)}",
+                    "amount": format_inr(bk.total_paise),
+                    "deadline": (
+                        format_ist_display(bk.payment_deadline) if bk.payment_deadline else ""
+                    ),
+                    "conditions": "; ".join(str(c) for c in (bk.conditions or [])),
+                    "action_url": action_url,
+                    "pay_link": pay_link,
+                    "refund_amount": format_inr(refund_total_paise) if refund_total_paise > 0 else "",
+                }
+            )
+
+    if renter_id is not None:
+        renter_name = (
+            await db.execute(select(User.name).where(User.id == renter_id))
+        ).scalar_one_or_none()
+        if renter_name:
+            ctx["renter_name"] = str(renter_name)
+
+    if extra_context:
+        for k, v in extra_context.items():
+            if v is not None:
+                ctx[k] = v
+
+    return ctx, venue_id
+
+
+async def dispatch_hod_alert_for_booking(
+    db: AsyncSession,
+    adapters: AdapterRegistry,
+    redis: Redis | None,
+    *,
+    booking: Booking,
+    venue: Venue,
+    renter: User | None,
+    event: NotificationEvent | str,
+    status_label: str,
+) -> NotificationLog | None:
+    """Best-effort HOD SMS alert dispatch without breaking booking transactions."""
+    try:
+        notif_mod = importlib.import_module("app.modules.notifications.service")
+        fn = getattr(notif_mod, "dispatch_hod_sms_alert", None)
+        if fn is None:
+            return None
+        res = await fn(
+            db,
+            adapters,
+            redis,
+            get_settings(),
+            booking=booking,
+            venue=venue,
+            renter=renter,
+            event=event,
+            status_label=status_label,
+        )
+        return res if isinstance(res, NotificationLog) else None
+    except Exception:
+        logger.warning("hod_sms_alert_failed", booking_id=str(booking.id), notif_event=str(event))
+        return None
+
+
 async def enqueue_booking_notification(
     db: AsyncSession,
     adapters: AdapterRegistry,
@@ -838,42 +973,28 @@ async def enqueue_booking_notification(
     body: str,
     delay_seconds: int = 0,
     cancel_token_id: str | None = None,
+    context: dict[str, Any] | None = None,
+    target_roles: list[str] | None = None,
+    hod_status_label: str | None = None,
 ) -> NotificationLog:
     """Create NotificationLog record and deliver immediately or defer for undo cancellation."""
     recipient = recipient_email or recipient_phone or (f"user:{user_id}" if user_id else "staff")
+    ctx, venue_id = await _build_booking_notification_context(
+        db,
+        booking_id=booking_id,
+        user_id=user_id,
+        event=event,
+        subject=subject,
+        body=body,
+        extra_context=context,
+    )
 
-    # Try A04 notifications service if present and immediate
+    # Immediate full multi-channel dispatch via notifications service
     if delay_seconds == 0 and redis is not None:
         try:
             notif_mod = importlib.import_module("app.modules.notifications.service")
             dispatch_fn = getattr(notif_mod, "dispatch_event", None)
             if dispatch_fn is not None:
-                from app.core.money import format_inr
-                from app.core.time import format_ist_display
-
-                ctx: dict[str, Any] = {"subject": subject, "body": body, "reason": body}
-                if booking_id is not None:
-                    b_row = (
-                        await db.execute(
-                            select(Booking, Venue.name)
-                            .join(Venue, Venue.id == Booking.venue_id)
-                            .where(Booking.id == booking_id)
-                        )
-                    ).first()
-                    if b_row is not None:
-                        bk, v_name = b_row[0], str(b_row[1])
-                        ctx.update(
-                            {
-                                "booking_ref": bk.reference,
-                                "venue": v_name,
-                                "date": f"{format_ist_display(bk.starts_at)} – {format_ist_display(bk.ends_at)}",
-                                "amount": format_inr(bk.total_paise),
-                                "deadline": format_ist_display(bk.payment_deadline)
-                                if bk.payment_deadline
-                                else "",
-                                "conditions": "; ".join(str(c) for c in (bk.conditions or [])),
-                            }
-                        )
                 res_logs = await dispatch_fn(
                     db,
                     redis,
@@ -881,6 +1002,8 @@ async def enqueue_booking_notification(
                     event=event,
                     user_id=user_id,
                     booking_id=booking_id,
+                    venue_id=venue_id,
+                    target_roles=target_roles,
                     context=ctx,
                 )
                 if isinstance(res_logs, list) and res_logs and isinstance(res_logs[0], NotificationLog):
@@ -933,17 +1056,21 @@ async def enqueue_booking_notification(
                 "log_id": str(log_entry.id),
                 "user_id": str(user_id) if user_id else None,
                 "booking_id": str(booking_id) if booking_id else None,
+                "venue_id": str(venue_id) if venue_id else None,
                 "event": event.value,
                 "recipient_email": recipient_email,
                 "recipient_phone": recipient_phone,
                 "subject": rendered_subject,
                 "body": body,
+                "context": ctx,
+                "target_roles": target_roles,
+                "hod_status_label": hod_status_label,
             }
         )
         await redis.set(
             f"{NOTIF_PENDING_PREFIX}{cancel_token_id}",
             pending_payload,
-            ex=max(60, delay_seconds + 60),
+            ex=max(60, delay_seconds + 300),
         )
         return log_entry
 

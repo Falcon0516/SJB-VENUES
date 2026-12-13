@@ -123,6 +123,20 @@ class Settings(BaseSettings):
     sms_provider: SMSProviderType = SMSProviderType.CONSOLE
     sms_provider_api_key: str = ""
     sms_dlt_entity_id: str = ""
+    sms_webhook_url: str = ""
+    sms_webhook_sim_slot: int = 0
+    sms_rate_limit_seconds: float = 3.0
+    sms_max_chars: int = 160
+    sms_daily_cap: int = 90
+    hod_phone_cse: str = ""
+    hod_phone_auditorium: str = ""
+    hod_phone_gallery: str = ""
+    hod_phone_dept_seminar: str = ""
+    hod_phone_stadium: str = ""
+    hod_phone_board_room: str = ""
+    principal_phone: str = ""
+    admin_office_phone: str = ""
+    hod_phones_json: str = "{}"
 
     email_provider: EmailProviderType = EmailProviderType.SMTP
     smtp_host: str = "mailpit"
@@ -149,6 +163,7 @@ class Settings(BaseSettings):
     llm_provider: LLMProviderType = LLMProviderType.NONE
     llm_api_key: str = ""
     llm_model: str = ""
+    llm_base_url: str = ""
     llm_monthly_budget: int = 500_000
 
     sentry_dsn: str = ""
@@ -185,6 +200,15 @@ class Settings(BaseSettings):
                 raise ValueError("PAYMENT_PROVIDER=mock is forbidden in production.")
             if self.sms_provider == SMSProviderType.CONSOLE:
                 raise ValueError("SMS_PROVIDER=console is forbidden in production.")
+            if self.sms_provider in {SMSProviderType.WEBHOOK, SMSProviderType.TERMUX}:
+                if not self.sms_webhook_url.strip():
+                    raise ValueError(
+                        "SMS_WEBHOOK_URL must be set when SMS_PROVIDER is webhook or termux in production."
+                    )
+                if not self.sms_provider_api_key.strip():
+                    raise ValueError(
+                        "SMS_PROVIDER_API_KEY must be set when SMS_PROVIDER is webhook or termux in production."
+                    )
             if self.storage_provider == StorageProviderType.MINIO:
                 raise ValueError("STORAGE_PROVIDER=minio is forbidden in production.")
             if self.push_provider == "log":

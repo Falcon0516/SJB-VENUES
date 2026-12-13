@@ -1,4 +1,4 @@
-"""LLM provider adapter for customiser parsing & explanation (none, Gemini, OpenAI, Anthropic)."""
+"""LLM provider adapter for customiser parsing & explanation (none, Gemini, OpenAI, Grok, Groq, Anthropic)."""
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
@@ -41,10 +41,35 @@ class NoneLLMAdapter(LLMAdapter):
         return None
 
 
+_OPENAI_COMPAT_DEFAULTS: dict[LLMProviderType, tuple[str, str]] = {
+    LLMProviderType.OPENAI: ("https://api.openai.com/v1/chat/completions", "gpt-4o-mini"),
+    LLMProviderType.GROK: ("https://api.x.ai/v1/chat/completions", "grok-3-mini"),
+    LLMProviderType.GROQ: (
+        "https://api.groq.com/openai/v1/chat/completions",
+        "llama-3.3-70b-versatile",
+    ),
+}
+
+
 class OpenAILLMAdapter(LLMAdapter):
-    def __init__(self, api_key: str, model: str) -> None:
+    DEFAULT_BASE_URL = "https://api.openai.com/v1/chat/completions"
+
+    def __init__(
+        self,
+        api_key: str,
+        model: str = "",
+        *,
+        base_url: str = DEFAULT_BASE_URL,
+        provider_name: str = LLMProviderType.OPENAI.value,
+    ) -> None:
         self.api_key = api_key
-        self.model = model or "gpt-4o-mini"
+        default_model = {
+            LLMProviderType.GROK.value: "grok-3-mini",
+            LLMProviderType.GROQ.value: "llama-3.3-70b-versatile",
+        }.get(provider_name, "gpt-4o-mini")
+        self.model = model.strip() or default_model
+        self.base_url = base_url.strip() or self.DEFAULT_BASE_URL
+        self.provider_name = provider_name
 
     async def complete(
         self,
@@ -55,7 +80,7 @@ class OpenAILLMAdapter(LLMAdapter):
     ) -> LLMResponse | None:
         async with httpx.AsyncClient(timeout=15.0) as client:
             resp = await client.post(
-                "https://api.openai.com/v1/chat/completions",
+                self.base_url,
                 headers={"Authorization": f"Bearer {self.api_key}"},
                 json={
                     "model": self.model,
@@ -74,7 +99,7 @@ class OpenAILLMAdapter(LLMAdapter):
                 input_tokens=int(usage.get("prompt_tokens", 0)),
                 output_tokens=int(usage.get("completion_tokens", 0)),
                 model=self.model,
-                provider=LLMProviderType.OPENAI.value,
+                provider=self.provider_name,
             )
 
 
@@ -157,8 +182,14 @@ class AnthropicLLMAdapter(LLMAdapter):
 def build_llm_adapter(settings: Settings) -> LLMAdapter:
     if settings.llm_provider == LLMProviderType.NONE or not settings.llm_api_key:
         return NoneLLMAdapter()
-    if settings.llm_provider == LLMProviderType.OPENAI:
-        return OpenAILLMAdapter(settings.llm_api_key, settings.llm_model)
+    if settings.llm_provider in _OPENAI_COMPAT_DEFAULTS:
+        default_url, default_model = _OPENAI_COMPAT_DEFAULTS[settings.llm_provider]
+        return OpenAILLMAdapter(
+            settings.llm_api_key,
+            settings.llm_model or default_model,
+            base_url=settings.llm_base_url.strip() or default_url,
+            provider_name=settings.llm_provider.value,
+        )
     if settings.llm_provider == LLMProviderType.GEMINI:
         return GeminiLLMAdapter(settings.llm_api_key, settings.llm_model)
     if settings.llm_provider == LLMProviderType.ANTHROPIC:

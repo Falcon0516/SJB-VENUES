@@ -880,8 +880,14 @@ async def open_booking_for_review(
     )
 
 
-async def _enqueue_delayed_arq_notification(cancel_token_id: str) -> None:
-    """Best-effort schedule ARQ delayed delivery job (6s defer) when ARQ pool is available."""
+async def _enqueue_delayed_arq_notification(
+    cancel_token_id: str,
+    *,
+    db: AsyncSession | None = None,
+    redis: Redis | None = None,
+    adapters: AdapterRegistry | None = None,
+) -> None:
+    """Schedule ARQ delayed delivery job (6s defer), falling back to immediate dispatch if ARQ fails."""
     try:
         from arq import create_pool
         from arq.connections import RedisSettings
@@ -899,7 +905,17 @@ async def _enqueue_delayed_arq_notification(cancel_token_id: str) -> None:
         finally:
             await pool.aclose()
     except Exception:
-        logger.debug("arq_delayed_notification_enqueue_skipped", cancel_token_id=cancel_token_id)
+        logger.warning("arq_delayed_notification_enqueue_fallback", cancel_token_id=cancel_token_id)
+        if db is not None and redis is not None and adapters is not None:
+            try:
+                from app.workers.jobs.bookings import run_deliver_delayed_notification
+
+                await run_deliver_delayed_notification(db, redis, adapters, cancel_token_id)
+            except Exception:
+                logger.exception(
+                    "arq_delayed_notification_fallback_failed",
+                    cancel_token_id=cancel_token_id,
+                )
 
 
 async def decide_booking(
@@ -1032,6 +1048,7 @@ async def decide_booking(
     )
 
     renter = (await db.execute(select(User).where(User.id == booking.user_id))).scalar_one()
+    venue = await avail_repo.get_venue(db, booking.venue_id, include_hidden=True)
     now = utc_now()
     snap = dict(booking.approval_policy_snapshot or {})
     prev_snapshot = dict(snap)
@@ -1077,6 +1094,30 @@ async def decide_booking(
                     note=payload.note,
                 )
             )
+        v_label = venue.name if venue is not None else "venue"
+        await pricing_bridge.enqueue_booking_notification(
+            db,
+            adapters,
+            redis,
+            user_id=None,
+            booking_id=booking.id,
+            event=NotificationEvent.REQUEST_RECEIVED_STAFF,
+            recipient_email="principal@sjbit.local",
+            subject=f"Forwarded to Principal: {booking.reference} ({v_label})",
+            body=payload.note or payload.reason or f"Booking {booking.reference} forwarded to Principal.",
+            target_roles=[StaffRoleName.PRINCIPAL.value],
+        )
+        if venue is not None:
+            await pricing_bridge.dispatch_hod_alert_for_booking(
+                db,
+                adapters,
+                redis,
+                booking=booking,
+                venue=venue,
+                renter=renter,
+                event=NotificationEvent.REQUEST_RECEIVED_STAFF,
+                status_label="Forwarded to Principal",
+            )
 
     elif payload.action == ApprovalDecision.REQUEST_CHANGES:
         to_status = BookingStatus.NEEDS_CHANGES
@@ -1113,7 +1154,19 @@ async def decide_booking(
             recipient_phone=renter.phone,
             subject=f"Action required for booking {booking.reference}",
             body=f"College staff requested changes to your booking {booking.reference}: {fix_message}",
+            context={"reason": fix_message},
         )
+        if venue is not None:
+            await pricing_bridge.dispatch_hod_alert_for_booking(
+                db,
+                adapters,
+                redis,
+                booking=booking,
+                venue=venue,
+                renter=renter,
+                event=NotificationEvent.NEEDS_CHANGES,
+                status_label="Changes Requested",
+            )
 
     elif payload.action == ApprovalDecision.REJECT:
         to_status = BookingStatus.REJECTED
@@ -1181,6 +1234,8 @@ async def decide_booking(
             body=f"Your booking request {booking.reference} was declined. Reason: {reason_text}",
             delay_seconds=UNDO_GRACE_SECONDS,
             cancel_token_id=notif_cancel_id,
+            context={"reason": reason_text},
+            hod_status_label="Rejected",
         )
 
     else:
@@ -1317,6 +1372,7 @@ async def decide_booking(
                 ),
                 delay_seconds=UNDO_GRACE_SECONDS,
                 cancel_token_id=notif_cancel_id,
+                hod_status_label="Approved",
             )
         else:
             to_status = BookingStatus.UNDER_REVIEW
@@ -1350,6 +1406,21 @@ async def decide_booking(
                         "partial": True,
                     },
                 )
+            )
+            await pricing_bridge.enqueue_booking_notification(
+                db,
+                adapters,
+                redis,
+                user_id=None,
+                booking_id=booking.id,
+                event=NotificationEvent.REQUEST_RECEIVED_STAFF,
+                recipient_email=None,
+                subject=f"Step approved for {booking.reference} — awaiting {progress_after.next_actor or 'next reviewer'}",
+                body=(
+                    f"Step approved by {actor_decision_role}; "
+                    f"awaiting {progress_after.next_actor or 'next reviewer'}."
+                ),
+                target_roles=[progress_after.next_actor] if progress_after.next_actor else None,
             )
             undo_token = secrets.token_urlsafe(24)
             undo_expires_at = now + timedelta(seconds=UNDO_GRACE_SECONDS)
@@ -1398,7 +1469,12 @@ async def decide_booking(
         )
         await redis.set(f"{UNDO_KEY_PREFIX}{undo_token}", undo_payload, ex=UNDO_GRACE_SECONDS)
         if notif_cancel_id:
-            await _enqueue_delayed_arq_notification(notif_cancel_id)
+            await _enqueue_delayed_arq_notification(
+                notif_cancel_id,
+                db=db,
+                redis=redis,
+                adapters=adapters,
+            )
 
     final_progress = await _load_approval_progress_for_booking(db, booking)
     await event_bus.publish(

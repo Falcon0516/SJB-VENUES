@@ -97,6 +97,10 @@ class Venue(UUIDPrimaryKeyMixin, TimestampMixin, SoftDeleteMixin, Base):
     deposit_override: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     cleaning_fee_paise: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
     sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    department_code: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    hod_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    hod_phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    hod_email: Mapped[str | None] = mapped_column(String(200), nullable=True)
 
     __table_args__ = (Index("ix_venues_status_sort", "status", "sort_order"),)
 

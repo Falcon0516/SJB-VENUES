@@ -443,6 +443,10 @@ class AdminVenueItem {
     this.videoUrl,
     this.tour360Url,
     this.sortOrder = 0,
+    this.departmentCode,
+    this.hodName,
+    this.hodPhone,
+    this.hodEmail,
   });
 
   factory AdminVenueItem.fromJson(Map<String, dynamic> json) {
@@ -540,6 +544,10 @@ class AdminVenueItem {
       videoUrl: effective['video_url']?.toString(),
       tour360Url: effective['tour_360_url']?.toString(),
       sortOrder: (effective['sort_order'] as num?)?.toInt() ?? 0,
+      departmentCode: effective['department_code']?.toString(),
+      hodName: effective['hod_name']?.toString(),
+      hodPhone: effective['hod_phone']?.toString(),
+      hodEmail: effective['hod_email']?.toString(),
     );
   }
 
@@ -615,6 +623,10 @@ class AdminVenueItem {
   final String? videoUrl;
   final String? tour360Url;
   final int sortOrder;
+  final String? departmentCode;
+  final String? hodName;
+  final String? hodPhone;
+  final String? hodEmail;
 
   Map<String, dynamic> hoursToJson() => <String, dynamic>{
         for (final day in operatingDays) day.dayKey: day.toHoursJson(),
@@ -688,6 +700,10 @@ class AdminVenueItem {
     String? videoUrl,
     String? tour360Url,
     int? sortOrder,
+    String? departmentCode,
+    String? hodName,
+    String? hodPhone,
+    String? hodEmail,
   }) {
     return AdminVenueItem(
       id: id,
@@ -727,6 +743,10 @@ class AdminVenueItem {
       videoUrl: videoUrl ?? this.videoUrl,
       tour360Url: tour360Url ?? this.tour360Url,
       sortOrder: sortOrder ?? this.sortOrder,
+      departmentCode: departmentCode ?? this.departmentCode,
+      hodName: hodName ?? this.hodName,
+      hodPhone: hodPhone ?? this.hodPhone,
+      hodEmail: hodEmail ?? this.hodEmail,
     );
   }
 
@@ -764,7 +784,11 @@ class AdminVenueItem {
           listEquals(tags, other.tags) &&
           videoUrl == other.videoUrl &&
           tour360Url == other.tour360Url &&
-          sortOrder == other.sortOrder;
+          sortOrder == other.sortOrder &&
+          departmentCode == other.departmentCode &&
+          hodName == other.hodName &&
+          hodPhone == other.hodPhone &&
+          hodEmail == other.hodEmail;
 
   @override
   int get hashCode => Object.hashAll([
@@ -799,6 +823,10 @@ class AdminVenueItem {
         videoUrl,
         tour360Url,
         sortOrder,
+        departmentCode,
+        hodName,
+        hodPhone,
+        hodEmail,
       ]);
 }
 
@@ -1805,4 +1833,273 @@ class AdminBrandingConfig {
       logoUrl: logoUrl ?? this.logoUrl,
     );
   }
+}
+
+enum BroadcastAudience {
+  allRenters('all_renters', 'All Renters'),
+  allHods('all_hods', 'All Department HODs'),
+  specificVenueHod('venue_hod', 'Specific Venue HOD'),
+  customPhones('custom_phones', 'Custom Phone Numbers'),
+  allStaff('all_staff', 'All Staff');
+
+  const BroadcastAudience(this.wireValue, this.label);
+  final String wireValue;
+  final String label;
+
+  static BroadcastAudience fromWire(String value) => values.firstWhere(
+        (e) => e.wireValue == value,
+        orElse: () => BroadcastAudience.allHods,
+      );
+}
+
+@immutable
+class SmsPreviewDto {
+  const SmsPreviewDto({
+    required this.smsText,
+    required this.charCount,
+    required this.aiOptimized,
+    this.withinLimit = true,
+    this.segments = 1,
+  });
+
+  factory SmsPreviewDto.fromJson(Map<String, dynamic> json) {
+    final text = (json['sms_text'] ??
+            json['preview_text'] ??
+            json['message'] ??
+            json['body'] ??
+            '')
+        .toString();
+    final chars = (json['char_count'] as num?)?.toInt() ??
+        (json['length'] as num?)?.toInt() ??
+        text.length;
+    return SmsPreviewDto(
+      smsText: text,
+      charCount: chars,
+      aiOptimized: (json['used_llm'] as bool?) ??
+          (json['ai_optimized'] as bool?) ??
+          (json['optimized'] as bool?) ??
+          false,
+      withinLimit: (json['within_limit'] as bool?) ?? chars <= 160,
+      segments: (json['segments'] as num?)?.toInt() ??
+          (chars <= 160 ? 1 : ((chars - 1) ~/ 153) + 1),
+    );
+  }
+
+  final String smsText;
+  final int charCount;
+  final bool aiOptimized;
+  final bool withinLimit;
+  final int segments;
+}
+
+@immutable
+class BroadcastRecord {
+  const BroadcastRecord({
+    required this.id,
+    required this.title,
+    required this.message,
+    required this.audience,
+    required this.inAppSentCount,
+    required this.smsQueuedCount,
+    required this.createdAtUtc,
+    this.audienceLabel,
+    this.smsBody,
+    this.createdByName,
+    this.confirmationMessage,
+  });
+
+  factory BroadcastRecord.fromJson(Map<String, dynamic> json) {
+    final audience = (json['audience'] ?? 'all_hods').toString();
+    final inApp = (json['in_app_sent_count'] as num?)?.toInt() ??
+        (json['in_app_count'] as num?)?.toInt() ??
+        (json['sent_in_app'] as num?)?.toInt() ??
+        0;
+    final smsQueued = (json['sms_queued_count'] as num?)?.toInt() ??
+        (json['sms_count'] as num?)?.toInt() ??
+        (json['queued_sms'] as num?)?.toInt() ??
+        0;
+    final parsedDate = DateTime.tryParse(
+          (json['created_at'] ?? '').toString(),
+        )?.toUtc() ??
+        DateTime.now().toUtc();
+    return BroadcastRecord(
+      id: (json['id'] ?? json['broadcast_id'] ?? '').toString(),
+      title: (json['title'] ?? '').toString(),
+      message: (json['message'] ?? '').toString(),
+      audience: audience,
+      audienceLabel: json['audience_label']?.toString(),
+      smsBody:
+          (json['sms_body'] ?? json['sms_text'] ?? json['sms_preview'])
+              ?.toString(),
+      inAppSentCount: inApp,
+      smsQueuedCount: smsQueued,
+      createdByName:
+          (json['created_by_name'] ?? json['actor_name'])?.toString(),
+      createdAtUtc: parsedDate,
+      confirmationMessage:
+          (json['confirmation_message'] ?? json['summary'])?.toString(),
+    );
+  }
+
+  final String id;
+  final String title;
+  final String message;
+  final String audience;
+  final String? audienceLabel;
+  final String? smsBody;
+  final int inAppSentCount;
+  final int smsQueuedCount;
+  final String? createdByName;
+  final DateTime createdAtUtc;
+  final String? confirmationMessage;
+
+  String get displayAudience =>
+      audienceLabel ?? BroadcastAudience.fromWire(audience).label;
+
+  String get defaultBannerText =>
+      confirmationMessage ??
+      'Sent in-app to $inAppSentCount users and queued $smsQueuedCount SMS for 1-by-1 delivery';
+}
+
+@immutable
+class SmsQueueItemDto {
+  const SmsQueueItemDto({
+    required this.id,
+    required this.recipientLabel,
+    required this.phone,
+    required this.message,
+    required this.charCount,
+    required this.status,
+    required this.createdAtUtc,
+    this.sentAtUtc,
+    this.errorMessage,
+  });
+
+  factory SmsQueueItemDto.fromJson(Map<String, dynamic> json) {
+    final msg =
+        (json['message'] ?? json['body'] ?? json['sms_text'] ?? '').toString();
+    final chars = (json['char_count'] as num?)?.toInt() ?? msg.length;
+    final created = DateTime.tryParse(
+          (json['created_at'] ?? json['queued_at'] ?? '').toString(),
+        )?.toUtc() ??
+        DateTime.now().toUtc();
+    final sentRaw = json['sent_at']?.toString();
+    return SmsQueueItemDto(
+      id: (json['id'] ?? '').toString(),
+      recipientLabel: (json['recipient_label'] ??
+              json['label'] ??
+              json['department'] ??
+              json['subject'] ??
+              json['event'] ??
+              'Recipient')
+          .toString(),
+      phone:
+          (json['phone'] ?? json['recipient_phone'] ?? json['recipient'] ?? '')
+              .toString(),
+      message: msg,
+      charCount: chars,
+      status: (json['status'] ?? 'queued').toString().toLowerCase(),
+      createdAtUtc: created,
+      sentAtUtc: sentRaw == null ? null : DateTime.tryParse(sentRaw)?.toUtc(),
+      errorMessage: (json['error_message'] ?? json['error'])?.toString(),
+    );
+  }
+
+  final String id;
+  final String recipientLabel;
+  final String phone;
+  final String message;
+  final int charCount;
+  final String status; // queued | sending | sent | failed
+  final DateTime createdAtUtc;
+  final DateTime? sentAtUtc;
+  final String? errorMessage;
+
+  SmsQueueItemDto copyWith({
+    String? status,
+    DateTime? sentAtUtc,
+    String? errorMessage,
+  }) {
+    return SmsQueueItemDto(
+      id: id,
+      recipientLabel: recipientLabel,
+      phone: phone,
+      message: message,
+      charCount: charCount,
+      status: status ?? this.status,
+      createdAtUtc: createdAtUtc,
+      sentAtUtc: sentAtUtc ?? this.sentAtUtc,
+      errorMessage: errorMessage ?? this.errorMessage,
+    );
+  }
+}
+
+@immutable
+class SmsQueueStatusDto {
+  const SmsQueueStatusDto({
+    required this.gatewayStatus,
+    required this.gatewayConnected,
+    required this.sentToday,
+    required this.dailyCap,
+    required this.rateLimitSeconds,
+    required this.pendingCount,
+    required this.items,
+    this.gatewayLabel,
+  });
+
+  factory SmsQueueStatusDto.fromJson(Map<String, dynamic> json) {
+    final rawStatus =
+        (json['gateway_status'] ?? json['status'] ?? 'not_configured')
+            .toString()
+            .toLowerCase();
+    final connected = (json['gateway_healthy'] as bool?) ??
+        (json['gateway_connected'] as bool?) ??
+        (json['connected'] as bool?) ??
+        (rawStatus == 'connected' ||
+            rawStatus == 'healthy' ||
+            rawStatus == 'console_dev' ||
+            rawStatus == 'configured' ||
+            rawStatus == 'ready' ||
+            rawStatus == 'ok');
+    final rawItems = (json['items'] as List?) ??
+        (json['recent_items'] as List?) ??
+        (json['queue'] as List?) ??
+        const [];
+    return SmsQueueStatusDto(
+      gatewayStatus: rawStatus,
+      gatewayConnected: connected,
+      gatewayLabel:
+          (json['gateway_label'] ?? json['provider_label'] ?? json['provider'])
+              ?.toString(),
+      sentToday: (json['daily_sent_count'] as num?)?.toInt() ??
+          (json['sent_today'] as num?)?.toInt() ??
+          (json['daily_sent'] as num?)?.toInt() ??
+          0,
+      dailyCap: (json['daily_cap'] as num?)?.toInt() ??
+          (json['daily_limit'] as num?)?.toInt() ??
+          90,
+      rateLimitSeconds:
+          (json['rate_limit_seconds'] as num?)?.toDouble() ??
+              (json['interval_seconds'] as num?)?.toDouble() ??
+              3.0,
+      pendingCount: (json['pending_queue_depth'] as num?)?.toInt() ??
+          (json['pending_count'] as num?)?.toInt() ??
+          (json['queue_depth'] as num?)?.toInt() ??
+          (json['queued_count'] as num?)?.toInt() ??
+          0,
+      items: [
+        for (final row in rawItems)
+          if (row is Map) SmsQueueItemDto.fromJson(row.cast<String, dynamic>()),
+      ],
+    );
+  }
+
+  final String gatewayStatus; // connected | console | not_configured | unreachable
+  final bool gatewayConnected;
+  final String? gatewayLabel;
+  final int sentToday;
+  final int dailyCap;
+  final double rateLimitSeconds;
+  final int pendingCount;
+  final List<SmsQueueItemDto> items;
 }

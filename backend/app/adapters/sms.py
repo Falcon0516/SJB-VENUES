@@ -1,4 +1,4 @@
-"""SMS provider adapter: Console (dev) vs MSG91/Twilio gateway with DLT template ID."""
+"""SMS provider adapter: Console (dev), Webhook/Termux HTTP gateway, or MSG91/Twilio."""
 
 import secrets
 from abc import ABC, abstractmethod
@@ -114,9 +114,68 @@ class GatewaySMSAdapter(SMSAdapter):
             )
 
 
+class WebhookSMSAdapter(SMSAdapter):
+    """HTTP webhook SMS adapter (compatible with Android Termux gateway or custom relays)."""
+
+    def __init__(
+        self,
+        webhook_url: str,
+        api_key: str,
+        sim_slot: int = 0,
+        provider_name: str = "webhook",
+    ) -> None:
+        self.webhook_url = webhook_url.strip()
+        self.api_key = api_key
+        self.sim_slot = sim_slot
+        self.provider_name = provider_name
+
+    async def send_sms(
+        self,
+        phone: str,
+        message: str,
+        *,
+        dlt_template_id: str | None = None,
+    ) -> SMSResult:
+        if not self.webhook_url:
+            raise RuntimeError("SMS_WEBHOOK_URL is not configured")
+
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            resp = await client.post(
+                self.webhook_url,
+                headers={
+                    "Content-Type": "application/json",
+                    "x-api-key": self.api_key,
+                },
+                json={
+                    "phone": phone,
+                    "message": message,
+                    "sim_slot": self.sim_slot,
+                },
+            )
+            resp.raise_for_status()
+            data: dict[str, object] = {}
+            try:
+                parsed = resp.json()
+                if isinstance(parsed, dict):
+                    data = parsed
+            except ValueError:
+                data = {}
+            msg_id = str(
+                data.get("message_id") or data.get("id") or f"sms_wh_{secrets.token_hex(6)}"
+            )
+            return SMSResult(message_id=msg_id, provider=self.provider_name, status="sent")
+
+
 def build_sms_adapter(settings: Settings) -> SMSAdapter:
     if settings.sms_provider == SMSProviderType.CONSOLE:
         return ConsoleSMSAdapter()
+    if settings.sms_provider in {SMSProviderType.WEBHOOK, SMSProviderType.TERMUX}:
+        return WebhookSMSAdapter(
+            settings.sms_webhook_url,
+            settings.sms_provider_api_key,
+            sim_slot=settings.sms_webhook_sim_slot,
+            provider_name=settings.sms_provider.value,
+        )
     return GatewaySMSAdapter(
         settings.sms_provider,
         settings.sms_provider_api_key,

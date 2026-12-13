@@ -2,7 +2,7 @@
 
 import math
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -19,6 +19,12 @@ from app.core.models.venues import (
 from app.core.money import format_inr
 from app.core.time import ensure_utc, to_ist
 from app.modules.customiser.pricing_helper import AddonQuoteInput, estimate_venue_price
+from app.modules.customiser.rules_parser import (
+    normalize_customiser_answers,
+    normalize_facility_slug,
+    parse_with_rules,
+    strip_html_text,
+)
 from app.modules.customiser.schemas import (
     BookingPrefill,
     BookingPrefillAddon,
@@ -39,19 +45,58 @@ DEFAULT_WEIGHTS: dict[str, float] = {
 }
 
 _FACILITY_ALIASES: dict[str, set[str]] = {
-    "microphone": {"microphone", "microphones", "mic", "wireless_mic", "audio"},
-    "speakers": {"speakers", "sound_system", "pa_system", "audio"},
-    "lighting": {"lighting", "stage_lighting", "spotlights"},
-    "projector": {"projector", "lcd_projector", "screen", "av", "display"},
-    "live_streaming": {"live_streaming", "livestream", "streaming", "recording"},
+    "microphone": {"microphone", "microphones", "mic", "wireless_mic", "wireless-mic", "audio", "audio_system", "audio-system"},
+    "speakers": {"speakers", "sound_system", "sound-system", "pa_system", "pa-system", "audio", "audio_system", "audio-system"},
+    "audio": {"audio", "audio_system", "audio-system", "speakers", "microphone", "sound_system", "sound-system", "pa_system", "pa-system"},
+    "lighting": {"lighting", "stage_lighting", "stage-lighting", "spotlights"},
+    "projector": {"projector", "lcd_projector", "lcd-projector", "projection", "screen", "av", "display"},
+    "live_streaming": {"live_streaming", "live-streaming", "live_stream", "live-stream", "livestream", "streaming", "recording", "video_conferencing", "video-conferencing"},
     "wifi": {"wifi", "wi-fi", "internet", "lan"},
-    "power_backup": {"power_backup", "generator", "ups", "dg"},
-    "green_room": {"green_room", "backstage", "changing_room"},
-    "parking": {"parking", "car_parking", "valet"},
-    "stage": {"stage", "dais", "podium"},
-    "ac": {"ac", "air_conditioning", "air_conditioned"},
-    "accessibility": {"accessibility", "wheelchair", "wheelchair_access", "lift", "ramp"},
+    "power_backup": {"power_backup", "power-backup", "generator", "ups", "dg"},
+    "green_room": {"green_room", "green-room", "green_rooms", "green-rooms", "backstage", "changing_room"},
+    "changing_rooms": {"changing_rooms", "changing-rooms", "changing_room", "changing-room", "locker"},
+    "parking": {"parking", "car_parking", "car-parking", "valet"},
+    "stage": {"stage", "stage_area", "stage-area", "dais", "podium"},
+    "ac": {"ac", "air_conditioning", "air-conditioning", "air_conditioned", "air-conditioned"},
+    "accessibility": {"accessibility", "accessibility_needs", "wheelchair", "wheelchair_access", "wheelchair-access", "lift", "ramp"},
 }
+
+_DURATION_MODE_HOURS: dict[str, int] = {
+    "hourly": 3,
+    "half_day": 5,
+    "full_day": 8,
+    "multi_day": 16,
+}
+
+_SPORTS_KEYWORDS: frozenset[str] = frozenset(
+    {
+        "sports",
+        "badminton",
+        "table_tennis",
+        "chess",
+        "carrom",
+        "basketball",
+        "volleyball",
+        "indoor_games",
+        "tournament",
+    }
+)
+
+
+def compute_base_rates(rate_cards: list[RateCard]) -> dict[str, dict[str, int | None]]:
+    """Summarize hourly, half-day, and full-day base rates across renter categories."""
+    summary: dict[str, dict[str, int | None]] = {}
+    for rc in rate_cards:
+        if rc.is_active is False:
+            continue
+        summary[rc.renter_category] = {
+            "hourly_paise": int(rc.hourly_paise) if rc.hourly_paise is not None else None,
+            "half_day_paise": int(rc.half_day_paise) if rc.half_day_paise is not None else None,
+            "full_day_paise": int(rc.full_day_paise) if rc.full_day_paise is not None else None,
+            "half_day_hours": int(rc.half_day_hours) if rc.half_day_hours is not None else 4,
+            "full_day_hours": int(rc.full_day_hours) if rc.full_day_hours is not None else 8,
+        }
+    return summary
 
 
 @dataclass(slots=True)
@@ -64,6 +109,37 @@ class VenueCandidateData:
     is_free: bool = True
     nearest_alt_start: datetime | None = None
     nearest_alt_end: datetime | None = None
+    description: str = ""
+    rules_text: str | None = None
+    category: str | None = None
+    tags: list[str] = field(default_factory=list)
+    seating_layouts: dict[str, int] = field(default_factory=dict)
+    booking_mode: str = "request"
+    facility_names: list[str] = field(default_factory=list)
+    facility_slugs: list[str] = field(default_factory=list)
+    base_rates: dict[str, dict[str, int | None]] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if not self.description and self.venue.description:
+            self.description = strip_html_text(self.venue.description)
+        if self.rules_text is None and self.venue.rules_text:
+            cleaned = strip_html_text(self.venue.rules_text)
+            self.rules_text = cleaned or None
+        if self.category is None:
+            self.category = self.venue.category
+        if not self.tags and self.venue.tags:
+            self.tags = [str(t) for t in self.venue.tags]
+        if self.booking_mode == "request" and self.venue.booking_mode:
+            self.booking_mode = self.venue.booking_mode
+        if not self.facility_names and self.facilities:
+            self.facility_names = [f.name for f in self.facilities]
+        if not self.facility_slugs and self.facilities:
+            self.facility_slugs = [f.slug for f in self.facilities]
+        if not self.base_rates and self.rate_cards:
+            self.base_rates = compute_base_rates(self.rate_cards)
+
+
+VenueCandidate = VenueCandidateData
 
 
 def normalize_weights(raw_weights: dict[str, Any] | None) -> dict[str, float]:
@@ -79,16 +155,24 @@ def normalize_weights(raw_weights: dict[str, Any] | None) -> dict[str, float]:
 
 
 def extract_venue_feature_slugs(venue: Venue, facilities: list[Facility]) -> set[str]:
-    slugs: set[str] = {f.slug.lower() for f in facilities}
+    slugs: set[str] = set()
+    for f in facilities:
+        raw = f.slug.lower()
+        slugs.add(raw)
+        slugs.add(raw.replace("-", "_"))
+        slugs.add(normalize_facility_slug(raw))
     for tag in venue.tags or []:
-        slugs.add(str(tag).lower())
+        raw_t = str(tag).lower()
+        slugs.add(raw_t)
+        slugs.add(raw_t.replace("-", "_"))
+        slugs.add(normalize_facility_slug(raw_t))
     if venue.category:
         slugs.add(venue.category.lower())
-    # Expand known synonyms if present in tags/facilities
     expanded = set(slugs)
     for canonical, aliases in _FACILITY_ALIASES.items():
-        if slugs & aliases:
+        if slugs & aliases or canonical in slugs:
             expanded.add(canonical)
+            expanded.update(aliases)
     return expanded
 
 
@@ -113,7 +197,13 @@ def compute_facility_match(
     stage_needed: bool | None,
 ) -> tuple[float, list[str], list[str]]:
     """Return (score, matched_slugs, missing_required_slugs)."""
-    reqs: list[str] = [str(f).lower() for f in requested_facilities if f]
+    reqs: list[str] = []
+    for raw in requested_facilities:
+        if not raw:
+            continue
+        norm = normalize_facility_slug(str(raw))
+        if norm not in reqs:
+            reqs.append(norm)
     if stage_needed is True and "stage" not in reqs:
         reqs.append("stage")
 
@@ -123,13 +213,113 @@ def compute_facility_match(
     matched: list[str] = []
     missing: list[str] = []
     for req in reqs:
-        aliases = _FACILITY_ALIASES.get(req, {req})
+        aliases = _FACILITY_ALIASES.get(req, {req, req.replace("_", "-"), req.replace("-", "_")})
         if venue_features & aliases or req in venue_features:
             matched.append(req)
         else:
             missing.append(req)
 
     return round(len(matched) / len(reqs), 4), matched, missing
+
+
+def _venue_searchable_corpus(cand: VenueCandidateData) -> str:
+    parts: list[str] = [
+        cand.venue.name,
+        cand.venue.slug.replace("-", " "),
+        cand.category or "",
+        cand.venue.location_text,
+        " ".join(cand.tags),
+        cand.description or strip_html_text(cand.venue.description),
+        cand.rules_text or strip_html_text(cand.venue.rules_text),
+        " ".join(cand.facility_names),
+        " ".join(cand.facility_slugs),
+        " ".join(cand.seating_layouts.keys()),
+    ]
+    return " ".join(p for p in parts if p).lower()
+
+
+def _is_sports_venue(cand: VenueCandidateData, corpus: str) -> bool:
+    cat = (cand.category or "").lower()
+    if cat in {"sports", "arena", "stadium"}:
+        return True
+    sports_markers = {"sports", "arena", "stadium", "court", "hardwood", "changing-rooms", "changing_rooms"}
+    tag_set = {t.lower() for t in cand.tags}
+    fac_set = {s.lower() for s in cand.facility_slugs}
+    if tag_set & sports_markers or fac_set & sports_markers:
+        return True
+    return any(tok in corpus for tok in ("hardwood court", "indoor multipurpose arena", "sports meet", "bleachers"))
+
+
+def compute_activity_suitability(
+    cand: VenueCandidateData,
+    *,
+    event_type: str | None,
+    activity_keywords: list[str],
+) -> tuple[float, list[str]]:
+    """Score how well a venue's category, description, facilities, and rules match an activity."""
+    et = (event_type or "").lower()
+    kw_set = {str(k).lower() for k in activity_keywords if k}
+    if et:
+        kw_set.add(et)
+    if not kw_set:
+        return 0.8, []
+
+    corpus = _venue_searchable_corpus(cand)
+    cat = (cand.category or "").lower()
+    reasons: list[str] = []
+
+    is_sports = bool(kw_set & _SPORTS_KEYWORDS)
+    if is_sports:
+        sports_capable = _is_sports_venue(cand, corpus)
+        board_games_only = kw_set.issubset({"chess", "carrom", "indoor_games", "sports", "tournament"}) and bool(
+            kw_set & {"chess", "carrom"}
+        )
+        if sports_capable:
+            sport_labels = [
+                k.replace("_", " ")
+                for k in activity_keywords
+                if k in _SPORTS_KEYWORDS and k not in {"sports", "tournament"}
+            ]
+            if sport_labels:
+                reasons.append(
+                    f"{cand.venue.name} is an indoor sports arena suited for {', '.join(sport_labels)}."
+                )
+            else:
+                reasons.append(f"{cand.venue.name} is built for indoor sports and tournaments.")
+            return 1.0, reasons
+        if board_games_only and cat in {"seminar_hall", "gallery"}:
+            return 0.55, [f"{cand.venue.name} can host quiet tabletop games, though {cat.replace('_', ' ')} lacks athletic court flooring."]
+        return 0.15, []
+
+    if kw_set & {"cultural", "convocation", "ceremony"}:
+        if cat == "auditorium" or ("stage" in corpus and ("acoustic" in corpus or "green" in corpus)):
+            reasons.append(f"{cand.venue.name} has stage and acoustic setup suited for cultural or convocation events.")
+            return 1.0, reasons
+        if cat in {"seminar_hall", "gallery"}:
+            return 0.55, []
+        return 0.4, []
+
+    if kw_set & {"hackathon", "seminar", "workshop", "conference", "symposium"}:
+        if cat in {"seminar_hall", "auditorium", "conference"} or any(
+            k in corpus for k in ("hackathon", "seminar", "workshop", "conference", "projection")
+        ):
+            reasons.append(f"{cand.venue.name} is equipped for academic talks, workshops, or hackathons.")
+            return 0.98, reasons
+        return 0.4, []
+
+    if "exhibition" in kw_set:
+        if cat == "gallery" or "exhibition" in corpus:
+            reasons.append(f"{cand.venue.name} offers open exhibition layout and daylighting.")
+            return 1.0, reasons
+        return 0.6, []
+
+    if "meeting" in kw_set:
+        if "board" in cand.venue.name.lower() or "boardroom" in corpus or cat == "conference":
+            reasons.append(f"{cand.venue.name} is tailored for executive meetings and discussions.")
+            return 1.0, reasons
+        return 0.7 if cand.venue.capacity <= 100 else 0.3, []
+
+    return 0.8, []
 
 
 def compute_budget_fit(cost_paise: int, budget_paise: int | None) -> float:
@@ -262,22 +452,24 @@ def suggest_addons_for_venue(
 
 
 def build_missing_preferences(answers: dict[str, Any]) -> list[MissingFieldPrompt]:
+    norm = normalize_customiser_answers(answers)
+    facs = {normalize_facility_slug(str(f)) for f in (norm.get("facilities") or [])}
     prompts: list[MissingFieldPrompt] = []
-    if answers.get("power_backup") is None and "power_backup" not in (answers.get("facilities") or []):
+    if norm.get("power_backup") is None and "power_backup" not in facs:
         prompts.append(
             MissingFieldPrompt(
                 key="power_backup",
                 prompt="You did not mention power backup. Include it?",
             )
         )
-    if answers.get("accessibility") is None:
+    if norm.get("accessibility") is None and "accessibility" not in facs:
         prompts.append(
             MissingFieldPrompt(
                 key="accessibility",
                 prompt="Do any guests require wheelchair or lift accessibility?",
             )
         )
-    if answers.get("ac") is None:
+    if norm.get("ac") is None and "ac" not in facs:
         prompts.append(
             MissingFieldPrompt(
                 key="ac",
@@ -289,38 +481,55 @@ def build_missing_preferences(answers: dict[str, Any]) -> list[MissingFieldPromp
 
 def parse_recommend_inputs(answers: dict[str, Any]) -> dict[str, Any]:
     """Normalise heterogeneous answers dict from guided or describe mode."""
-    attendees_raw = answers.get("occupancy") or answers.get("attendees") or 0
+    norm = normalize_customiser_answers(answers)
+
+    attendees_raw = norm.get("occupancy") or norm.get("attendees") or 0
     try:
         attendees = max(0, int(attendees_raw))
     except (TypeError, ValueError):
         attendees = 0
 
-    budget_raw = answers.get("budget_paise")
-    if budget_raw is None and answers.get("budget_rupees") is not None:
-        budget_raw = int(answers["budget_rupees"]) * 100
-    budget_paise = int(budget_raw) if budget_raw is not None else None
+    budget_paise: int | None = (
+        int(norm["budget_paise"]) if norm.get("budget_paise") is not None else None
+    )
 
-    duration_raw = answers.get("duration_hours") or answers.get("duration") or 4
+    duration_raw = norm.get("duration_hours") or norm.get("duration")
+    if duration_raw is None and norm.get("duration_mode"):
+        duration_raw = _DURATION_MODE_HOURS.get(str(norm["duration_mode"]).lower(), 5)
+    if duration_raw is None:
+        duration_raw = 4
     try:
         duration_hours = max(1, min(72, int(duration_raw)))
     except (TypeError, ValueError):
         duration_hours = 4
 
-    facilities_raw = answers.get("facilities") or []
-    facilities = [str(f).lower() for f in facilities_raw] if isinstance(facilities_raw, list) else []
+    facilities_raw = norm.get("facilities") or []
+    facilities = (
+        [normalize_facility_slug(str(f)) for f in facilities_raw if str(f).strip()]
+        if isinstance(facilities_raw, list)
+        else []
+    )
 
     starts_at: datetime | None = None
     ends_at: datetime | None = None
-    dw = answers.get("date_window")
+    dw = norm.get("date_window")
     if isinstance(dw, dict):
         if dw.get("starts_at"):
             starts_at = ensure_utc(datetime.fromisoformat(str(dw["starts_at"])))
         if dw.get("ends_at"):
             ends_at = ensure_utc(datetime.fromisoformat(str(dw["ends_at"])))
-    elif answers.get("starts_at"):
-        starts_at = ensure_utc(datetime.fromisoformat(str(answers["starts_at"])))
-        if answers.get("ends_at"):
-            ends_at = ensure_utc(datetime.fromisoformat(str(answers["ends_at"])))
+    elif isinstance(dw, str) and dw.strip():
+        sub_parsed = parse_with_rules(dw)
+        sub_dw = sub_parsed.fields.get("date_window")
+        if isinstance(sub_dw, dict):
+            if sub_dw.get("starts_at"):
+                starts_at = ensure_utc(datetime.fromisoformat(str(sub_dw["starts_at"])))
+            if sub_dw.get("ends_at"):
+                ends_at = ensure_utc(datetime.fromisoformat(str(sub_dw["ends_at"])))
+    elif norm.get("starts_at"):
+        starts_at = ensure_utc(datetime.fromisoformat(str(norm["starts_at"])))
+        if norm.get("ends_at"):
+            ends_at = ensure_utc(datetime.fromisoformat(str(norm["ends_at"])))
 
     if starts_at is not None and ends_at is None:
         ends_at = starts_at + timedelta(hours=duration_hours)
@@ -329,7 +538,7 @@ def parse_recommend_inputs(answers: dict[str, Any]) -> dict[str, Any]:
         if diff_h >= 1:
             duration_hours = diff_h
 
-    renter_cat = str(answers.get("renter_type") or RenterCategory.EXTERNAL_ORGANISATION.value)
+    renter_cat = str(norm.get("renter_type") or RenterCategory.EXTERNAL_ORGANISATION.value)
     if renter_cat not in {
         RenterCategory.EXTERNAL_ORGANISATION.value,
         RenterCategory.EXTERNAL_INDIVIDUAL.value,
@@ -337,16 +546,31 @@ def parse_recommend_inputs(answers: dict[str, Any]) -> dict[str, Any]:
     }:
         renter_cat = RenterCategory.EXTERNAL_ORGANISATION.value
 
+    activity_raw = norm.get("activity_keywords") or []
+    activity_keywords = (
+        [str(a).lower() for a in activity_raw if str(a).strip()]
+        if isinstance(activity_raw, list)
+        else []
+    )
+    preferred_raw = norm.get("preferred_venue_names") or []
+    preferred_venue_names = (
+        [str(v) for v in preferred_raw if str(v).strip()]
+        if isinstance(preferred_raw, list)
+        else []
+    )
+
     return {
         "attendees": attendees,
         "budget_paise": budget_paise,
         "duration_hours": duration_hours,
         "facilities": facilities,
-        "stage": answers.get("stage"),
-        "ac": answers.get("ac"),
-        "accessibility": answers.get("accessibility"),
-        "power_backup": answers.get("power_backup"),
-        "event_type": answers.get("event_type"),
+        "stage": norm.get("stage"),
+        "ac": norm.get("ac"),
+        "accessibility": norm.get("accessibility"),
+        "power_backup": norm.get("power_backup"),
+        "event_type": norm.get("event_type"),
+        "activity_keywords": activity_keywords,
+        "preferred_venue_names": preferred_venue_names,
         "starts_at": starts_at,
         "ends_at": ends_at,
         "renter_category": renter_cat,
@@ -436,9 +660,17 @@ def score_candidates(
     accessibility_pref: bool | None = parsed["accessibility"]
     power_backup_pref: bool | None = parsed["power_backup"]
     event_type: str | None = parsed["event_type"]
+    activity_keywords: list[str] = parsed["activity_keywords"]
+    preferred_venue_names: list[str] = parsed["preferred_venue_names"]
     starts_at: datetime | None = parsed["starts_at"]
     ends_at: datetime | None = parsed["ends_at"]
     renter_category: str = parsed["renter_category"]
+
+    is_sports_query = (
+        (event_type or "").lower() == "sports"
+        or bool(set(activity_keywords) & _SPORTS_KEYWORDS)
+    )
+    preferred_lower = {v.strip().lower() for v in preferred_venue_names}
 
     norm_w = normalize_weights(weights)
     now = ensure_utc(now_utc) if now_utc else datetime.now(UTC)
@@ -532,6 +764,9 @@ def score_candidates(
 
         # Deterministic score components
         cap_score = compute_capacity_fit(venue.capacity, attendees if attendees > 0 else None)
+        if is_sports_query and attendees > 0 and venue.capacity >= attendees and _is_sports_venue(cand, _venue_searchable_corpus(cand)):
+            cap_score = max(0.80, cap_score)
+
         bud_score = compute_budget_fit(estimate.estimated_cost_paise, budget_paise)
         avail_score = compute_availability_fit(
             not is_alt,
@@ -544,14 +779,30 @@ def score_candidates(
             accessibility_pref=accessibility_pref,
             power_backup_pref=power_backup_pref,
         )
+        activity_score, activity_reasons = compute_activity_suitability(
+            cand,
+            event_type=event_type,
+            activity_keywords=activity_keywords,
+        )
+        is_preferred_venue = venue.name.strip().lower() in preferred_lower
 
-        total_score = (
+        weighted_base = (
             norm_w["capacity"] * cap_score
             + norm_w["facilities"] * facility_score
             + norm_w["budget"] * bud_score
             + norm_w["availability"] * avail_score
             + norm_w["extras"] * extras_score
         )
+        if is_sports_query or activity_keywords:
+            total_score = 0.65 * weighted_base + 0.35 * activity_score
+        elif event_type:
+            total_score = 0.88 * weighted_base + 0.12 * activity_score
+        else:
+            total_score = weighted_base
+
+        if is_preferred_venue:
+            total_score = min(1.0, max(total_score + 0.25, 0.95))
+
         match_percent = min(100, max(0, round(total_score * 100)))
 
         flags: list[str] = []
@@ -620,6 +871,7 @@ def score_candidates(
         reasons_facts: dict[str, Any] = {
             "venue_name": venue.name,
             "venue_capacity": venue.capacity,
+            "venue_category": cand.category,
             "attendees": attendees,
             "is_tight": is_tight,
             "estimated_cost_paise": estimate.estimated_cost_paise,
@@ -638,6 +890,9 @@ def score_candidates(
             "available_for_window": not is_alt,
             "is_alternative_slot": is_alt,
             "alternative_window_label": alt_label,
+            "activity_reasons": activity_reasons,
+            "rules_note": cand.rules_text or None,
+            "is_preferred_venue": is_preferred_venue,
         }
 
         prefill = BookingPrefill(
@@ -697,12 +952,20 @@ def score_candidates(
                     "budget_fit": bud_score,
                     "availability_fit": avail_score,
                     "extras": extras_score,
+                    "activity_fit": activity_score,
                 },
                 prefill=prefill,
             )
         )
 
-    results.sort(key=lambda r: (r.match_percent, -r.estimated_cost_paise), reverse=True)
+    results.sort(
+        key=lambda r: (
+            bool(r.reasons_facts.get("is_preferred_venue")),
+            r.match_percent,
+            -r.estimated_cost_paise,
+        ),
+        reverse=True,
+    )
     if results and not results[0].is_alternative_slot and not results[0].is_tight and not results[0].is_over_budget:
         results[0].label = "Best match"
 

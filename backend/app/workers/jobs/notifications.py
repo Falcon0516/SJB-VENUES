@@ -150,39 +150,72 @@ async def dispatch_notification_job(
         )
 
 
-async def sweep_pending_notifications_job(ctx: dict[Any, Any]) -> int:
-    _ = ctx
+async def execute_sweep_pending_notifications(
+    db: AsyncSession,
+    redis: Redis,
+    adapters: AdapterRegistry,
+) -> int:
+    """Sweep non-SMS queued NotificationLog rows, skipping undo-pending and undo-cancelled rows."""
     t0 = time.monotonic()
-    redis = get_redis_client()
-    adapters = get_adapters()
-    factory = get_session_factory()
     dispatched = 0
-    async with factory() as db:
-        rows = (
+    rows = list(
+        (
             await db.execute(
-                select(NotificationLog.id)
-                .where(NotificationLog.status == NotificationDeliveryStatus.QUEUED.value)
+                select(NotificationLog)
+                .where(
+                    NotificationLog.status == NotificationDeliveryStatus.QUEUED.value,
+                    NotificationLog.channel != NotificationChannel.SMS.value,
+                )
                 .order_by(NotificationLog.created_at.asc())
                 .limit(50)
             )
-        ).scalars().all()
-        for log_id in rows:
-            try:
-                await execute_notification_dispatch(
-                    db,
-                    redis,
-                    adapters,
-                    notification_log_id=str(log_id),
-                    attempt=1,
-                    max_attempts=1,
-                )
-                dispatched += 1
-            except Exception:
+        )
+        .scalars()
+        .all()
+    )
+    for row in rows:
+        if row.provider_message_id and row.provider_message_id.startswith("undo:"):
+            cancel_token_id = row.provider_message_id.split("undo:", 1)[1]
+            if await redis.get(f"notif:cancelled:{cancel_token_id}"):
+                row.status = NotificationDeliveryStatus.SKIPPED.value
+                row.error_message = "Cancelled during undo grace window."
+                await db.commit()
                 continue
+            if await redis.get(f"notif:pending:{cancel_token_id}"):
+                continue
+        try:
+            await execute_notification_dispatch(
+                db,
+                redis,
+                adapters,
+                notification_log_id=str(row.id),
+                attempt=1,
+                max_attempts=1,
+            )
+            dispatched += 1
+        except Exception:
+            continue
     await record_job_metric(
         redis, "sweep_pending_notifications_job", succeeded=True, duration_ms=elapsed_ms(t0)
     )
     return dispatched
+
+
+async def sweep_pending_notifications_job(
+    ctx: dict[Any, Any],
+    *,
+    db: AsyncSession | None = None,
+    redis: Redis | None = None,
+    adapters: AdapterRegistry | None = None,
+) -> int:
+    _ = ctx
+    target_redis = redis or get_redis_client()
+    target_adapters = adapters or get_adapters()
+    if db is not None:
+        return await execute_sweep_pending_notifications(db, target_redis, target_adapters)
+    factory = get_session_factory()
+    async with factory() as session:
+        return await execute_sweep_pending_notifications(session, target_redis, target_adapters)
 
 
 async def dispatch_event_notifications_job(

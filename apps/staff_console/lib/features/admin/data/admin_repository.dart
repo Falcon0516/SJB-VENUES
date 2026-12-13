@@ -198,6 +198,27 @@ abstract interface class AdminRepository {
     required bool verified,
     String? note,
   });
+
+  Future<Result<SmsPreviewDto, AppFailure>> previewBroadcastSms({
+    required String title,
+    required String message,
+    bool optimizeWithAi = true,
+  });
+
+  Future<Result<BroadcastRecord, AppFailure>> sendBroadcast({
+    required String title,
+    required String message,
+    required BroadcastAudience audience,
+    String? venueId,
+    List<String> customPhones = const [],
+    bool sendInApp = true,
+    bool sendSms = true,
+    bool optimizeSmsWithAi = true,
+  });
+
+  Future<Result<List<BroadcastRecord>, AppFailure>> listBroadcasts();
+
+  Future<Result<SmsQueueStatusDto, AppFailure>> getSmsQueueStatus();
 }
 
 class AdminApiRepository implements AdminRepository {
@@ -210,6 +231,13 @@ class AdminApiRepository implements AdminRepository {
   final Ref _ref;
   final bool _useFakeApi;
   final _FakeAdminStore _fake = _FakeAdminStore();
+
+  String _v1(Dio client, String path) {
+    final base = client.options.baseUrl.replaceFirst(RegExp(r'/+$'), '');
+    final clean = path.startsWith('/') ? path : '/$path';
+    if (base.endsWith('/api/v1')) return clean;
+    return '/api/v1$clean';
+  }
 
   Future<Result<T, AppFailure>> _guard<T>(Future<T> Function() action) async {
     try {
@@ -292,6 +320,18 @@ class AdminApiRepository implements AdminRepository {
         'video_url': venue.videoUrl,
       if (venue.tour360Url != null && venue.tour360Url!.isNotEmpty)
         'tour_360_url': venue.tour360Url,
+      'department_code': (venue.departmentCode ?? '').trim().isEmpty
+          ? null
+          : venue.departmentCode!.trim(),
+      'hod_name': (venue.hodName ?? '').trim().isEmpty
+          ? null
+          : venue.hodName!.trim(),
+      'hod_phone': (venue.hodPhone ?? '').trim().isEmpty
+          ? null
+          : venue.hodPhone!.trim(),
+      'hod_email': (venue.hodEmail ?? '').trim().isEmpty
+          ? null
+          : venue.hodEmail!.trim(),
     };
     await client.put<dynamic>(
       '/admin/venues/${venue.id}/draft',
@@ -1235,7 +1275,9 @@ class AdminApiRepository implements AdminRepository {
       final client = _ref.read(dioProvider);
       final resp = await client.get<dynamic>('/admin/notification-templates');
       final data = (resp.data as Map?)?.cast<String, dynamic>() ?? const {};
-      final list = (data['items'] as List?) ?? const [];
+      final list = (data['templates'] as List?) ??
+          (data['items'] as List?) ??
+          const [];
       return [
         for (final row in list)
           if (row is Map)
@@ -1249,13 +1291,21 @@ class AdminApiRepository implements AdminRepository {
               body: (row['body_template'] as String?) ?? '',
               isActive: (row['is_active'] as bool?) ?? true,
               dltTemplateId: (row['dlt_template_id'] as String?) ?? '',
-              variables: const [
-                'renter_name',
-                'venue_name',
-                'reference_code',
-                'amount_inr',
-                'event_date',
-              ],
+              variables: (() {
+                final parsed = [
+                  for (final v in (row['variables'] as List?) ?? const [])
+                    if (v.toString().isNotEmpty) v.toString(),
+                ];
+                return parsed.isNotEmpty
+                    ? parsed
+                    : const [
+                        'renter_name',
+                        'venue_name',
+                        'reference_code',
+                        'amount_inr',
+                        'event_date',
+                      ];
+              })(),
             ),
       ];
     });
@@ -1286,9 +1336,13 @@ class AdminApiRepository implements AdminRepository {
     required String templateId,
     required String recipientEmail,
   }) async {
+    final trimmed = recipientEmail.trim();
+    final isPhone = RegExp(r'^(\+|\d)').hasMatch(trimmed);
     if (_useFakeApi) {
       return Result.ok(
-        'Sample notification dispatched to $recipientEmail (Mailpit local inbox).',
+        isPhone
+            ? 'Sample SMS dispatched to $trimmed (local Termux console).'
+            : 'Sample notification dispatched to $trimmed (Mailpit local inbox).',
       );
     }
     return _guard(() async {
@@ -1296,11 +1350,16 @@ class AdminApiRepository implements AdminRepository {
       await client.post<dynamic>(
         '/admin/notification-templates/$templateId/test-send',
         data: <String, dynamic>{
-          'recipient': recipientEmail,
-          'sample_data': const <String, dynamic>{},
+          if (isPhone)
+            'recipient_phone': trimmed
+          else
+            'recipient_email': trimmed,
+          'variables': const <String, dynamic>{},
         },
       );
-      return 'Test message sent to $recipientEmail. Check Mailpit at :8025.';
+      return isPhone
+          ? 'Test SMS sent to $trimmed.'
+          : 'Test message sent to $trimmed. Check Mailpit at :8025.';
     });
   }
 
@@ -1749,6 +1808,117 @@ class AdminApiRepository implements AdminRepository {
     });
   }
 
+  @override
+  Future<Result<SmsPreviewDto, AppFailure>> previewBroadcastSms({
+    required String title,
+    required String message,
+    bool optimizeWithAi = true,
+  }) async {
+    if (_useFakeApi) {
+      return Result.ok(
+        _fake.previewBroadcastSms(
+          title: title,
+          message: message,
+          optimizeWithAi: optimizeWithAi,
+        ),
+      );
+    }
+    return _guard(() async {
+      final client = _ref.read(dioProvider);
+      final resp = await client.post<dynamic>(
+        _v1(client, '/staff/notifications/sms-preview'),
+        data: <String, dynamic>{
+          'title': title.trim(),
+          'message': message.trim(),
+          'use_ai_condense': optimizeWithAi,
+        },
+      );
+      final data = (resp.data as Map?)?.cast<String, dynamic>() ?? const {};
+      return SmsPreviewDto.fromJson(data);
+    });
+  }
+
+  @override
+  Future<Result<BroadcastRecord, AppFailure>> sendBroadcast({
+    required String title,
+    required String message,
+    required BroadcastAudience audience,
+    String? venueId,
+    List<String> customPhones = const [],
+    bool sendInApp = true,
+    bool sendSms = true,
+    bool optimizeSmsWithAi = true,
+  }) async {
+    if (_useFakeApi) {
+      return Result.ok(
+        _fake.sendBroadcast(
+          title: title,
+          message: message,
+          audience: audience,
+          venueId: venueId,
+          customPhones: customPhones,
+          sendInApp: sendInApp,
+          sendSms: sendSms,
+          optimizeSmsWithAi: optimizeSmsWithAi,
+        ),
+      );
+    }
+    return _guard(() async {
+      final client = _ref.read(dioProvider);
+      final resp = await client.post<dynamic>(
+        _v1(client, '/staff/notifications/broadcast'),
+        data: <String, dynamic>{
+          'title': title.trim(),
+          'message': message.trim(),
+          'audience': audience.wireValue,
+          if (venueId != null && venueId.isNotEmpty) 'venue_id': venueId,
+          if (customPhones.isNotEmpty) 'custom_phones': customPhones,
+          'send_in_app': sendInApp,
+          'send_sms': sendSms,
+          'use_ai_condense': optimizeSmsWithAi,
+        },
+      );
+      final data = (resp.data as Map?)?.cast<String, dynamic>() ?? const {};
+      return BroadcastRecord.fromJson(data);
+    });
+  }
+
+  @override
+  Future<Result<List<BroadcastRecord>, AppFailure>> listBroadcasts() async {
+    if (_useFakeApi) return Result.ok(_fake.broadcasts);
+    return _guard(() async {
+      final client = _ref.read(dioProvider);
+      final resp = await client.get<dynamic>(
+        _v1(client, '/staff/notifications/broadcasts'),
+      );
+      final raw = resp.data;
+      final rawMap = raw is Map ? raw.cast<String, dynamic>() : null;
+      final list = raw is List
+          ? raw
+          : (rawMap?['items'] as List?) ??
+              (rawMap?['broadcasts'] as List?) ??
+              const [];
+      return [
+        for (final row in list)
+          if (row is Map)
+            BroadcastRecord.fromJson(row.cast<String, dynamic>()),
+      ];
+    });
+  }
+
+  @override
+  Future<Result<SmsQueueStatusDto, AppFailure>> getSmsQueueStatus() async {
+    if (_useFakeApi) return Result.ok(_fake.getSmsQueueStatus());
+    return _guard(() async {
+      final client = _ref.read(dioProvider);
+      final resp = await client.get<dynamic>(
+        _v1(client, '/staff/notifications/sms-queue'),
+      );
+      final data = (resp.data as Map?)?.cast<String, dynamic>() ?? const {};
+      return SmsQueueStatusDto.fromJson(data);
+    });
+  }
+
   DynamicFormSchema _schemaFromJson(FormKey key, Map<String, dynamic> json) {
     final sectionsRaw = (json['sections'] as List?) ?? const [];
     return DynamicFormSchema(
@@ -1823,6 +1993,9 @@ class _FakeAdminStore {
   late List<AdminNotificationTemplateItem> _notificationTemplates;
   late List<AdminUserAccount> _users;
   late AdminBrandingConfig _branding;
+  late List<BroadcastRecord> _broadcasts;
+  late List<SmsQueueItemDto> _smsQueue;
+  int _sentTodayCount = 4;
 
   List<ApprovalPolicySummary> get policies => List.unmodifiable(_policies);
   List<AdminVenueItem> get venues => List.unmodifiable(_venues);
@@ -1839,6 +2012,7 @@ class _FakeAdminStore {
       List.unmodifiable(_notificationTemplates);
   List<AdminUserAccount> get users => List.unmodifiable(_users);
   AdminBrandingConfig get branding => _branding;
+  List<BroadcastRecord> get broadcasts => List.unmodifiable(_broadcasts);
 
   void _seed() {
     _policies = const [
@@ -2028,6 +2202,10 @@ class _FakeAdminStore {
         hourlyRatePaise: 650000,
         fullDayRatePaise: 5200000,
         publishedVersion: 4,
+        departmentCode: 'ADMIN',
+        hodName: 'Dr. Ramesh Rao',
+        hodPhone: '+919845011101',
+        hodEmail: 'dean.admin@sjbit.edu.in',
       ),
       const AdminVenueItem(
         id: 'ven-sjbit-gallery',
@@ -2099,6 +2277,10 @@ class _FakeAdminStore {
         halfDayRatePaise: 1000000,
         fullDayRatePaise: 1800000,
         publishedVersion: 2,
+        departmentCode: 'CSE',
+        hodName: 'Dr. Kavitha S.',
+        hodPhone: '+919845011102',
+        hodEmail: 'hod.cse@sjbit.edu.in',
       ),
       const AdminVenueItem(
         id: 'ven-dept-seminar',
@@ -2767,6 +2949,49 @@ class _FakeAdminStore {
           'SJB Institute of Technology · Campus Venue Office',
       accentPaletteKey: 'brass',
     );
+
+    final now = DateTime.now().toUtc();
+    _broadcasts = [
+      BroadcastRecord(
+        id: 'bc-001',
+        title: 'Convocation Week Hall Readiness',
+        message:
+            'All department HODs are requested to keep seminar halls clear from 8:00 AM on Saturday for NAAC inspection.',
+        audience: BroadcastAudience.allHods.wireValue,
+        audienceLabel: 'All Department HODs',
+        smsBody:
+            'SJBIT Principal: Keep seminar halls clear from 8 AM Sat for NAAC inspection.',
+        inAppSentCount: 12,
+        smsQueuedCount: 4,
+        createdByName: 'Dr. Meenakshi Rao (Principal)',
+        createdAtUtc: now.subtract(const Duration(hours: 3)),
+      ),
+    ];
+
+    _smsQueue = [
+      SmsQueueItemDto(
+        id: 'sms-q-1',
+        recipientLabel: 'CSE HOD',
+        phone: '+919845011102',
+        message:
+            'SJBIT Principal: Keep seminar halls clear from 8 AM Sat for NAAC inspection.',
+        charCount: 77,
+        status: 'sent',
+        createdAtUtc: now.subtract(const Duration(hours: 3)),
+        sentAtUtc: now.subtract(const Duration(hours: 2, minutes: 59)),
+      ),
+      SmsQueueItemDto(
+        id: 'sms-q-2',
+        recipientLabel: 'ADMIN HOD',
+        phone: '+919845011101',
+        message:
+            'SJBIT Principal: Keep seminar halls clear from 8 AM Sat for NAAC inspection.',
+        charCount: 77,
+        status: 'sent',
+        createdAtUtc: now.subtract(const Duration(hours: 3)),
+        sentAtUtc: now.subtract(const Duration(hours: 2, minutes: 58)),
+      ),
+    ];
   }
 
   static String _prettyEvent(NotificationEvent ev) =>
@@ -3221,5 +3446,158 @@ class _FakeAdminStore {
 
   AdminBrandingConfig saveBranding(AdminBrandingConfig branding) {
     return _branding = branding;
+  }
+
+  SmsPreviewDto previewBroadcastSms({
+    required String title,
+    required String message,
+    bool optimizeWithAi = true,
+  }) {
+    final cleanTitle = title.trim();
+    final cleanMessage = message.trim();
+    var combined = cleanTitle.isEmpty
+        ? cleanMessage
+        : (cleanMessage.isEmpty ? cleanTitle : 'SJBIT: $cleanTitle — $cleanMessage');
+    combined = combined.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (optimizeWithAi && combined.length > 160) {
+      combined = '${combined.substring(0, 157).trimRight()}...';
+    }
+    return SmsPreviewDto(
+      smsText: combined,
+      charCount: combined.length,
+      aiOptimized: optimizeWithAi,
+      withinLimit: combined.length <= 160,
+      segments: combined.length <= 160 ? 1 : ((combined.length - 1) ~/ 153) + 1,
+    );
+  }
+
+  BroadcastRecord sendBroadcast({
+    required String title,
+    required String message,
+    required BroadcastAudience audience,
+    String? venueId,
+    List<String> customPhones = const [],
+    bool sendInApp = true,
+    bool sendSms = true,
+    bool optimizeSmsWithAi = true,
+  }) {
+    final now = DateTime.now().toUtc();
+    final preview = previewBroadcastSms(
+      title: title,
+      message: message,
+      optimizeWithAi: optimizeSmsWithAi,
+    );
+    final targets = <(String label, String phone)>[];
+    if (sendSms) {
+      switch (audience) {
+        case BroadcastAudience.allHods:
+          for (final v in _venues) {
+            if ((v.hodPhone ?? '').trim().isNotEmpty) {
+              targets.add(
+                (
+                  '${(v.departmentCode ?? v.name).trim()} HOD',
+                  v.hodPhone!.trim(),
+                ),
+              );
+            }
+          }
+          if (targets.isEmpty) {
+            targets.add(('CSE HOD', '+919845011102'));
+          }
+        case BroadcastAudience.specificVenueHod:
+          final v = _venues.where((e) => e.id == venueId).firstOrNull;
+          if (v != null && (v.hodPhone ?? '').trim().isNotEmpty) {
+            targets.add(
+              (
+                '${(v.departmentCode ?? v.name).trim()} HOD',
+                v.hodPhone!.trim(),
+              ),
+            );
+          }
+        case BroadcastAudience.customPhones:
+          for (var i = 0; i < customPhones.length; i++) {
+            targets.add(('Custom #${i + 1}', customPhones[i]));
+          }
+        case BroadcastAudience.allRenters:
+          targets.addAll(const [
+            ('Apex Tech Events', '+919880012345'),
+            ('Bengaluru Debate Society', '+919880054321'),
+          ]);
+        case BroadcastAudience.allStaff:
+          targets.addAll(const [
+            ('Campus Administration', '+918028612445'),
+            ('Venue Coordinator', '+918028612448'),
+          ]);
+      }
+      for (var i = 0; i < targets.length; i++) {
+        final t = targets[i];
+        _smsQueue = [
+          SmsQueueItemDto(
+            id: 'sms-q-${now.microsecondsSinceEpoch}-$i',
+            recipientLabel: t.$1,
+            phone: t.$2,
+            message: preview.smsText,
+            charCount: preview.charCount,
+            status: 'queued',
+            createdAtUtc: now,
+          ),
+          ..._smsQueue,
+        ];
+      }
+    }
+
+    final inAppCount = sendInApp
+        ? switch (audience) {
+            BroadcastAudience.allRenters => 24,
+            BroadcastAudience.allStaff => 8,
+            BroadcastAudience.allHods => 6,
+            BroadcastAudience.specificVenueHod => 1,
+            BroadcastAudience.customPhones => 0,
+          }
+        : 0;
+
+    final record = BroadcastRecord(
+      id: 'bc-${now.millisecondsSinceEpoch}',
+      title: title.trim(),
+      message: message.trim(),
+      audience: audience.wireValue,
+      audienceLabel: audience.label,
+      smsBody: sendSms ? preview.smsText : null,
+      inAppSentCount: inAppCount,
+      smsQueuedCount: targets.length,
+      createdByName: 'Principal',
+      createdAtUtc: now,
+    );
+    _broadcasts = [record, ..._broadcasts];
+    return record;
+  }
+
+  SmsQueueStatusDto getSmsQueueStatus() {
+    // Advance the oldest queued item to sent on each poll to simulate 1-by-1 FIFO delivery.
+    final nextQueuedIdx =
+        _smsQueue.lastIndexWhere((item) => item.status == 'queued');
+    if (nextQueuedIdx != -1) {
+      final item = _smsQueue[nextQueuedIdx];
+      _smsQueue = [
+        for (var i = 0; i < _smsQueue.length; i++)
+          if (i == nextQueuedIdx)
+            item.copyWith(status: 'sent', sentAtUtc: DateTime.now().toUtc())
+          else
+            _smsQueue[i],
+      ];
+      _sentTodayCount += 1;
+    }
+    final pendingCount =
+        _smsQueue.where((item) => item.status == 'queued' || item.status == 'sending').length;
+    return SmsQueueStatusDto(
+      gatewayStatus: 'connected',
+      gatewayConnected: true,
+      gatewayLabel: 'Termux Gateway (Demo)',
+      sentToday: _sentTodayCount,
+      dailyCap: 90,
+      rateLimitSeconds: 3,
+      pendingCount: pendingCount,
+      items: List.unmodifiable(_smsQueue.take(20)),
+    );
   }
 }

@@ -2,29 +2,108 @@ import 'package:core/core.dart';
 import 'package:design_system/design_system.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:staff_console/bootstrap/app_bootstrap.dart';
 import 'package:staff_console/features/admin/domain/admin_models.dart';
 import 'package:staff_console/features/admin/presentation/admin_providers.dart';
 import 'package:staff_console/features/admin/presentation/widgets/admin_shared_widgets.dart';
+import 'package:staff_console/features/admin/presentation/widgets/broadcast_sms_panel.dart';
 
-/// Admin Panel — Notification Templates, Variables Palette & Test Send (prompt 14 §2.7).
-class NotificationsAdminScreen extends ConsumerWidget {
-  const NotificationsAdminScreen({super.key});
+/// Admin Panel — Broadcast & Termux SMS Queue + Notification Templates (prompt 14 §2.7).
+class NotificationsAdminScreen extends ConsumerStatefulWidget {
+  const NotificationsAdminScreen({
+    this.initialShowBroadcast = false,
+    super.key,
+  });
+
+  final bool initialShowBroadcast;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<NotificationsAdminScreen> createState() =>
+      _NotificationsAdminScreenState();
+}
+
+class _NotificationsAdminScreenState
+    extends ConsumerState<NotificationsAdminScreen> {
+  late int _tabIndex;
+  String? _lastHandledSection;
+
+  @override
+  void initState() {
+    super.initState();
+    _tabIndex = widget.initialShowBroadcast ? 0 : 1;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final section = _querySection(context);
+    if (section != null && section != _lastHandledSection) {
+      _lastHandledSection = section;
+      if (section == 'broadcast') {
+        _tabIndex = 0;
+      } else if (section == 'templates') {
+        _tabIndex = 1;
+      }
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant NotificationsAdminScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialShowBroadcast != oldWidget.initialShowBroadcast &&
+        widget.initialShowBroadcast) {
+      _tabIndex = 0;
+    }
+  }
+
+  String? _querySection(BuildContext context) {
+    try {
+      return GoRouterState.of(context).uri.queryParameters['section'];
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.space;
+    final c = context.colors;
+
     return AdminPermissionGate(
       viewPermission: PermissionCode.notificationsEdit,
       editPermission: PermissionCode.notificationsEdit,
       builder: (context, {required canEdit}) {
         final asyncTemplates = ref.watch(adminNotificationTemplatesProvider);
-        return StaffAsyncView<List<AdminNotificationTemplateItem>>(
-          value: asyncTemplates,
-          onRetry: () => ref.invalidate(adminNotificationTemplatesProvider),
-          data: (templates) => _NotificationsAdminBody(
-            templates: templates,
-            canEdit: canEdit,
-          ),
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              color: c.surface,
+              padding: EdgeInsets.symmetric(horizontal: s.lg, vertical: s.xs),
+              child: AppTabs(
+                tabs: const [
+                  'Broadcast & Termux SMS Queue',
+                  'Notification Templates',
+                ],
+                selectedIndex: _tabIndex,
+                onSelected: (i) => setState(() => _tabIndex = i),
+              ),
+            ),
+            Expanded(
+              child: _tabIndex == 0
+                  ? const BroadcastSmsPanel()
+                  : StaffAsyncView<List<AdminNotificationTemplateItem>>(
+                      value: asyncTemplates,
+                      onRetry: () =>
+                          ref.invalidate(adminNotificationTemplatesProvider),
+                      data: (templates) => _NotificationsAdminBody(
+                        templates: templates,
+                        canEdit: canEdit,
+                      ),
+                    ),
+            ),
+          ],
         );
       },
     );
@@ -291,7 +370,7 @@ class _NotificationsAdminBodyState
                           Expanded(
                             child: AppTextField(
                               controller: _testRecipientCtrl,
-                              label: 'Test recipient (lands in Mailpit locally)',
+                              label: 'Test recipient (email or E.164 phone)',
                             ),
                           ),
                           SizedBox(width: s.sm),

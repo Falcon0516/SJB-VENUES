@@ -1508,6 +1508,293 @@ class FakeApi
     ]);
   }
 
+  @override
+  Future<Result<CustomiserAskResponseDto, AppFailure>> askConcierge(
+    String query,
+  ) async {
+    await _pause();
+    final trimmed = query.trim();
+    final lower = trimmed.toLowerCase();
+
+    final guestMatch = RegExp(
+      r'\b(\d{2,4})\s*(?:guests?|people|attendees?|participants?|students?|seats?|seat|pax)?\b',
+    ).firstMatch(lower);
+    final parsedGuests = guestMatch != null ? int.tryParse(guestMatch.group(1)!) : null;
+
+    final budgetMatch = RegExp(r'(?:rs\.?|₹|inr)\s*([\d,]+)').firstMatch(lower);
+    final parsedBudgetPaise = budgetMatch != null
+        ? (int.tryParse(budgetMatch.group(1)!.replaceAll(',', '')) ?? 0) * 100
+        : null;
+
+    VenueDetailDto bySlug(String slug) => _venues.firstWhere(
+          (v) => v.summary.slug == slug,
+          orElse: () => _venues.first,
+        );
+
+    VenueRedirectTargetDto redirectFor(VenueDetailDto d) =>
+        VenueRedirectTargetDto(
+          venueId: d.summary.id,
+          slug: d.summary.slug,
+          name: d.summary.name,
+          detailPath: '/venues/${d.summary.slug}',
+          bookPath: '/venues/${d.summary.slug}/book',
+          category: d.summary.category,
+          campusLocation: d.summary.campusLocation,
+          capacity: d.summary.capacity,
+          coverUrl: d.summary.coverMedia.cardUrl,
+        );
+
+    final isRulesQuestion = lower.contains('rule') ||
+        lower.contains('footwear') ||
+        lower.contains('shoe') ||
+        lower.contains('food') ||
+        lower.contains('limit') ||
+        lower.contains('occupancy') ||
+        lower.contains('policy');
+
+    final isIndoorStadiumQuery = lower.contains('indoor stadium') ||
+        lower.contains('badminton') ||
+        lower.contains('table tennis') ||
+        lower.contains('sport') ||
+        lower.contains('tournament') ||
+        lower.contains('court');
+
+    final isSeminarQuery = lower.contains('cse') ||
+        lower.contains('csc') ||
+        lower.contains('seminar') ||
+        lower.contains('workshop') ||
+        lower.contains('tech') ||
+        lower.contains('120');
+
+    final isAuditoriumQuery = lower.contains('auditorium') ||
+        lower.contains('900') ||
+        lower.contains('stage lighting') ||
+        lower.contains('green room') ||
+        lower.contains('cultural') ||
+        (parsedGuests != null && parsedGuests >= 400);
+
+    if (isIndoorStadiumQuery && isRulesQuestion && !lower.contains('tournament')) {
+      final stadium = bySlug('indoor-stadium');
+      final match = CustomiserAskMatchDto(
+        venue: stadium.summary,
+        matchPercent: 98,
+        reasons: const [
+          'Maximum spectator & participant capacity: 800 guests.',
+          'Operating hours: Mon–Sat · 06:00 am to 08:00 pm IST.',
+          'Hardwood championship court with tournament lighting & scoreboard.',
+        ],
+        estimatedCostPaise: stadium.summary.halfDayRatePaise,
+        rulesNote:
+            'Non-marking athletic footwear is mandatory on the hardwood court. No food or open beverages are permitted inside the court surface.',
+        redirectTarget: redirectFor(stadium),
+        prefillAttendees: parsedGuests ?? 120,
+        prefillEventType: 'sports',
+        prefillLayout: 'theatre',
+      );
+      return Result.ok(
+        CustomiserAskResponseDto(
+          answer:
+              'Here are the occupancy limits and campus rules for **Indoor Stadium**:\n'
+              '• **Occupancy limit:** Up to 800 total participants and gallery spectators.\n'
+              '• **Footwear policy:** Non-marking athletic footwear is strictly mandatory on the hardwood court surface.\n'
+              '• **Food & beverages:** No food, snacks, or open beverages are allowed on the playing court; refreshments must stay in the spectator concourse.\n'
+              '• **Operating hours:** Mon–Sat, 06:00 am to 08:00 pm IST (cleaning fee ₹1,800).',
+          matches: [match],
+          redirectTargets: [match.redirectTarget],
+          source: 'rules',
+          extractedFields: const {'venue_slug': 'indoor-stadium'},
+        ),
+      );
+    }
+
+    if (isIndoorStadiumQuery) {
+      final stadium = bySlug('indoor-stadium');
+      final deptHall = bySlug('department-seminar-hall');
+      final attendees = parsedGuests ?? 60;
+      final matches = [
+        CustomiserAskMatchDto(
+          venue: stadium.summary,
+          matchPercent: 96,
+          reasons: [
+            'Purpose-built championship hardwood indoor court ideal for badminton and table tennis.',
+            'Comfortably hosts $attendees participants plus up to 800 spectators.',
+            'Includes electronic scoreboard and tournament-grade overhead lighting.',
+          ],
+          estimatedCostPaise: stadium.summary.halfDayRatePaise,
+          rulesNote:
+              'Non-marking athletic footwear mandatory on court surface. No food or open drinks on the court.',
+          redirectTarget: redirectFor(stadium),
+          suggestedAddonIds: const ['addon-wireless-mic', 'addon-tables'],
+          prefillAttendees: attendees,
+          prefillEventType: 'sports',
+          prefillLayout: 'theatre',
+        ),
+        CustomiserAskMatchDto(
+          venue: deptHall.summary,
+          matchPercent: 72,
+          reasons: const [
+            '60-seat instant-booking hall suitable for player briefings or indoor table-tennis side draws.',
+          ],
+          estimatedCostPaise: deptHall.summary.halfDayRatePaise,
+          rulesNote: 'Instant booking holds the slot for 15 minutes during checkout.',
+          redirectTarget: redirectFor(deptHall),
+          prefillAttendees: attendees.clamp(1, 60),
+          prefillEventType: 'sports',
+          prefillLayout: 'classroom',
+        ),
+      ];
+      return Result.ok(
+        CustomiserAskResponseDto(
+          answer:
+              'For an indoor badminton or table tennis tournament with **$attendees participants**, **Indoor Stadium** is the best campus fit:\n'
+              '• **Court & equipment fit:** Hardwood indoor courts with tournament lighting and an electronic scoreboard.\n'
+              '• **Capacity:** Handles $attendees active players easily with gallery seating for up to 800 spectators.\n'
+              '• **Important rule:** All players must wear non-marking athletic footwear on the court surface.',
+          matches: matches,
+          redirectTargets: matches.map((m) => m.redirectTarget).toList(),
+          source: 'rules',
+          extractedFields: {
+            'event_type': 'sports',
+            'occupancy': attendees,
+          },
+        ),
+      );
+    }
+
+    if (isSeminarQuery) {
+      final csc = bySlug('csc-seminar-hall');
+      final dept = bySlug('department-seminar-hall');
+      final attendees = parsedGuests ?? 120;
+      final matches = [
+        CustomiserAskMatchDto(
+          venue: csc.summary,
+          matchPercent: 97,
+          reasons: const [
+            'Exact 120-seat AC tiered seminar hall in the Computer Science Block.',
+            'Equipped with dual 4K laser projection and Gigabit campus Wi-Fi for tech workshops.',
+            'Half-day rental ₹8,000 · Full-day ₹14,500 (before GST & cleaning fee).',
+          ],
+          estimatedCostPaise: csc.summary.halfDayRatePaise,
+          rulesNote: 'Technical AV setup check is available 45 minutes prior to start time.',
+          redirectTarget: redirectFor(csc),
+          suggestedAddonIds: const ['addon-wireless-mic', 'addon-podium'],
+          prefillAttendees: attendees.clamp(1, 120),
+          prefillEventType: 'workshop',
+          prefillLayout: 'classroom',
+        ),
+        CustomiserAskMatchDto(
+          venue: dept.summary,
+          matchPercent: 81,
+          reasons: const [
+            '60-seat AC seminar hall with instant booking if your workshop cohort is smaller.',
+          ],
+          estimatedCostPaise: dept.summary.halfDayRatePaise,
+          rulesNote: 'Instant bookings hold the slot for 15 minutes during payment.',
+          redirectTarget: redirectFor(dept),
+          prefillAttendees: attendees.clamp(1, 60),
+          prefillEventType: 'workshop',
+          prefillLayout: 'classroom',
+        ),
+      ];
+      return Result.ok(
+        CustomiserAskResponseDto(
+          answer:
+              '**CSC Seminar Hall** directly matches your tech workshop brief:\n'
+              '• **Capacity & comfort:** 120 tiered seats with central air conditioning.\n'
+              '• **AV & connectivity:** Dual 4K laser projectors, podium mic system, and Gigabit campus Wi-Fi.\n'
+              '• **Pricing:** Half-day base rate ₹8,000 or full-day ₹14,500 (+ ₹800 cleaning fee & GST).',
+          matches: matches,
+          redirectTargets: matches.map((m) => m.redirectTarget).toList(),
+          source: 'rules',
+          extractedFields: {
+            'event_type': 'workshop',
+            'occupancy': attendees,
+          },
+        ),
+      );
+    }
+
+    if (isAuditoriumQuery) {
+      final aud = bySlug('main-auditorium');
+      final attendees = parsedGuests ?? 900;
+      final halfDayCost = aud.summary.halfDayRatePaise + aud.cleaningFeePaise;
+      final withinBudget =
+          parsedBudgetPaise == null || halfDayCost <= parsedBudgetPaise;
+      final match = CustomiserAskMatchDto(
+        venue: aud.summary,
+        matchPercent: withinBudget ? 95 : 88,
+        reasons: [
+          '1,000-seat flagship hall comfortably accommodates $attendees students.',
+          'Includes full proscenium stage, stage lighting, line-array sound, and 2 backstage green rooms.',
+          'Half-day rental ₹30,000 fits well under a ₹50,000 ceiling; full-day base is ₹52,000.',
+        ],
+        estimatedCostPaise: aud.summary.halfDayRatePaise,
+        rulesNote:
+            'Events over 500 guests require Principal approval. No food inside tiered seating; external AV rigs must be inspected 2 hours prior.',
+        redirectTarget: redirectFor(aud),
+        suggestedAddonIds: const ['addon-wireless-mic', 'addon-spotlight'],
+        prefillAttendees: attendees.clamp(1, 1000),
+        prefillEventType: 'cultural',
+        prefillLayout: 'theatre',
+      );
+      return Result.ok(
+        CustomiserAskResponseDto(
+          answer:
+              '**Main Auditorium** is the ideal campus venue for **$attendees students** with stage lighting and green rooms:\n'
+              '• **Seating & stage:** 1,000-seat acoustic auditorium with full proscenium stage and 2 backstage green rooms.\n'
+              '• **Budget guidance:** Half-day rental is ₹30,000 (+ ₹2,000 cleaning & GST, under ₹50,000); full-day base rental is ₹52,000.\n'
+              '• **Approval & rules:** Attendance above 500 triggers Principal review; no food or open drinks inside the tiered seating.',
+          matches: [match],
+          redirectTargets: [match.redirectTarget],
+          source: 'rules',
+          extractedFields: {
+            'event_type': 'cultural',
+            'occupancy': attendees,
+            if (parsedBudgetPaise != null) 'budget_paise': parsedBudgetPaise,
+          },
+        ),
+      );
+    }
+
+    // General smart fallback across seeded venues
+    final attendees = parsedGuests ?? 100;
+    final candidates = _venues.where((v) => v.summary.capacity >= attendees).toList();
+    final ordered = candidates.isNotEmpty
+        ? (candidates..sort((a, b) => a.summary.capacity.compareTo(b.summary.capacity)))
+        : _venues;
+    final top = ordered.take(2).toList();
+    final matches = [
+      for (var i = 0; i < top.length; i++)
+        CustomiserAskMatchDto(
+          venue: top[i].summary,
+          matchPercent: i == 0 ? 92 : 84,
+          reasons: [
+            'Fits up to ${top[i].summary.capacity} guests at ${top[i].summary.campusLocation}.',
+            'Operating hours: ${top[i].operatingHoursLabel}.',
+          ],
+          estimatedCostPaise: top[i].summary.halfDayRatePaise,
+          rulesNote: top[i].rules.isNotEmpty ? top[i].rules.join(' ') : null,
+          redirectTarget: redirectFor(top[i]),
+          prefillAttendees: attendees.clamp(1, top[i].summary.capacity),
+          prefillLayout: attendees <= 60 ? 'classroom' : 'theatre',
+        ),
+    ];
+
+    return Result.ok(
+      CustomiserAskResponseDto(
+        answer:
+            'Based on "$trimmed", here are the strongest campus venue matches for around **$attendees guests**:\n'
+            '• **Top pick:** ${top.first.summary.name} (${top.first.summary.capacity} seats, ${top.first.summary.campusLocation}).\n'
+            '• **Operating hours:** ${top.first.operatingHoursLabel}.\n'
+            '• Open any venue below to inspect photos, rules, and live calendar slots.',
+        matches: matches,
+        redirectTargets: matches.map((m) => m.redirectTarget).toList(),
+        source: 'rules',
+        extractedFields: {'occupancy': attendees},
+      ),
+    );
+  }
+
   // --- FormsRepository ---
   @override
   Future<Result<FormDefinitionDto, AppFailure>> getPublishedForm(

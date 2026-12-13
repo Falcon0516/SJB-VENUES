@@ -616,6 +616,79 @@ class CustomiserRecommendationDto {
 }
 
 @immutable
+class VenueRedirectTargetDto {
+  const VenueRedirectTargetDto({
+    required this.venueId,
+    required this.slug,
+    required this.name,
+    required this.detailPath,
+    required this.bookPath,
+    this.category,
+    this.campusLocation,
+    this.capacity,
+    this.coverUrl,
+  });
+
+  final String venueId;
+  final String slug;
+  final String name;
+  final String detailPath;
+  final String bookPath;
+  final String? category;
+  final String? campusLocation;
+  final int? capacity;
+  final String? coverUrl;
+}
+
+@immutable
+class CustomiserAskMatchDto {
+  const CustomiserAskMatchDto({
+    required this.venue,
+    required this.matchPercent,
+    required this.reasons,
+    required this.estimatedCostPaise,
+    required this.redirectTarget,
+    this.rulesNote,
+    this.suggestedAddonIds = const [],
+    this.prefillAttendees,
+    this.prefillEventType,
+    this.prefillLayout,
+    this.prefillStartsAtUtc,
+    this.prefillEndsAtUtc,
+  });
+
+  final VenueSummaryDto venue;
+  final int matchPercent;
+  final List<String> reasons;
+  final int estimatedCostPaise;
+  final String? rulesNote;
+  final VenueRedirectTargetDto redirectTarget;
+  final List<String> suggestedAddonIds;
+  final int? prefillAttendees;
+  final String? prefillEventType;
+  final String? prefillLayout;
+  final DateTime? prefillStartsAtUtc;
+  final DateTime? prefillEndsAtUtc;
+}
+
+@immutable
+class CustomiserAskResponseDto {
+  const CustomiserAskResponseDto({
+    required this.answer,
+    this.matches = const [],
+    this.redirectTargets = const [],
+    this.source,
+    this.extractedFields = const <String, dynamic>{},
+  });
+
+  final String answer;
+  final List<CustomiserAskMatchDto> matches;
+  final List<VenueRedirectTargetDto> redirectTargets;
+  final String? source;
+  final Map<String, dynamic> extractedFields;
+}
+
+@immutable
 class BrandingPublicDto {
   const BrandingPublicDto({
     this.institutionName,

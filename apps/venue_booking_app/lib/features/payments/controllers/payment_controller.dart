@@ -6,6 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:venue_booking_app/bootstrap/app_bootstrap.dart';
 import 'package:venue_booking_app/features/bookings/data/booking_local_overlay.dart';
+import 'package:venue_booking_app/features/explore/presentation/explore_providers.dart';
+import 'package:venue_booking_app/features/notifications/notifications.dart';
 import 'package:venue_booking_app/features/payments/data/gateway/razorpay_checkout_gateway.dart';
 import 'package:venue_booking_app/features/payments/data/payments_service.dart';
 import 'package:venue_booking_app/features/payments/models/payment_models.dart';
@@ -40,6 +42,25 @@ class PaymentController extends Notifier<PaymentFlowState> {
       await prefs.remove(kPendingPaymentKey);
     } else {
       await prefs.setString(kPendingPaymentKey, record.encode());
+    }
+  }
+
+  Future<void> _onPaymentConfirmed(
+    BookingDetailDto booking, {
+    bool conditionsAcknowledged = false,
+  }) async {
+    await _savePending(null);
+    state = state.copyWith(
+      phase: PaymentFlowPhase.succeeded,
+      booking: booking,
+      conditionsAcknowledged:
+          conditionsAcknowledged || state.conditionsAcknowledged,
+    );
+    ref.invalidate(unreadNotificationCountProvider);
+    if (ref.exists(notificationsControllerProvider)) {
+      unawaited(
+        ref.read(notificationsControllerProvider.notifier).refreshSilently(),
+      );
     }
   }
 
@@ -93,12 +114,7 @@ class PaymentController extends Notifier<PaymentFlowState> {
             final outcome = await _service.pollConfirmationWithBackoff(bookingId);
             switch (outcome) {
               case PollConfirmedBooking(:final booking):
-                await _savePending(null);
-                state = PaymentFlowState(
-                  phase: PaymentFlowPhase.succeeded,
-                  booking: booking,
-                  conditionsAcknowledged: true,
-                );
+                await _onPaymentConfirmed(booking, conditionsAcknowledged: true);
               case PollPendingConfirmation():
                 // Keep pending record; never show failed when payment may have succeeded.
                 state = PaymentFlowState(
@@ -126,10 +142,8 @@ class PaymentController extends Notifier<PaymentFlowState> {
           );
           await pollRes.fold(
             ok: (confirmed) async {
-              await _savePending(null);
-              state = PaymentFlowState(
-                phase: PaymentFlowPhase.succeeded,
-                booking: confirmed,
+              await _onPaymentConfirmed(
+                confirmed,
                 conditionsAcknowledged: true,
               );
             },
@@ -272,11 +286,7 @@ class PaymentController extends Notifier<PaymentFlowState> {
             await _service.pollConfirmationWithBackoff(booking.summary.id);
         switch (outcome) {
           case PollConfirmedBooking(:final booking):
-            await _savePending(null);
-            state = state.copyWith(
-              phase: PaymentFlowPhase.succeeded,
-              booking: booking,
-            );
+            await _onPaymentConfirmed(booking);
           case PollPendingConfirmation():
             state = state.copyWith(
               phase: PaymentFlowPhase.pendingConfirmation,
@@ -369,11 +379,7 @@ class PaymentController extends Notifier<PaymentFlowState> {
           final detail = immediate.getOrNull;
           if (detail != null &&
               detail.summary.status == BookingStatus.confirmed) {
-            await _savePending(null);
-            state = state.copyWith(
-              phase: PaymentFlowPhase.succeeded,
-              booking: detail,
-            );
+            await _onPaymentConfirmed(detail);
             return;
           }
         }
@@ -386,11 +392,7 @@ class PaymentController extends Notifier<PaymentFlowState> {
     final pollOutcome = await _service.pollConfirmationWithBackoff(bookingId);
     switch (pollOutcome) {
       case PollConfirmedBooking(:final booking):
-        await _savePending(null);
-        state = state.copyWith(
-          phase: PaymentFlowPhase.succeeded,
-          booking: booking,
-        );
+        await _onPaymentConfirmed(booking);
       case PollPendingConfirmation():
         // Keep pending record intact; never surface "failed" if capture may have succeeded.
         state = state.copyWith(
@@ -413,11 +415,7 @@ class PaymentController extends Notifier<PaymentFlowState> {
     final res = await _service.loadBooking(booking.summary.id);
     final updated = res.getOrNull;
     if (updated != null && updated.summary.status == BookingStatus.confirmed) {
-      await _savePending(null);
-      state = state.copyWith(
-        phase: PaymentFlowPhase.succeeded,
-        booking: updated,
-      );
+      await _onPaymentConfirmed(updated);
     }
   }
 

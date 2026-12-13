@@ -23,6 +23,8 @@ class SMSProviderType(StrEnum):
     CONSOLE = "console"
     MSG91 = "msg91"
     TWILIO = "twilio"
+    WEBHOOK = "webhook"
+    TERMUX = "termux"
 
 
 class EmailProviderType(StrEnum):
@@ -42,6 +44,8 @@ class LLMProviderType(StrEnum):
     GEMINI = "gemini"
     OPENAI = "openai"
     ANTHROPIC = "anthropic"
+    GROK = "grok"
+    GROQ = "groq"
 
 
 class UserRoleType(StrEnum):

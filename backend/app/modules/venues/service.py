@@ -678,6 +678,10 @@ async def get_admin_venue(
     return AdminVenueRead(
         **detail.model_dump(),
         assigned_coordinator_ids=coords,
+        department_code=venue.department_code,
+        hod_name=venue.hod_name,
+        hod_phone=venue.hod_phone,
+        hod_email=venue.hod_email,
         published_version=pub_row.version if pub_row else 1,
         has_pending_draft=has_draft,
         pending_draft_content=dict(draft_row.content) if has_draft and draft_row is not None else None,
@@ -735,6 +739,10 @@ async def create_venue(
         deposit_override=payload.deposit_override,
         cleaning_fee_paise=payload.cleaning_fee_paise,
         sort_order=payload.sort_order,
+        department_code=payload.department_code,
+        hod_name=payload.hod_name,
+        hod_phone=payload.hod_phone,
+        hod_email=payload.hod_email,
     )
     db.add(venue)
     try:

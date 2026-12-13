@@ -102,9 +102,13 @@ final upcomingBookingProvider = FutureProvider<BookingSummaryDto?>((ref) async {
 final unreadNotificationCountProvider = FutureProvider<int>((ref) async {
   final auth = ref.watch(authControllerProvider);
   if (!auth.isSignedIn) return 0;
+  final useFake = ref.watch(appEnvProvider).useFakeApi;
   final notifState = ref.watch(notificationsControllerProvider);
-  if (!notifState.isLoading || notifState.items.isNotEmpty) {
-    return notifState.unreadCount;
+  if (useFake) {
+    if (!notifState.isLoading || notifState.items.isNotEmpty) {
+      return notifState.unreadCount;
+    }
+    return ref.watch(exploreRepositoryProvider).fetchUnreadNotificationCount();
   }
   return ref.watch(exploreRepositoryProvider).fetchUnreadNotificationCount();
 });

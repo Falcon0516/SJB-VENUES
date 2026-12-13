@@ -1,6 +1,7 @@
 """Deterministic rule-based parser for Customiser Describe & Guided modes (LLM-free fallback)."""
 
 import calendar
+import html
 import re
 from datetime import UTC, datetime, time, timedelta
 from decimal import Decimal
@@ -102,11 +103,223 @@ _EVENT_TYPE_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("seminar", re.compile(r"\b(?:seminar|talk|guest\s+lecture|lecture|keynote|orientation)\b", re.I)),
     ("webinar", re.compile(r"\b(?:webinar|hybrid\s+event|virtual\s+event)\b", re.I)),
     ("exhibition", re.compile(r"\b(?:exhibition|expo|showcase|fair)\b", re.I)),
-    ("sports", re.compile(r"\b(?:sports|tournament|badminton|basketball|table\s+tennis|indoor\s+games)\b", re.I)),
+    ("sports", re.compile(r"\b(?:sports|tournament|badminton|shuttle|table\s+tennis|tt|chess|carrom|basketball|volleyball|indoor\s+games|indoor\s+sports)\b", re.I)),
     ("placement", re.compile(r"\b(?:placement|recruitment|campus\s+drive|interview)\b", re.I)),
     ("meeting", re.compile(r"\b(?:board\s+meeting|meeting|roundtable|review\s+session|panel)\b", re.I)),
     ("ceremony", re.compile(r"\b(?:ceremony|awards?(?:\s+night)?|inauguration|felicitation)\b", re.I)),
 ]
+
+_ACTIVITY_KEYWORD_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
+    ("badminton", re.compile(r"\b(?:badminton|shuttle)\b", re.I)),
+    ("table_tennis", re.compile(r"\b(?:table\s+tennis|tt)\b", re.I)),
+    ("chess", re.compile(r"\bchess\b", re.I)),
+    ("carrom", re.compile(r"\bcarrom\b", re.I)),
+    ("basketball", re.compile(r"\bbasketball\b", re.I)),
+    ("volleyball", re.compile(r"\bvolleyball\b", re.I)),
+    ("indoor_games", re.compile(r"\bindoor\s+(?:games?|sports?)\b", re.I)),
+    ("sports", re.compile(r"\bsports?\b", re.I)),
+    ("tournament", re.compile(r"\btournament\b", re.I)),
+    ("cultural", re.compile(r"\b(?:cultural|fest|concert|dance|music|drama|annual\s+day)\b", re.I)),
+    ("convocation", re.compile(r"\b(?:convocation|graduation|valedictory)\b", re.I)),
+    ("hackathon", re.compile(r"\b(?:hackathon|coding\s+contest|ideathon)\b", re.I)),
+    ("seminar", re.compile(r"\b(?:seminar|guest\s+lecture|lecture|keynote|orientation)\b", re.I)),
+    ("workshop", re.compile(r"\b(?:workshop|bootcamp|hands-on|training)\b", re.I)),
+    ("conference", re.compile(r"\b(?:conference|summit|conclave|symposium)\b", re.I)),
+    ("exhibition", re.compile(r"\b(?:exhibition|expo|showcase)\b", re.I)),
+    ("meeting", re.compile(r"\b(?:board\s+meeting|meeting|roundtable|interview)\b", re.I)),
+]
+
+_FACILITY_SLUG_NORMALIZATION: dict[str, str] = {
+    "audio-system": "audio",
+    "audio_system": "audio",
+    "audio": "audio",
+    "sound-system": "audio",
+    "sound_system": "audio",
+    "pa-system": "audio",
+    "pa_system": "audio",
+    "projection": "projector",
+    "lcd-projector": "projector",
+    "lcd_projector": "projector",
+    "projector": "projector",
+    "stage-lighting": "lighting",
+    "stage_lighting": "lighting",
+    "lighting": "lighting",
+    "air-conditioning": "ac",
+    "air_conditioning": "ac",
+    "air-conditioned": "ac",
+    "air_conditioned": "ac",
+    "ac": "ac",
+    "wheelchair-access": "accessibility",
+    "wheelchair_access": "accessibility",
+    "accessibility-needs": "accessibility",
+    "accessibility_needs": "accessibility",
+    "accessibility": "accessibility",
+    "power-backup": "power_backup",
+    "power_backup": "power_backup",
+    "green-rooms": "green_room",
+    "green_rooms": "green_room",
+    "green-room": "green_room",
+    "green_room": "green_room",
+    "changing-rooms": "changing_rooms",
+    "changing_rooms": "changing_rooms",
+    "changing-room": "changing_rooms",
+    "changing_room": "changing_rooms",
+    "live-streaming": "live_streaming",
+    "live_streaming": "live_streaming",
+    "live-stream": "live_streaming",
+    "live_stream": "live_streaming",
+    "video-conferencing": "live_streaming",
+    "video_conferencing": "live_streaming",
+    "acoustic-panelling": "acoustic_panelling",
+    "acoustic_panelling": "acoustic_panelling",
+    "wi-fi": "wifi",
+    "wifi": "wifi",
+    "stage-area": "stage",
+    "stage_area": "stage",
+}
+
+
+def strip_html_text(raw: str | None) -> str:
+    """Convert stored HTML snippets into clean plain text preserving rule wording."""
+    if not raw:
+        return ""
+    text = re.sub(r"</(?:li|p|div|h\d|tr)>|<br\s*/?>", " ", raw, flags=re.I)
+    text = re.sub(r"<[^>]+>", " ", text)
+    text = html.unescape(text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def normalize_facility_slug(slug: str) -> str:
+    """Normalize kebab-case, snake_case, and guided-form facility slugs canonically."""
+    cleaned = str(slug).strip().lower()
+    if cleaned in _FACILITY_SLUG_NORMALIZATION:
+        return _FACILITY_SLUG_NORMALIZATION[cleaned]
+    snake = cleaned.replace("-", "_").replace(" ", "_")
+    return _FACILITY_SLUG_NORMALIZATION.get(snake, snake)
+
+
+def extract_activity_keywords(text: str) -> list[str]:
+    """Detect specific indoor sports, games, or campus event activity keywords."""
+    found: list[str] = []
+    for key, pattern in _ACTIVITY_KEYWORD_PATTERNS:
+        if pattern.search(text) and key not in found:
+            found.append(key)
+    return found
+
+
+def extract_venue_name_mentions(
+    text: str,
+    venue_catalog: list[tuple[str, str, str | None]],
+) -> list[str]:
+    """Identify specific venues mentioned by name, slug, or common alias (e.g. CSE Seminar Hall)."""
+    lowered = re.sub(r"\s+", " ", text.lower()).strip()
+    if not lowered:
+        return []
+
+    exact_matches: list[str] = []
+    partial_matches: list[str] = []
+
+    for name, slug, location_text in venue_catalog:
+        name_l = name.strip().lower()
+        slug_words = slug.strip().lower().replace("-", " ")
+        loc_l = (location_text or "").lower()
+
+        if re.search(rf"\b{re.escape(name_l)}\b", lowered) or (
+            slug_words and re.search(rf"\b{re.escape(slug_words)}\b", lowered)
+        ):
+            if name not in exact_matches:
+                exact_matches.append(name)
+            continue
+
+        # Handle common campus aliases: e.g. "CSE Seminar Hall" -> "CSC Seminar Hall"
+        if "csc" in name_l and re.search(r"\b(?:cse|cs|csc)\s+seminar(?:\s+hall)?\b", lowered):
+            if name not in exact_matches:
+                exact_matches.append(name)
+            continue
+        if "computer science" in loc_l and re.search(r"\bcomputer\s+science\s+seminar\b", lowered):
+            if name not in exact_matches:
+                exact_matches.append(name)
+            continue
+        if ("dept" in slug_words or "department" in name_l) and re.search(
+            r"\b(?:dept\.?|department)\s+seminar(?:\s+hall)?\b", lowered
+        ):
+            if name not in exact_matches:
+                exact_matches.append(name)
+            continue
+
+        # Distinctive single/two-word venue references (avoid generic "hall" alone)
+        partial_checks = (
+            ("auditorium", r"\bauditorium\b"),
+            ("stadium", r"\b(?:indoor\s+stadium|stadium)\b"),
+            ("gallery", r"\b(?:sjbit\s+gallery|gallery)\b"),
+            ("board", r"\bboard\s*room\b"),
+        )
+        if any(
+            token in name_l and re.search(pattern, lowered)
+            for token, pattern in partial_checks
+        ) and name not in partial_matches:
+            partial_matches.append(name)
+
+    return exact_matches + [m for m in partial_matches if m not in exact_matches]
+
+
+def _coerce_bool(val: Any) -> bool | None:
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, str):
+        v = val.strip().lower()
+        if v in {"true", "yes", "1"}:
+            return True
+        if v in {"false", "no", "0"}:
+            return False
+    return None
+
+
+def _coerce_budget_paise(answers: dict[str, Any]) -> int | None:
+    if answers.get("budget_paise") is not None:
+        try:
+            return max(0, int(float(answers["budget_paise"])))
+        except (TypeError, ValueError):
+            pass
+    for inr_key in ("budget_inr", "budget_rupees"):
+        raw = answers.get(inr_key)
+        if raw is not None:
+            try:
+                return max(0, round(float(raw) * 100))
+            except (TypeError, ValueError):
+                pass
+    return None
+
+
+def normalize_customiser_answers(answers: dict[str, Any]) -> dict[str, Any]:
+    """Normalize guided-form and describe-mode answer aliases into canonical keys."""
+    norm = dict(answers)
+
+    if norm.get("stage") is None and norm.get("stage_area") is not None:
+        coerced = _coerce_bool(norm["stage_area"])
+        norm["stage"] = coerced if coerced is not None else norm["stage_area"]
+
+    if norm.get("ac") is None and norm.get("air_conditioning") is not None:
+        coerced = _coerce_bool(norm["air_conditioning"])
+        norm["ac"] = coerced if coerced is not None else norm["air_conditioning"]
+
+    if norm.get("accessibility") is None:
+        for key in ("wheelchair_access", "accessibility_needs"):
+            if norm.get(key) is not None:
+                coerced = _coerce_bool(norm[key])
+                norm["accessibility"] = coerced if coerced is not None else norm[key]
+                break
+
+    budget_paise = _coerce_budget_paise(norm)
+    if budget_paise is not None:
+        norm["budget_paise"] = budget_paise
+
+    if isinstance(norm.get("facilities"), list):
+        norm["facilities"] = [
+            normalize_facility_slug(str(f)) for f in norm["facilities"] if str(f).strip()
+        ]
+
+    return norm
 
 _FACILITY_PATTERNS: list[tuple[str, str, re.Pattern[str]]] = [
     ("microphone", "Microphones", re.compile(r"\b(?:wireless\s+mics?|cordless\s+mics?|collar\s+mics?|lapel\s+mics?|microphones?|mics?)\b", re.I)),
@@ -598,7 +811,7 @@ def parse_with_rules(
             )
         )
 
-    # 3. Event type
+    # 3. Event type & activity keywords
     for event_key, pattern in _EVENT_TYPE_PATTERNS:
         if pattern.search(safe_text):
             fields["event_type"] = event_key
@@ -611,6 +824,10 @@ def parse_with_rules(
                 )
             )
             break
+
+    activity_keywords = extract_activity_keywords(safe_text)
+    if activity_keywords:
+        fields["activity_keywords"] = activity_keywords
 
     # 4. Stage
     if re.search(r"\b(?:no\s+stage|without\s+(?:a\s+)?stage|stage\s+not\s+needed)\b", safe_text, re.I):

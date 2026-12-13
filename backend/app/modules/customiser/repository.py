@@ -14,11 +14,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.enums import (
     SLOT_BLOCKING_BOOKING_STATUSES,
     FormKey,
+    Locale,
     VenueStatus,
     VersionedDocStatus,
 )
 from app.core.models.bookings import Block, Booking
-from app.core.models.content import CustomiserRequest, FormDefinition
+from app.core.models.content import CmsBlock, CustomiserRequest, FormDefinition
 from app.core.models.venues import (
     Addon,
     Facility,
@@ -29,8 +30,26 @@ from app.core.models.venues import (
     VenueFacility,
     VenueMedia,
 )
+from app.core.publishing import entity_storage_key
 from app.core.time import build_pg_tstzrange, ensure_utc, to_ist
-from app.modules.customiser.scorer import VenueCandidateData, within_operating_hours
+from app.modules.customiser.rules_parser import strip_html_text
+from app.modules.customiser.scorer import (
+    VenueCandidate,
+    VenueCandidateData,
+    compute_base_rates,
+    within_operating_hours,
+)
+
+__all__ = [
+    "VenueCandidate",
+    "VenueCandidateData",
+    "delete_user_customiser_history",
+    "get_published_customiser_form_schema",
+    "insert_customiser_request",
+    "list_active_pricing_rules",
+    "list_all_active_venue_names",
+    "load_candidate_venues",
+]
 
 
 async def get_published_customiser_form_schema(db: AsyncSession) -> dict[str, Any] | None:
@@ -149,6 +168,34 @@ async def load_candidate_venues(
     for rc in rc_rows:
         rc_by_venue[rc.venue_id].append(rc)
 
+    # 4b. Published seating_layouts metadata (batched)
+    storage_key_to_vid = {entity_storage_key("venue", vid): vid for vid in venue_ids}
+    seating_by_venue: dict[uuid.UUID, dict[str, int]] = {}
+    if storage_key_to_vid:
+        pub_rows = (
+            await db.execute(
+                select(CmsBlock.key, CmsBlock.content)
+                .where(
+                    CmsBlock.key.in_(list(storage_key_to_vid.keys())),
+                    CmsBlock.locale == Locale.EN.value,
+                    CmsBlock.status == VersionedDocStatus.PUBLISHED.value,
+                    CmsBlock.version > 0,
+                )
+                .order_by(CmsBlock.version.desc())
+            )
+        ).all()
+        for pub_key, pub_content in pub_rows:
+            vid = storage_key_to_vid.get(pub_key)
+            if vid is None or vid in seating_by_venue or not isinstance(pub_content, dict):
+                continue
+            raw_layouts = pub_content.get("seating_layouts")
+            if isinstance(raw_layouts, dict):
+                seating_by_venue[vid] = {
+                    str(k): int(val)
+                    for k, val in raw_layouts.items()
+                    if isinstance(val, int | float)
+                }
+
     # 5. Availability / GiST overlap query (batched across candidate venues)
     busy_intervals: dict[uuid.UUID, list[tuple[datetime, datetime]]] = defaultdict(list)
     is_free_by_venue: dict[uuid.UUID, bool] = {vid: True for vid in venue_ids}
@@ -221,19 +268,32 @@ async def load_candidate_venues(
                     if alt is not None:
                         alt_slots[v.id] = alt
 
-    return [
-        VenueCandidateData(
-            venue=v,
-            cover_media=cover_by_venue.get(v.id),
-            facilities=fac_by_venue.get(v.id, []),
-            addons=addons_by_venue.get(v.id, []),
-            rate_cards=rc_by_venue.get(v.id, []),
-            is_free=is_free_by_venue.get(v.id, True),
-            nearest_alt_start=alt_slots[v.id][0] if v.id in alt_slots else None,
-            nearest_alt_end=alt_slots[v.id][1] if v.id in alt_slots else None,
+    candidates: list[VenueCandidateData] = []
+    for v in venues:
+        facs = fac_by_venue.get(v.id, [])
+        rcs = rc_by_venue.get(v.id, [])
+        candidates.append(
+            VenueCandidateData(
+                venue=v,
+                cover_media=cover_by_venue.get(v.id),
+                facilities=facs,
+                addons=addons_by_venue.get(v.id, []),
+                rate_cards=rcs,
+                is_free=is_free_by_venue.get(v.id, True),
+                nearest_alt_start=alt_slots[v.id][0] if v.id in alt_slots else None,
+                nearest_alt_end=alt_slots[v.id][1] if v.id in alt_slots else None,
+                description=strip_html_text(v.description),
+                rules_text=strip_html_text(v.rules_text) or None,
+                category=v.category,
+                tags=[str(t) for t in (v.tags or [])],
+                seating_layouts=seating_by_venue.get(v.id, {}),
+                booking_mode=v.booking_mode,
+                facility_names=[f.name for f in facs],
+                facility_slugs=[f.slug for f in facs],
+                base_rates=compute_base_rates(rcs),
+            )
         )
-        for v in venues
-    ]
+    return candidates
 
 
 def _find_nearest_slot(

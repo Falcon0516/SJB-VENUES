@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:api_client/api_client.dart';
@@ -11,6 +12,7 @@ import 'package:venue_booking_app/core/cms_text_utils.dart';
 import 'package:venue_booking_app/features/notifications/models/notification_models.dart';
 
 const String kNotificationsCacheKey = 'sjb.notifications_cache.v1';
+const String kNotificationsLiveCacheKey = 'sjb.notifications_live_cache.v1';
 const String kNotificationPrefsKey = 'sjb.notification_prefs.v1';
 const String kDeviceTokenKey = 'sjb.device_push_token.v1';
 
@@ -18,7 +20,8 @@ final notificationsServiceProvider = Provider<NotificationsService>((ref) {
   return NotificationsService(ref);
 });
 
-/// Service for renter notifications, preferences, and FCM/local push device registration.
+/// Service for renter notifications, preferences, FCM/local push device registration,
+/// and live `/api/v1/me/stream` SSE event subscription.
 class NotificationsService {
   NotificationsService(this._ref);
 
@@ -26,9 +29,12 @@ class NotificationsService {
 
   bool get _useFake => _ref.read(apiConfigProvider).useFakeApi;
   String? get _currentUserId => _ref.read(authControllerProvider).user?.id;
+  bool get isSignedIn => _ref.read(authControllerProvider).isSignedIn;
 
-  String _cacheKey([String? userId]) =>
+  String _fakeCacheKey([String? userId]) =>
       renterCacheKey(kNotificationsCacheKey, userId ?? _currentUserId);
+  String _liveCacheKey([String? userId]) =>
+      renterCacheKey(kNotificationsLiveCacheKey, userId ?? _currentUserId);
   String _prefsKey([String? userId]) =>
       renterCacheKey(kNotificationPrefsKey, userId ?? _currentUserId);
   String _deviceKey([String? userId]) =>
@@ -103,12 +109,33 @@ class NotificationsService {
     ];
   }
 
+  /// Clears any stale demo notification cache when running against the live backend.
+  Future<void> clearStaleDemoCache() async {
+    final prefs = _tryPrefs();
+    if (prefs == null) return;
+    await prefs.remove(_fakeCacheKey());
+    final liveRaw = prefs.getString(_liveCacheKey());
+    if (liveRaw != null && liveRaw.isNotEmpty) {
+      try {
+        final list = jsonDecode(liveRaw) as List;
+        final hasSeededIds = list.whereType<Map<dynamic, dynamic>>().any(
+              (m) => (m['id']?.toString() ?? '').startsWith('notif-00'),
+            );
+        if (hasSeededIds) {
+          await prefs.remove(_liveCacheKey());
+        }
+      } catch (_) {
+        await prefs.remove(_liveCacheKey());
+      }
+    }
+  }
+
   Future<Result<List<RenterNotificationItem>, AppFailure>> listNotifications({
     bool unreadOnly = false,
   }) async {
     final prefs = _tryPrefs();
     if (_useFake) {
-      final raw = prefs?.getString(_cacheKey());
+      final raw = prefs?.getString(_fakeCacheKey());
       List<RenterNotificationItem> items;
       if (raw != null && raw.isNotEmpty) {
         final decoded = (jsonDecode(raw) as List?) ?? const [];
@@ -122,11 +149,16 @@ class NotificationsService {
             .toList();
       } else {
         items = _seededDemoNotifications();
-        _saveNotificationsCache(items);
+        _saveNotificationsCache(items, live: false);
       }
       return Result.ok(
         unreadOnly ? items.where((i) => !i.isRead).toList() : items,
       );
+    }
+
+    await clearStaleDemoCache();
+    if (!isSignedIn) {
+      return const Result.ok(<RenterNotificationItem>[]);
     }
 
     try {
@@ -147,48 +179,96 @@ class NotificationsService {
             ),
           )
           .toList();
-      _saveNotificationsCache(items);
+      _saveNotificationsCache(items, live: true);
       return Result.ok(items);
     } on AppFailure catch (f) {
-      final cached = _loadNotificationsCache();
-      if (cached != null) return Result.ok(cached);
       return Result.err(f);
-    } catch (_) {
-      final cached = _loadNotificationsCache();
-      if (cached != null) return Result.ok(cached);
-      return const Result.err(NetworkFailure());
+    } catch (err) {
+      return Result.err(mapHttpExceptionToFailure(err));
     }
   }
 
-  Future<void> markRead(String notificationId) async {
-    final existing = _loadNotificationsCache() ?? _seededDemoNotifications();
-    final updated = existing
-        .map((n) => n.id == notificationId ? n.copyWith(isRead: true) : n)
-        .toList();
-    _saveNotificationsCache(updated);
-    if (_useFake) return;
+  Future<int> fetchUnreadCount() async {
+    if (_useFake) {
+      final cached = _loadNotificationsCache(live: false) ??
+          _seededDemoNotifications();
+      return cached.where((n) => !n.isRead).length;
+    }
+    if (!isSignedIn) return 0;
+
     try {
       final dio = _ref.read(dioProvider);
-      await dio.post<void>(
+      final resp = await dio.get<Map<String, dynamic>>(
+        resolveV1Path(dio.options.baseUrl, '/me/notifications/unread-count'),
+      );
+      final raw = resp.data?['unread_count'];
+      if (raw is num) return raw.toInt();
+      if (raw is String) return int.tryParse(raw) ?? 0;
+      return 0;
+    } catch (_) {
+      final cached = _loadNotificationsCache(live: true);
+      if (cached != null) {
+        return cached.where((n) => !n.isRead).length;
+      }
+      return 0;
+    }
+  }
+
+  Future<bool> markRead(String notificationId) async {
+    if (_useFake) {
+      final existing = _loadNotificationsCache(live: false) ??
+          _seededDemoNotifications();
+      final updated = existing
+          .map((n) => n.id == notificationId ? n.copyWith(isRead: true) : n)
+          .toList();
+      _saveNotificationsCache(updated, live: false);
+      return true;
+    }
+
+    final existing = _loadNotificationsCache(live: true);
+    if (existing != null) {
+      final updated = existing
+          .map((n) => n.id == notificationId ? n.copyWith(isRead: true) : n)
+          .toList();
+      _saveNotificationsCache(updated, live: true);
+    }
+    try {
+      final dio = _ref.read(dioProvider);
+      await dio.post<dynamic>(
         resolveV1Path(
           dio.options.baseUrl,
           '/me/notifications/${Uri.encodeComponent(notificationId)}/read',
         ),
       );
-    } catch (_) {}
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
-  Future<void> markAllRead() async {
-    final existing = _loadNotificationsCache() ?? _seededDemoNotifications();
-    final updated = existing.map((n) => n.copyWith(isRead: true)).toList();
-    _saveNotificationsCache(updated);
-    if (_useFake) return;
+  Future<bool> markAllRead() async {
+    if (_useFake) {
+      final existing = _loadNotificationsCache(live: false) ??
+          _seededDemoNotifications();
+      final updated = existing.map((n) => n.copyWith(isRead: true)).toList();
+      _saveNotificationsCache(updated, live: false);
+      return true;
+    }
+
+    final existing = _loadNotificationsCache(live: true);
+    if (existing != null) {
+      final updated = existing.map((n) => n.copyWith(isRead: true)).toList();
+      _saveNotificationsCache(updated, live: true);
+    }
     try {
       final dio = _ref.read(dioProvider);
-      await dio.post<void>(
+      await dio.post<dynamic>(
         resolveV1Path(dio.options.baseUrl, '/me/notifications/read-all'),
       );
-    } catch (_) {}
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<Result<NotificationChannelPreferences, AppFailure>>
@@ -207,6 +287,9 @@ class NotificationsService {
       }
       return const Result.ok(NotificationChannelPreferences());
     }
+    if (!isSignedIn) {
+      return const Result.ok(NotificationChannelPreferences());
+    }
     try {
       final dio = _ref.read(dioProvider);
       final resp = await dio.get<Map<String, dynamic>>(
@@ -219,8 +302,8 @@ class NotificationsService {
       return Result.ok(loaded);
     } on AppFailure catch (f) {
       return Result.err(f);
-    } catch (_) {
-      return const Result.ok(NotificationChannelPreferences());
+    } catch (err) {
+      return Result.err(mapHttpExceptionToFailure(err));
     }
   }
 
@@ -237,14 +320,42 @@ class NotificationsService {
         resolveV1Path(dio.options.baseUrl, '/me/notification-preferences'),
         data: next.toJson(),
       );
-      return Result.ok(
-        NotificationChannelPreferences.fromJson(resp.data ?? next.toJson()),
-      );
+      final saved =
+          NotificationChannelPreferences.fromJson(resp.data ?? next.toJson());
+      await _tryPrefs()?.setString(_prefsKey(), saved.encode());
+      return Result.ok(saved);
     } on AppFailure catch (f) {
       return Result.err(f);
-    } catch (_) {
-      return const Result.err(NetworkFailure());
+    } catch (err) {
+      return Result.err(mapHttpExceptionToFailure(err));
     }
+  }
+
+  /// Connects once to `/api/v1/me/stream` (SSE via Dio response stream,
+  /// mirroring `HttpStaffConsoleRepository._runSseLoop`) and yields parsed events.
+  /// Returns the HTTP status code on failure (if available) or `null` when closed cleanly.
+  Future<int?> consumeMeStreamOnce({
+    required SseStreamCancelToken cancelToken,
+    required ValueChanged<RenterSseEvent> onEvent,
+    String? lastEventId,
+  }) async {
+    if (_useFake || !isSignedIn) return null;
+    final dio = _ref.read(dioProvider);
+    return consumeRenterMeSseStream(
+      dio,
+      cancelToken: cancelToken,
+      lastEventId: lastEventId,
+      onFrame: (frame) {
+        onEvent(
+          RenterSseEvent(
+            id: frame.id,
+            event: frame.event,
+            rawData: frame.rawData,
+            payload: frame.payload,
+          ),
+        );
+      },
+    );
   }
 
   /// Registers an FCM token (or deterministic local fallback device token) via `POST /me/devices`.
@@ -274,8 +385,8 @@ class NotificationsService {
       return Result.ok(token);
     } on AppFailure catch (f) {
       return Result.err(f);
-    } catch (_) {
-      return const Result.err(NetworkFailure());
+    } catch (err) {
+      return Result.err(mapHttpExceptionToFailure(err));
     }
   }
 
@@ -297,20 +408,24 @@ class NotificationsService {
 
   Future<void> clearLocalAccountData({String? userId}) async {
     final prefs = _tryPrefs();
-    await prefs?.remove(_cacheKey(userId));
+    await prefs?.remove(_fakeCacheKey(userId));
+    await prefs?.remove(_liveCacheKey(userId));
     await prefs?.remove(_prefsKey(userId));
     await prefs?.remove(_deviceKey(userId));
   }
 
-  void _saveNotificationsCache(List<RenterNotificationItem> items) {
+  void _saveNotificationsCache(
+    List<RenterNotificationItem> items, {
+    required bool live,
+  }) {
     _tryPrefs()?.setString(
-      _cacheKey(),
+      live ? _liveCacheKey() : _fakeCacheKey(),
       jsonEncode(items.map((e) => e.toJson()).toList()),
     );
   }
 
-  List<RenterNotificationItem>? _loadNotificationsCache() {
-    final raw = _tryPrefs()?.getString(_cacheKey());
+  List<RenterNotificationItem>? _loadNotificationsCache({required bool live}) {
+    final raw = _tryPrefs()?.getString(live ? _liveCacheKey() : _fakeCacheKey());
     if (raw == null || raw.isEmpty) return null;
     try {
       final list = jsonDecode(raw) as List;

@@ -4,6 +4,8 @@ import 'package:core/core.dart';
 import 'package:design_system/design_system.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:staff_console/features/admin/presentation/widgets/broadcast_sms_panel.dart';
 import 'package:staff_console/features/dashboard/presentation/dashboard_controller.dart';
 import 'package:staff_console/features/dashboard/presentation/widgets/dashboard_analytics_row.dart'
     deferred as analytics_row;
@@ -103,13 +105,66 @@ class _StaffDashboardScreenState extends ConsumerState<StaffDashboardScreen> {
     );
   }
 
+  void _openBroadcastCenter(BuildContext context, AuthState auth) {
+    final router = GoRouter.maybeOf(context);
+    if (router != null && auth.hasPermission(PermissionCode.notificationsEdit)) {
+      router.go('/notifications?section=broadcast');
+      return;
+    }
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        backgroundColor: ctx.colors.ivory50,
+        shape: RoundedRectangleBorder(
+          borderRadius: ctx.radii.lgBorder,
+          side: BorderSide(color: ctx.colors.line),
+        ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1120, maxHeight: 780),
+          child: Column(
+            children: [
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  ctx.space.lg,
+                  ctx.space.md,
+                  ctx.space.md,
+                  ctx.space.sm,
+                ),
+                child: Row(
+                  children: [
+                    AppIcon(AppIcons.send, size: 18, color: ctx.colors.brassInk),
+                    SizedBox(width: ctx.space.xs),
+                    Expanded(
+                      child: Text('Broadcast & HOD SMS', style: ctx.text.h3),
+                    ),
+                    AppIconButton(
+                      icon: AppIcons.close,
+                      tooltip: 'Close broadcast composer',
+                      onPressed: () => Navigator.of(ctx).pop(),
+                    ),
+                  ],
+                ),
+              ),
+              Divider(color: ctx.colors.line, height: 1),
+              const Expanded(child: BroadcastSmsPanel()),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final auth = ref.watch(authControllerProvider);
     final roles = auth.staffMe?.roles ?? const <String>[];
     final isPrincipal = roles.contains(StaffRoleName.principal.wireValue);
+    final isSuperAdmin = roles.contains(StaffRoleName.superAdmin.wireValue);
     final isAdmin = roles.contains(StaffRoleName.administration.wireValue) ||
-        roles.contains(StaffRoleName.superAdmin.wireValue);
+        isSuperAdmin;
+    final canBroadcast = isPrincipal ||
+        isSuperAdmin ||
+        auth.hasPermission(PermissionCode.notificationsEdit);
 
     final hasAnyAccess = auth.hasAnyPermission([
       PermissionCode.bookingsView,
@@ -156,6 +211,12 @@ class _StaffDashboardScreenState extends ConsumerState<StaffDashboardScreen> {
                   executiveSummary:
                       dashboardAsync.valueOrNull?.executiveSummaryParagraph,
                 ),
+                if (canBroadcast) ...[
+                  SizedBox(height: s.md),
+                  _BroadcastQuickActionCard(
+                    onOpen: () => _openBroadcastCenter(context, auth),
+                  ),
+                ],
                 SizedBox(height: s.lg),
                 dashboardAsync.when(
                   loading: () => Column(
@@ -550,6 +611,88 @@ class _TodayVenueItem extends StatelessWidget {
             AppIcon(AppIcons.chevronRight, size: 16, color: c.inkMuted),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _BroadcastQuickActionCard extends StatelessWidget {
+  const _BroadcastQuickActionCard({required this.onOpen});
+
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.text;
+    final s = context.space;
+    final r = context.radii;
+
+    final infoRow = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: 40,
+          height: 40,
+          decoration: BoxDecoration(
+            color: c.brass100,
+            borderRadius: r.mdBorder,
+            border: Border.all(color: c.brass500),
+          ),
+          child: Center(
+            child: AppIcon(AppIcons.send, size: 18, color: c.brassInk),
+          ),
+        ),
+        SizedBox(width: s.md),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Principal Announcements & Termux SMS',
+                style: t.body.semibold,
+              ),
+              Text(
+                'Send instant in-app alerts & <=160-char SMS to Department HODs, renters, or staff.',
+                style: t.caption.withColor(c.inkMuted),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+
+    return LinenCard(
+      padding: EdgeInsets.symmetric(horizontal: s.lg, vertical: s.md),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxWidth < 640) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                infoRow,
+                SizedBox(height: s.sm),
+                AppPrimaryButton(
+                  label: 'Broadcast & HOD SMS',
+                  leadingIcon: AppIcons.send,
+                  expanded: true,
+                  onPressed: onOpen,
+                ),
+              ],
+            );
+          }
+          return Row(
+            children: [
+              Expanded(child: infoRow),
+              SizedBox(width: s.md),
+              AppPrimaryButton(
+                label: 'Broadcast & HOD SMS',
+                leadingIcon: AppIcons.send,
+                onPressed: onOpen,
+              ),
+            ],
+          );
+        },
       ),
     );
   }

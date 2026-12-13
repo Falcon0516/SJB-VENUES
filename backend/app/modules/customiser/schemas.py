@@ -143,3 +143,37 @@ class CustomiserRecommendResponse(BaseModel):
 class CustomiserHistoryDeleteResponse(BaseModel):
     deleted_count: int
     message: str
+
+
+class CustomiserAskRequest(BaseModel):
+    query: str = Field(
+        min_length=1,
+        max_length=2000,
+        description="Natural-language question or venue requirement for the AI concierge.",
+    )
+
+
+class VenueRedirectTarget(BaseModel):
+    venue_detail_path: str
+    venue_detail_label: str
+    book_path: str
+    book_label: str
+    prefill: BookingPrefill
+
+
+class CustomiserAskMatch(BaseModel):
+    venue: VenueSummary
+    match_percent: int = Field(ge=0, le=100)
+    label: str
+    reasons: list[str] = Field(default_factory=list)
+    estimated_cost_paise: int
+    rules_note: str | None = None
+    redirect: VenueRedirectTarget
+
+
+class CustomiserAskResponse(BaseModel):
+    query: str
+    formatted_answer: str
+    source: Literal["llm", "rules"]
+    matches: list[CustomiserAskMatch] = Field(default_factory=list)
+    example_prompts: list[str] = Field(default_factory=list)

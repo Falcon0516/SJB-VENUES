@@ -12,19 +12,26 @@ from fastapi import status
 from jinja2 import Environment, FileSystemLoader, TemplateSyntaxError, select_autoescape
 from jinja2.sandbox import SandboxedEnvironment
 from redis.asyncio import Redis
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.registry import AdapterRegistry
+from app.core.config import Settings, get_settings
+from app.core.database import new_uuid7
 from app.core.enums import (
     ErrorCode,
     NotificationChannel,
     NotificationDeliveryStatus,
     NotificationEvent,
+    UserRoleType,
 )
 from app.core.errors import AppError
 from app.core.logging import get_logger
 from app.core.models.auth import User
+from app.core.models.bookings import Booking
 from app.core.models.content import NotificationLog, NotificationTemplate
+from app.core.models.venues import Venue
+from app.core.money import format_inr
 from app.core.pagination import CursorPage, decode_cursor, encode_cursor
 from app.core.time import to_ist, utc_now
 from app.modules.audit import service as audit_service
@@ -34,7 +41,19 @@ from app.modules.notifications.defaults import (
     STAFF_NOTIFICATION_EVENTS,
     URGENT_NOTIFICATION_EVENTS,
 )
+from app.modules.notifications.hod_resolver import (
+    list_all_hod_targets,
+    normalize_e164_phone,
+    resolve_venue_hod_target,
+)
 from app.modules.notifications.schemas import (
+    BroadcastCreateRequest,
+    BroadcastHistoryItem,
+    BroadcastHistoryResponse,
+    BroadcastResponse,
+    BroadcastSmsPreviewRequest,
+    BroadcastSmsPreviewResponse,
+    BroadcastTargetRead,
     DeviceRead,
     DeviceRegisterRequest,
     NotificationLogRead,
@@ -48,7 +67,10 @@ from app.modules.notifications.schemas import (
     NotificationTestSendResponse,
     NotificationVariableRead,
 )
+from app.modules.notifications.sms_formatter import format_sms_message
+from app.modules.realtime import service as realtime_service
 from app.modules.settings import service as settings_service
+from app.workers.jobs.sms_queue import enqueue_sms_delivery, trigger_sms_drain
 
 logger = get_logger("app.modules.notifications")
 
@@ -194,17 +216,91 @@ def is_within_quiet_hours(now_utc: datetime, prefs: NotificationPreferencesPaylo
     return start <= ist_hour < end
 
 
-async def _resolve_channel_matrix(
-    db: AsyncSession, redis: Redis, event_val: str
-) -> dict[str, bool]:
+def _optional_var_defaults() -> dict[str, str]:
+    return {
+        "renter_name": "",
+        "venue": "",
+        "date": "",
+        "amount": "",
+        "deadline": "",
+        "booking_ref": "",
+        "pay_link": "",
+        "reason": "",
+        "invoice_number": "",
+        "invoice_url": "",
+        "refund_amount": "",
+        "deposit_amount": "",
+        "deductions_summary": "",
+        "conditions": "",
+        "callback_slot": "",
+        "meeting_link": "",
+        "hours_waiting": "",
+        "action_url": "",
+    }
+
+
+def _log_to_read(
+    row: NotificationLog, *, booking_reference: str | None = None
+) -> NotificationLogRead:
+    return NotificationLogRead(
+        id=row.id,
+        user_id=row.user_id,
+        booking_id=row.booking_id,
+        booking_reference=booking_reference,
+        event=row.event,
+        channel=row.channel,
+        recipient=row.recipient,
+        subject=row.subject,
+        body=row.body,
+        status=row.status,
+        provider_message_id=row.provider_message_id,
+        error_message=row.error_message,
+        read_at=row.read_at,
+        sent_at=row.sent_at,
+        created_at=row.created_at,
+    )
+
+
+async def _publish_in_app_realtime(
+    redis: Redis | None,
+    *,
+    log_row: NotificationLog,
+    booking_ref: str | None = None,
+) -> None:
+    if redis is None or log_row.user_id is None:
+        return
     try:
-        matrix = await settings_service.get_setting_value(
-            db, redis, "notifications.channels_per_event"
+        await realtime_service.publish_staff_event(
+            redis,
+            event_type="notification.created",
+            payload={
+                "notification_id": str(log_row.id),
+                "target_user_id": str(log_row.user_id),
+                "event": log_row.event,
+                "booking_id": str(log_row.booking_id) if log_row.booking_id else None,
+                "booking_ref": booking_ref or None,
+                "subject": log_row.subject,
+                "body": log_row.body,
+                "created_at": log_row.created_at.isoformat(),
+            },
+            actor_id=log_row.user_id,
         )
-        if isinstance(matrix, dict) and isinstance(matrix.get(event_val), dict):
-            return {str(k): bool(v) for k, v in matrix[event_val].items()}
     except Exception:
-        logger.warning("notification_channel_settings_fallback", notification_event=event_val)
+        logger.warning("realtime_notification_publish_failed", notification_id=str(log_row.id))
+
+
+async def _resolve_channel_matrix(
+    db: AsyncSession, redis: Redis | None, event_val: str
+) -> dict[str, bool]:
+    if redis is not None:
+        try:
+            matrix = await settings_service.get_setting_value(
+                db, redis, "notifications.channels_per_event"
+            )
+            if isinstance(matrix, dict) and isinstance(matrix.get(event_val), dict):
+                return {str(k): bool(v) for k, v in matrix[event_val].items()}
+        except Exception:
+            logger.warning("notification_channel_settings_fallback", notification_event=event_val)
     return {
         "email": True,
         "push": True,
@@ -322,35 +418,48 @@ async def deliver_log_entry(
 
 async def dispatch_event(
     db: AsyncSession,
-    redis: Redis,
+    redis: Redis | None,
     adapters: AdapterRegistry,
     *,
     event: NotificationEvent | str,
     user_id: uuid.UUID | None = None,
     booking_id: uuid.UUID | None = None,
+    venue_id: uuid.UUID | None = None,
+    target_roles: list[str] | None = None,
     context: dict[str, Any] | None = None,
     attachments: list[tuple[str, bytes, str]] | None = None,
     now_override: datetime | None = None,
+    settings: Settings | None = None,
 ) -> list[NotificationLog]:
     """Render templates, check routing/quiet-hours, persist logs, and dispatch across channels."""
+    cfg = settings or get_settings()
     event_val = str(event)
     await repository.ensure_default_templates_orm(db)
 
     channels_enabled = await _resolve_channel_matrix(db, redis, event_val)
     now = now_override or utc_now()
-    ctx = {**_sample_variables(), **(context or {})}
-    # Ensure explicit overrides from caller are used cleanly, blanking sample defaults not in caller if caller passed empty strings
-    if context is not None:
-        merged_ctx: dict[str, Any] = {k: str(v) if v is not None else "" for k, v in context.items()}
-        ctx = merged_ctx
+    ctx: dict[str, Any] = {
+        **_optional_var_defaults(),
+        **{k: str(v) if v is not None else "" for k, v in (context or {}).items()},
+    }
+
+    resolved_venue_id = venue_id
+    if resolved_venue_id is None and booking_id is not None:
+        resolved_venue_id = (
+            await db.execute(select(Booking.venue_id).where(Booking.id == booking_id))
+        ).scalar_one_or_none()
 
     recipients: list[tuple[User, dict[str, Any]]] = []
     if user_id is not None:
         u, prof = await repository.get_user_with_profile(db, user_id)
         if u is not None:
             recipients.append((u, prof.extra if prof else {}))
-    elif event_val in STAFF_NOTIFICATION_EVENTS:
-        staff_pairs = await repository.get_staff_recipients_with_permission(db)
+    elif event_val in STAFF_NOTIFICATION_EVENTS or target_roles:
+        staff_pairs = await repository.get_staff_recipients_with_permission(
+            db,
+            venue_id=resolved_venue_id,
+            target_roles=target_roles,
+        )
         for u, prof in staff_pairs:
             recipients.append((u, prof.extra if prof else {}))
 
@@ -363,8 +472,10 @@ async def dispatch_event(
         if ctx.get("pay_link")
         else ("View Invoice" if ctx.get("invoice_url") else ("View Details" if cta_url else None))
     )
+    is_staff_event = event_val in STAFF_NOTIFICATION_EVENTS or bool(target_roles)
 
     logs: list[NotificationLog] = []
+    sms_queued_any = False
     for user, extra in recipients:
         prefs = parse_preferences(extra)
         in_quiet = is_within_quiet_hours(now, prefs)
@@ -377,8 +488,8 @@ async def dispatch_event(
         ]
 
         render_ctx = {
-            "renter_name": user.name,
             **ctx,
+            "renter_name": ctx.get("renter_name") or user.name,
         }
 
         for ch in NotificationChannel:
@@ -397,7 +508,7 @@ async def dispatch_event(
             if ch == NotificationChannel.EMAIL:
                 recipient_addr = user.email or ""
             elif ch == NotificationChannel.SMS:
-                recipient_addr = user.phone or ""
+                recipient_addr = normalize_e164_phone(user.phone) or (user.phone or "")
             elif ch == NotificationChannel.PUSH:
                 recipient_addr = device_tokens[0] if device_tokens else str(user.id)
             else:
@@ -411,6 +522,25 @@ async def dispatch_event(
                     suppressed_reason = f"Channel '{ch.value}' muted in user preferences."
                 elif in_quiet and ch in {NotificationChannel.SMS, NotificationChannel.PUSH}:
                     suppressed_reason = "Deferred/skipped during user quiet hours (IST)."
+
+            if ch == NotificationChannel.SMS and suppressed_reason is None:
+                if not recipient_addr:
+                    suppressed_reason = "Recipient has no phone number."
+                else:
+                    sms_res = await format_sms_message(
+                        adapters,
+                        cfg,
+                        recipient_role="staff" if is_staff_event else "renter",
+                        event=event_val,
+                        facts={
+                            **render_ctx,
+                            "venue_short": render_ctx.get("venue") or "",
+                            "date_ist": render_ctx.get("date") or "",
+                            "status_label": event_val.replace("_", " ").title(),
+                            "message": body,
+                        },
+                    )
+                    body = sms_res.text
 
             log_row = NotificationLog(
                 user_id=user.id,
@@ -432,23 +562,123 @@ async def dispatch_event(
             await db.flush()
 
             if suppressed_reason is None:
-                await deliver_log_entry(
-                    db,
-                    adapters,
-                    log_row,
-                    dlt_template_id=tpl.dlt_template_id,
-                    device_tokens=device_tokens,
-                    cta_url=cta_url,
-                    cta_label=cta_label,
-                    attachments=attachments if ch == NotificationChannel.EMAIL else None,
-                    push_data={
-                        "event": event_val,
-                        "booking_id": str(booking_id) if booking_id else "",
-                    },
-                )
+                if ch == NotificationChannel.SMS:
+                    if redis is not None:
+                        await enqueue_sms_delivery(
+                            redis,
+                            log_id=log_row.id,
+                            phone=recipient_addr,
+                            message=body,
+                            recipient_label=user.name,
+                        )
+                        sms_queued_any = True
+                    else:
+                        await deliver_log_entry(
+                            db,
+                            adapters,
+                            log_row,
+                            dlt_template_id=tpl.dlt_template_id,
+                        )
+                else:
+                    await deliver_log_entry(
+                        db,
+                        adapters,
+                        log_row,
+                        dlt_template_id=tpl.dlt_template_id,
+                        device_tokens=device_tokens,
+                        cta_url=cta_url,
+                        cta_label=cta_label,
+                        attachments=attachments if ch == NotificationChannel.EMAIL else None,
+                        push_data={
+                            "event": event_val,
+                            "booking_id": str(booking_id) if booking_id else "",
+                        },
+                    )
+                    if (
+                        ch == NotificationChannel.IN_APP
+                        and log_row.status == NotificationDeliveryStatus.DELIVERED.value
+                    ):
+                        await _publish_in_app_realtime(
+                            redis,
+                            log_row=log_row,
+                            booking_ref=str(ctx.get("booking_ref") or ""),
+                        )
             logs.append(log_row)
 
+    if sms_queued_any:
+        await trigger_sms_drain(cfg)
+
     return logs
+
+
+async def dispatch_hod_sms_alert(
+    db: AsyncSession,
+    adapters: AdapterRegistry,
+    redis: Redis | None,
+    settings: Settings | None = None,
+    *,
+    booking: Booking,
+    venue: Venue,
+    renter: User | None,
+    event: NotificationEvent | str,
+    status_label: str,
+) -> NotificationLog | None:
+    """Resolve venue HOD phone, format <=160-char SMS, log queued entry, and enqueue FIFO delivery."""
+    cfg = settings or get_settings()
+    hod = resolve_venue_hod_target(venue, cfg)
+    if hod is None:
+        return None
+
+    starts_ist = to_ist(booking.starts_at)
+    ends_ist = to_ist(booking.ends_at)
+    date_ist = f"{starts_ist.strftime('%d %b %H:%M')}-{ends_ist.strftime('%H:%M')}"
+    event_title = str((booking.event_details or {}).get("title") or "").strip()
+    renter_label = renter.name if renter is not None else "Guest"
+
+    formatted = await format_sms_message(
+        adapters,
+        cfg,
+        recipient_role="hod",
+        event=str(event),
+        facts={
+            "venue_short": venue.name,
+            "venue": venue.name,
+            "status_label": status_label,
+            "event_title": event_title,
+            "renter_or_org": renter_label,
+            "date_ist": date_ist,
+            "booking_ref": booking.reference,
+            "amount": format_inr(booking.total_paise),
+        },
+    )
+
+    log_row = NotificationLog(
+        user_id=None,
+        booking_id=booking.id,
+        event=str(event),
+        channel=NotificationChannel.SMS.value,
+        recipient=hod.phone,
+        subject=f"HOD Alert: {venue.name} ({booking.reference})",
+        body=formatted.text,
+        status=NotificationDeliveryStatus.QUEUED.value,
+        created_at=utc_now(),
+    )
+    db.add(log_row)
+    await db.flush()
+
+    if redis is not None:
+        await enqueue_sms_delivery(
+            redis,
+            log_id=log_row.id,
+            phone=hod.phone,
+            message=formatted.text,
+            recipient_label=hod.name,
+        )
+        await trigger_sms_drain(cfg)
+    else:
+        await deliver_log_entry(db, adapters, log_row)
+
+    return log_row
 
 
 async def enqueue_notification(
@@ -539,10 +769,12 @@ async def list_my_notifications(
     page_rows = rows[:limit]
     next_cursor: str | None = None
     if has_more and page_rows:
-        last = page_rows[-1]
-        next_cursor = encode_cursor({"created_at": last.created_at.isoformat(), "id": str(last.id)})
+        last_log, _ = page_rows[-1]
+        next_cursor = encode_cursor(
+            {"created_at": last_log.created_at.isoformat(), "id": str(last_log.id)}
+        )
     return CursorPage[NotificationLogRead](
-        items=[NotificationLogRead.model_validate(r) for r in page_rows],
+        items=[_log_to_read(log_row, booking_reference=b_ref) for log_row, b_ref in page_rows],
         next_cursor=next_cursor,
     )
 
@@ -567,7 +799,12 @@ async def mark_notification_read(
         row.read_at = utc_now()
         await db.commit()
         await db.refresh(row)
-    return NotificationLogRead.model_validate(row)
+    b_ref = (
+        await repository.get_booking_reference(db, row.booking_id)
+        if row.booking_id is not None
+        else None
+    )
+    return _log_to_read(row, booking_reference=b_ref)
 
 
 async def mark_all_read(db: AsyncSession, *, user_id: uuid.UUID) -> int:
@@ -842,9 +1079,273 @@ async def list_admin_logs(
     page_rows = rows[:limit]
     next_cursor: str | None = None
     if has_more and page_rows:
-        last = page_rows[-1]
-        next_cursor = encode_cursor({"created_at": last.created_at.isoformat(), "id": str(last.id)})
+        last_log, _ = page_rows[-1]
+        next_cursor = encode_cursor(
+            {"created_at": last_log.created_at.isoformat(), "id": str(last_log.id)}
+        )
     return CursorPage[NotificationLogRead](
-        items=[NotificationLogRead.model_validate(r) for r in page_rows],
+        items=[_log_to_read(log_row, booking_reference=b_ref) for log_row, b_ref in page_rows],
         next_cursor=next_cursor,
     )
+
+
+async def preview_broadcast_sms(
+    adapters: AdapterRegistry,
+    settings: Settings,
+    *,
+    payload: BroadcastSmsPreviewRequest,
+) -> BroadcastSmsPreviewResponse:
+    """Preview an <=160-char GSM-7 broadcast SMS (with optional Grok AI condensation)."""
+    res = await format_sms_message(
+        adapters if payload.use_ai_condense else None,
+        settings,
+        recipient_role="broadcast",
+        event="broadcast",
+        facts={
+            "title": payload.title,
+            "message": payload.message,
+            **payload.event_context,
+        },
+    )
+    return BroadcastSmsPreviewResponse(
+        sms_text=res.text,
+        char_count=res.char_count,
+        used_llm=res.used_llm,
+    )
+
+
+async def send_broadcast(
+    db: AsyncSession,
+    redis: Redis,
+    adapters: AdapterRegistry,
+    settings: Settings,
+    *,
+    actor: User,
+    payload: BroadcastCreateRequest,
+    ip: str | None = None,
+    request_id: str | None = None,
+) -> BroadcastResponse:
+    """Send Principal/Admin custom in-app SSE push + serialized <=160-char SMS broadcast."""
+    if not payload.send_in_app and not payload.send_sms:
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR,
+            "Enable at least one channel (send_in_app or send_sms).",
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        )
+
+    user_targets: list[User] = []
+    phone_only_targets: list[tuple[str, str]] = []
+
+    if payload.audience == "all_renters":
+        pairs = await repository.list_active_users_by_role(db, UserRoleType.RENTER.value)
+        user_targets = [u for u, _p in pairs]
+    elif payload.audience == "all_staff":
+        pairs = await repository.list_active_users_by_role(db, UserRoleType.STAFF.value)
+        user_targets = [u for u, _p in pairs]
+    elif payload.audience == "hods":
+        hod_targets = await list_all_hod_targets(db, settings)
+        phone_only_targets = [(t.label or t.name, t.phone) for t in hod_targets]
+    elif payload.audience == "venue_hod":
+        if payload.venue_id is None:
+            raise AppError(
+                ErrorCode.VALIDATION_ERROR,
+                "venue_id is required when audience is 'venue_hod'.",
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            )
+        venue = (
+            await db.execute(
+                select(Venue).where(Venue.id == payload.venue_id, Venue.archived_at.is_(None))
+            )
+        ).scalar_one_or_none()
+        if venue is None:
+            raise AppError(
+                ErrorCode.NOT_FOUND,
+                "Venue not found.",
+                status_code=status.HTTP_404_NOT_FOUND,
+            )
+        hod = resolve_venue_hod_target(venue, settings)
+        if hod is not None:
+            phone_only_targets = [(hod.label or hod.name, hod.phone)]
+    elif payload.audience == "custom_phones":
+        seen_custom: set[str] = set()
+        for raw_phone in payload.custom_phones:
+            norm = normalize_e164_phone(raw_phone)
+            if norm and norm not in seen_custom:
+                seen_custom.add(norm)
+                phone_only_targets.append((norm, norm))
+        if not phone_only_targets:
+            raise AppError(
+                ErrorCode.VALIDATION_ERROR,
+                "Provide at least one valid phone number in custom_phones.",
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            )
+
+    sms_formatted = await format_sms_message(
+        adapters if payload.use_ai_condense else None,
+        settings,
+        recipient_role="broadcast",
+        event="broadcast",
+        facts={"title": payload.title, "message": payload.message},
+    )
+
+    broadcast_id = new_uuid7()
+    now = utc_now()
+    in_app_count = 0
+    sms_queued_count = 0
+    seen_sms_phones: set[str] = set()
+    targets_out: list[BroadcastTargetRead] = []
+    in_app_logs_to_publish: list[NotificationLog] = []
+
+    for user in user_targets:
+        channels_used: list[str] = []
+        if payload.send_in_app:
+            in_app_log = NotificationLog(
+                user_id=user.id,
+                booking_id=None,
+                event="broadcast",
+                channel=NotificationChannel.IN_APP.value,
+                recipient=str(user.id),
+                subject=payload.title,
+                body=payload.message,
+                status=NotificationDeliveryStatus.DELIVERED.value,
+                provider_message_id=f"broadcast_{broadcast_id.hex[:12]}",
+                sent_at=now,
+                created_at=now,
+            )
+            db.add(in_app_log)
+            await db.flush()
+            in_app_logs_to_publish.append(in_app_log)
+            in_app_count += 1
+            channels_used.append(NotificationChannel.IN_APP.value)
+
+        norm_phone = normalize_e164_phone(user.phone)
+        if payload.send_sms and norm_phone and norm_phone not in seen_sms_phones:
+            seen_sms_phones.add(norm_phone)
+            sms_log = NotificationLog(
+                user_id=user.id,
+                booking_id=None,
+                event="broadcast",
+                channel=NotificationChannel.SMS.value,
+                recipient=norm_phone,
+                subject=payload.title,
+                body=sms_formatted.text,
+                status=NotificationDeliveryStatus.QUEUED.value,
+                created_at=now,
+            )
+            db.add(sms_log)
+            await db.flush()
+            await enqueue_sms_delivery(
+                redis,
+                log_id=sms_log.id,
+                phone=norm_phone,
+                message=sms_formatted.text,
+                recipient_label=user.name,
+            )
+            sms_queued_count += 1
+            channels_used.append(NotificationChannel.SMS.value)
+
+        if channels_used:
+            targets_out.append(
+                BroadcastTargetRead(
+                    label=user.name,
+                    phone=norm_phone,
+                    user_id=user.id,
+                    channels=channels_used,
+                )
+            )
+
+    for label, phone in phone_only_targets:
+        if not payload.send_sms or phone in seen_sms_phones:
+            continue
+        seen_sms_phones.add(phone)
+        sms_log = NotificationLog(
+            user_id=None,
+            booking_id=None,
+            event="broadcast",
+            channel=NotificationChannel.SMS.value,
+            recipient=phone,
+            subject=payload.title,
+            body=sms_formatted.text,
+            status=NotificationDeliveryStatus.QUEUED.value,
+            created_at=now,
+        )
+        db.add(sms_log)
+        await db.flush()
+        await enqueue_sms_delivery(
+            redis,
+            log_id=sms_log.id,
+            phone=phone,
+            message=sms_formatted.text,
+            recipient_label=label,
+        )
+        sms_queued_count += 1
+        targets_out.append(
+            BroadcastTargetRead(
+                label=label,
+                phone=phone,
+                user_id=None,
+                channels=[NotificationChannel.SMS.value],
+            )
+        )
+
+    await audit_service.log(
+        db,
+        actor,
+        "notifications.broadcast",
+        "notification_broadcast",
+        broadcast_id,
+        after={
+            "broadcast_id": str(broadcast_id),
+            "title": payload.title,
+            "message": payload.message,
+            "audience": payload.audience,
+            "venue_id": str(payload.venue_id) if payload.venue_id else None,
+            "in_app_count": in_app_count,
+            "sms_queued_count": sms_queued_count,
+            "sms_preview": sms_formatted.text,
+        },
+        ip=ip,
+        request_id=request_id,
+    )
+    await db.commit()
+
+    for log_row in in_app_logs_to_publish:
+        await _publish_in_app_realtime(redis, log_row=log_row)
+
+    if sms_queued_count > 0:
+        await trigger_sms_drain(settings)
+
+    return BroadcastResponse(
+        broadcast_id=broadcast_id,
+        in_app_count=in_app_count,
+        sms_queued_count=sms_queued_count,
+        sms_preview=sms_formatted.text,
+        targets=targets_out,
+    )
+
+
+async def list_broadcasts(
+    db: AsyncSession,
+    *,
+    limit: int = 30,
+) -> BroadcastHistoryResponse:
+    rows = await repository.list_broadcast_audit_logs(db, limit=limit)
+    items: list[BroadcastHistoryItem] = []
+    for row in rows:
+        after = row.after if isinstance(row.after, dict) else {}
+        items.append(
+            BroadcastHistoryItem(
+                id=row.id,
+                broadcast_id=str(after.get("broadcast_id") or row.entity_id or ""),
+                actor_id=row.actor_id,
+                actor_role=row.actor_role,
+                title=str(after.get("title") or ""),
+                message=str(after.get("message") or ""),
+                audience=str(after.get("audience") or ""),
+                in_app_count=int(after.get("in_app_count") or 0),
+                sms_queued_count=int(after.get("sms_queued_count") or 0),
+                sms_preview=str(after.get("sms_preview") or ""),
+                created_at=row.created_at,
+            )
+        )
+    return BroadcastHistoryResponse(items=items)

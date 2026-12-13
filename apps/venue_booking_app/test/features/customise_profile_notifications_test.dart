@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:api_client/api_client.dart';
 import 'package:auth/auth.dart';
 import 'package:design_system/design_system.dart';
-import 'package:dynamic_forms/dynamic_forms.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -92,7 +91,7 @@ void main() {
   });
 
   testWidgets(
-      'CustomisePage renders Guided form and Describe flow with chips and Best Match gauge',
+      'CustomisePage renders NL prompt box, clickable examples, formatted AI answer, and redirect buttons',
       (tester) async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
@@ -100,6 +99,7 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(430, 932));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
+    String? detailSlug;
     String? bookedSlug;
     BookingPrefillData? bookedPrefill;
 
@@ -107,6 +107,7 @@ void main() {
       _wrapApp(
         prefs: prefs,
         home: CustomisePage(
+          onOpenVenueDetail: (slug) => detailSlug = slug,
           onOpenVenueBooking: (slug, prefill) {
             bookedSlug = slug;
             bookedPrefill = prefill;
@@ -114,35 +115,42 @@ void main() {
         ),
       ),
     );
-    await _pumpSafe(tester, ticks: 16);
-
-    expect(find.text('Plan your event'), findsOneWidget);
-    expect(find.byType(DynamicFormRenderer), findsOneWidget);
-
-    // Switch to Describe natural-language planner
-    await tester.tap(find.text('Describe'));
     await _pumpSafe(tester);
 
-    // Pick first canonical example prompt & extract requirements
-    await tester.tap(find.textContaining('Academic symposium for 450 guests'));
-    await _pumpSafe(tester);
-    await tester.tap(find.text('Extract requirements'));
+    expect(find.text('Ask AI or describe your event'), findsOneWidget);
+    expect(find.text('Ask & Find Venues'), findsOneWidget);
+
+    // Pick indoor badminton / table tennis example prompt directly below input
+    await tester.tap(
+      find.textContaining('indoor badminton or table tennis tournament'),
+    );
     await _pumpSafe(tester, ticks: 14);
-
-    expect(find.text('Confirmed requirements'), findsOneWidget);
-    expect(find.text('Confirm and find venues'), findsOneWidget);
-
-    await tester.ensureVisible(find.text('Confirm and find venues'));
-    await tester.tap(find.text('Confirm and find venues'));
-    await _pumpSafe(tester, ticks: 16);
 
     expect(find.text('Best match'), findsOneWidget);
     expect(find.byType(MatchGauge), findsWidgets);
 
-    await tester.ensureVisible(find.text('View and book').first);
-    await tester.tap(find.text('View and book').first);
+    // Direct redirection to Venue Detail (/venues/:slug)
+    final openBtn = find.textContaining('Open ').first;
+    await tester.scrollUntilVisible(
+      openBtn,
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
     await _pumpSafe(tester);
+    await tester.tap(openBtn);
+    await _pumpSafe(tester);
+    expect(detailSlug, isNotNull);
 
+    // Direct redirection to Booking Flow (/venues/:slug/book)
+    final bookBtn = find.textContaining('Book Now').first;
+    await tester.scrollUntilVisible(
+      bookBtn,
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await _pumpSafe(tester);
+    await tester.tap(bookBtn);
+    await _pumpSafe(tester);
     expect(bookedSlug, isNotNull);
     expect(bookedPrefill, isNotNull);
   });

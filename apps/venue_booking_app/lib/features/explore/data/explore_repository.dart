@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:venue_booking_app/bootstrap/app_bootstrap.dart';
 import 'package:venue_booking_app/core/cms_text_utils.dart';
 import 'package:venue_booking_app/features/explore/domain/explore_models.dart';
+import 'package:venue_booking_app/features/notifications/data/notifications_service.dart';
 
 final exploreRepositoryProvider = Provider<ExploreRepository>((ref) {
   return ExploreRepository(
@@ -273,11 +274,13 @@ class ExploreRepository {
         );
         final count = res.data?['unread_count'];
         if (count is num) return count.toInt();
+        if (count is String) return int.tryParse(count) ?? 0;
+        return 0;
       } catch (_) {
         return 0;
       }
     }
-    return 1;
+    return _ref.read(notificationsServiceProvider).fetchUnreadCount();
   }
 
   Set<String> readFavourites() {

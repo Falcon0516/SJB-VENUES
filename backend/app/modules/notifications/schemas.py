@@ -2,7 +2,7 @@
 
 import uuid
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
@@ -15,6 +15,7 @@ class NotificationLogRead(BaseModel):
     id: uuid.UUID
     user_id: uuid.UUID | None
     booking_id: uuid.UUID | None
+    booking_reference: str | None = None
     event: str
     channel: str
     recipient: str
@@ -111,3 +112,96 @@ class NotificationTestSendResponse(BaseModel):
     event: NotificationEvent
     provider_message_id: str | None = None
     recipient: str
+
+
+BroadcastAudience = Literal[
+    "all_renters",
+    "hods",
+    "venue_hod",
+    "custom_phones",
+    "all_staff",
+]
+
+
+class BroadcastSmsPreviewRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    message: str = Field(min_length=1, max_length=2000)
+    event_context: dict[str, Any] = Field(default_factory=dict)
+    use_ai_condense: bool = True
+
+
+class BroadcastSmsPreviewResponse(BaseModel):
+    sms_text: str
+    char_count: int
+    used_llm: bool
+
+
+class BroadcastCreateRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    message: str = Field(min_length=1, max_length=2000)
+    audience: BroadcastAudience
+    venue_id: uuid.UUID | None = None
+    custom_phones: list[str] = Field(default_factory=list, max_length=500)
+    send_in_app: bool = True
+    send_sms: bool = True
+    use_ai_condense: bool = True
+
+
+class BroadcastTargetRead(BaseModel):
+    label: str
+    phone: str | None = None
+    user_id: uuid.UUID | None = None
+    channels: list[str] = Field(default_factory=list)
+
+
+class BroadcastResponse(BaseModel):
+    broadcast_id: uuid.UUID
+    in_app_count: int
+    sms_queued_count: int
+    sms_preview: str
+    targets: list[BroadcastTargetRead] = Field(default_factory=list)
+
+
+class BroadcastHistoryItem(BaseModel):
+    id: uuid.UUID
+    broadcast_id: str | None = None
+    actor_id: uuid.UUID | None = None
+    actor_role: str | None = None
+    title: str
+    message: str
+    audience: str
+    in_app_count: int = 0
+    sms_queued_count: int = 0
+    sms_preview: str = ""
+    created_at: datetime
+
+
+class BroadcastHistoryResponse(BaseModel):
+    items: list[BroadcastHistoryItem]
+
+
+class SMSQueueLogItem(BaseModel):
+    id: str
+    user_id: str | None = None
+    booking_id: str | None = None
+    event: str
+    recipient: str
+    subject: str | None = None
+    body: str
+    status: str
+    provider_message_id: str | None = None
+    error_message: str | None = None
+    sent_at: str | None = None
+    created_at: str
+
+
+class SMSQueueStatusResponse(BaseModel):
+    provider: str
+    gateway_configured: bool
+    gateway_healthy: bool
+    gateway_status: str
+    rate_limit_seconds: float
+    daily_sent_count: int
+    daily_cap: int
+    pending_queue_depth: int
+    recent_items: list[SMSQueueLogItem] = Field(default_factory=list)

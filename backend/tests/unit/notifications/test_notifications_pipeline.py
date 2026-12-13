@@ -132,6 +132,14 @@ async def test_devices_preferences_quiet_hours_in_app_and_staff_dispatch(
     r_headers = auth_headers_for_user(renter)
     a_headers = auth_headers_for_user(admin_user)
 
+    # Clean any residual in-app logs from earlier test runs before asserting exact counts
+    from sqlalchemy import delete
+
+    await seeded_db.execute(
+        delete(NotificationLog).where(NotificationLog.user_id == renter.id)
+    )
+    await seeded_db.flush()
+
     # Register FCM device token
     dev_resp = await notif_client.post(
         "/api/v1/me/devices",
@@ -189,9 +197,22 @@ async def test_devices_preferences_quiet_hours_in_app_and_staff_dispatch(
         },
         now_override=quiet_utc,
     )
+    from app.core.config import Settings
+    from app.workers.jobs.sms_queue import drain_sms_queue_job
+
     by_ch_urg = {log.channel: log for log in logs_urgent}
-    assert by_ch_urg[NotificationChannel.SMS.value].status == NotificationDeliveryStatus.SENT.value
+    assert by_ch_urg[NotificationChannel.SMS.value].status == NotificationDeliveryStatus.QUEUED.value
     assert by_ch_urg[NotificationChannel.PUSH.value].status == NotificationDeliveryStatus.SENT.value
+    drain_result = await drain_sms_queue_job(
+        {},
+        db=seeded_db,
+        redis=redis_client,
+        adapters=fake_adapters.registry,
+        settings=Settings(sms_rate_limit_seconds=0.0),
+    )
+    assert drain_result["sent"] >= 1
+    await seeded_db.refresh(by_ch_urg[NotificationChannel.SMS.value])
+    assert by_ch_urg[NotificationChannel.SMS.value].status == NotificationDeliveryStatus.SENT.value
     assert len(fake_adapters.sms.sent_messages) >= 1
     assert fake_adapters.sms.sent_messages[-1]["dlt_template_id"] == "1107160000000000006"
 

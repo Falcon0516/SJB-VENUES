@@ -2,24 +2,41 @@
 
 import hashlib
 import json
+import uuid
 from typing import Any
 
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.registry import AdapterRegistry
+from app.core.config import Settings, get_settings
 from app.core.models.auth import User
 from app.modules.customiser import repository
-from app.modules.customiser.explainer import populate_recommendation_reasons
+from app.modules.customiser.explainer import (
+    DEFAULT_EXAMPLE_PROMPTS,
+    build_deterministic_reasons,
+    generate_concierge_answer,
+    populate_recommendation_reasons,
+)
 from app.modules.customiser.llm_parser import parse_with_llm_or_rules
-from app.modules.customiser.redaction import normalize_for_cache, redact_pii
-from app.modules.customiser.rules_parser import parse_with_rules
+from app.modules.customiser.redaction import (
+    neutralize_prompt_injection,
+    normalize_for_cache,
+    redact_pii,
+)
+from app.modules.customiser.rules_parser import (
+    extract_venue_name_mentions,
+    parse_with_rules,
+)
 from app.modules.customiser.schemas import (
+    CustomiserAskMatch,
+    CustomiserAskResponse,
     CustomiserHistoryDeleteResponse,
     CustomiserParseRequest,
     CustomiserParseResponse,
     CustomiserRecommendRequest,
     CustomiserRecommendResponse,
+    VenueRedirectTarget,
 )
 from app.modules.customiser.scorer import (
     DEFAULT_WEIGHTS,
@@ -216,6 +233,211 @@ async def recommend_venues(
         results=results,
         alternatives_note=alternatives_note,
         applied_weights=applied_weights,
+    )
+
+
+async def ask_concierge(
+    db: AsyncSession,
+    redis: Redis,
+    adapters: AdapterRegistry,
+    settings: Settings | None = None,
+    *,
+    user_id: uuid.UUID | None = None,
+    query: str,
+) -> CustomiserAskResponse:
+    """Single-step natural-language AI venue concierge with full catalog context and redirect metadata."""
+    _ = settings or get_settings()
+    redacted_query = redact_pii(query)
+    safe_query = neutralize_prompt_injection(redacted_query)
+
+    form_schema = await repository.get_published_customiser_form_schema(db)
+    raw_weights = await settings_service.get_setting_value(db, redis, "ai.weights")
+    applied_weights = normalize_weights(
+        raw_weights if isinstance(raw_weights, dict) else DEFAULT_WEIGHTS
+    )
+    tax_config = await settings_service.get_setting_value(db, redis, "tax.config")
+    deposit_policy = await settings_service.get_setting_value(db, redis, "deposit.policy")
+    default_hours = await settings_service.get_setting_value(
+        db, redis, "booking.operating_hours_default"
+    )
+    advance_days = int(
+        await settings_service.get_setting_value(db, redis, "booking.advance_window_days")
+    )
+    min_lead_hours = int(
+        await settings_service.get_setting_value(db, redis, "booking.min_lead_hours")
+    )
+    max_duration_hours = int(
+        await settings_service.get_setting_value(db, redis, "booking.max_duration_hours")
+    )
+    ai_enabled = bool(await settings_service.get_setting_value(db, redis, "ai.enabled"))
+    flag_enabled = bool(
+        await settings_service.get_setting_value(db, redis, "flags.ai_customiser_enabled")
+    )
+    monthly_budget_paise = int(
+        await settings_service.get_setting_value(db, redis, "ai.monthly_budget_paise")
+    )
+
+    rules_parsed = parse_with_rules(
+        safe_query or redacted_query,
+        form_schema=form_schema,
+        advance_window_days=advance_days,
+        min_lead_hours=min_lead_hours,
+    )
+    answers: dict[str, Any] = dict(rules_parsed.fields)
+    parsed_inputs = parse_recommend_inputs(answers)
+
+    # Always load complete active catalog (attendees=0) so the concierge has full factual context
+    candidates = await repository.load_candidate_venues(
+        db,
+        attendees=0,
+        starts_at=parsed_inputs["starts_at"],
+        ends_at=parsed_inputs["ends_at"],
+        default_hours=default_hours if isinstance(default_hours, dict) else {},
+        include_alternatives=True,
+    )
+    pricing_rules = await repository.list_active_pricing_rules(db)
+
+    preferred_venue_names = extract_venue_name_mentions(
+        safe_query,
+        [(c.venue.name, c.venue.slug, c.venue.location_text) for c in candidates],
+    )
+    if preferred_venue_names:
+        answers["preferred_venue_names"] = preferred_venue_names
+
+    tax_cfg = tax_config if isinstance(tax_config, dict) else {}
+    dep_cfg = deposit_policy if isinstance(deposit_policy, dict) else {}
+    hours_cfg = default_hours if isinstance(default_hours, dict) else {}
+
+    results, _ = score_candidates(
+        candidates,
+        answers=answers,
+        weights=applied_weights,
+        pricing_rules=pricing_rules,
+        tax_config=tax_cfg,
+        deposit_policy=dep_cfg,
+        default_hours=hours_cfg,
+        global_min_lead_hours=min_lead_hours,
+        global_advance_days=advance_days,
+        global_max_duration_hours=max_duration_hours,
+        allow_alternatives=False,
+    )
+
+    if not results and parsed_inputs["starts_at"] is not None:
+        results, _ = score_candidates(
+            candidates,
+            answers=answers,
+            weights=applied_weights,
+            pricing_rules=pricing_rules,
+            tax_config=tax_cfg,
+            deposit_policy=dep_cfg,
+            default_hours=hours_cfg,
+            global_min_lead_hours=min_lead_hours,
+            global_advance_days=advance_days,
+            global_max_duration_hours=max_duration_hours,
+            allow_alternatives=True,
+        )
+
+    # Graceful fallback for general Q&A, extreme occupancy, or overly tight filters
+    if not results and candidates:
+        relaxed_answers = {
+            k: v
+            for k, v in answers.items()
+            if k
+            in {
+                "event_type",
+                "activity_keywords",
+                "preferred_venue_names",
+                "ac",
+                "accessibility",
+                "duration_hours",
+            }
+        }
+        results, _ = score_candidates(
+            candidates,
+            answers=relaxed_answers,
+            weights=applied_weights,
+            pricing_rules=pricing_rules,
+            tax_config=tax_cfg,
+            deposit_policy=dep_cfg,
+            default_hours=hours_cfg,
+            global_min_lead_hours=min_lead_hours,
+            global_advance_days=advance_days,
+            global_max_duration_hours=max_duration_hours,
+            allow_alternatives=True,
+        )
+
+    candidates_by_slug = {c.venue.slug: c for c in candidates}
+    matches: list[CustomiserAskMatch] = []
+    for rec in results[:5]:
+        reasons = build_deterministic_reasons(rec.reasons_facts)
+        cand = candidates_by_slug.get(rec.venue.slug)
+        rules_note = (
+            cand.rules_text
+            if cand and cand.rules_text
+            else (
+                str(rec.reasons_facts["rules_note"])
+                if rec.reasons_facts.get("rules_note")
+                else None
+            )
+        )
+        matches.append(
+            CustomiserAskMatch(
+                venue=rec.venue,
+                match_percent=rec.match_percent,
+                label=rec.label,
+                reasons=reasons,
+                estimated_cost_paise=rec.estimated_cost_paise,
+                rules_note=rules_note,
+                redirect=VenueRedirectTarget(
+                    venue_detail_path=f"/venues/{rec.venue.slug}",
+                    venue_detail_label=f"View {rec.venue.name}",
+                    book_path=f"/venues/{rec.venue.slug}/book",
+                    book_label=f"Book {rec.venue.name}",
+                    prefill=rec.prefill,
+                ),
+            )
+        )
+
+    formatted_answer, source, tokens_used, cost_paise = await generate_concierge_answer(
+        query=safe_query or redacted_query,
+        matches=matches,
+        candidates=candidates,
+        parsed_fields=answers,
+        preferred_venue_names=preferred_venue_names,
+        adapter=adapters.llm,
+        redis=redis,
+        ai_enabled=(ai_enabled and flag_enabled),
+        monthly_budget_paise=monthly_budget_paise,
+    )
+
+    compact_results = [
+        {
+            "venue_id": str(m.venue.id),
+            "slug": m.venue.slug,
+            "match_percent": m.match_percent,
+            "estimated_cost_paise": m.estimated_cost_paise,
+        }
+        for m in matches
+    ]
+    await repository.insert_customiser_request(
+        db,
+        user_id=user_id,
+        raw_text=redacted_query,
+        parsed={
+            k: (redact_pii(v) if isinstance(v, str) else v) for k, v in answers.items()
+        },
+        results=compact_results,
+        llm_tokens_used=tokens_used,
+        llm_cost_paise=cost_paise,
+    )
+    await db.commit()
+
+    return CustomiserAskResponse(
+        query=redacted_query,
+        formatted_answer=formatted_answer,
+        source=source,
+        matches=matches,
+        example_prompts=list(DEFAULT_EXAMPLE_PROMPTS),
     )
 
 

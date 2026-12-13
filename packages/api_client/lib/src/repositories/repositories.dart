@@ -138,6 +138,10 @@ abstract interface class CustomiserRepository {
   Future<Result<List<CustomiserRecommendationDto>, AppFailure>> recommend(
     Map<String, dynamic> answers,
   );
+
+  Future<Result<CustomiserAskResponseDto, AppFailure>> askConcierge(
+    String query,
+  );
 }
 
 abstract interface class FormsRepository {

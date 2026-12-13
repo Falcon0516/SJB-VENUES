@@ -212,6 +212,42 @@ class _VenuesAdminBodyState extends ConsumerState<_VenuesAdminBody> {
         ),
       );
     }
+    if ((base.departmentCode ?? '') != (draft.departmentCode ?? '')) {
+      diffs.add(
+        DiffEntry(
+          field: 'Department code',
+          before: (base.departmentCode ?? '').isEmpty ? '—' : base.departmentCode!,
+          after: (draft.departmentCode ?? '').isEmpty ? '—' : draft.departmentCode!,
+        ),
+      );
+    }
+    if ((base.hodName ?? '') != (draft.hodName ?? '')) {
+      diffs.add(
+        DiffEntry(
+          field: 'HOD name',
+          before: (base.hodName ?? '').isEmpty ? '—' : base.hodName!,
+          after: (draft.hodName ?? '').isEmpty ? '—' : draft.hodName!,
+        ),
+      );
+    }
+    if ((base.hodPhone ?? '') != (draft.hodPhone ?? '')) {
+      diffs.add(
+        DiffEntry(
+          field: 'HOD phone',
+          before: (base.hodPhone ?? '').isEmpty ? '—' : base.hodPhone!,
+          after: (draft.hodPhone ?? '').isEmpty ? '—' : draft.hodPhone!,
+        ),
+      );
+    }
+    if ((base.hodEmail ?? '') != (draft.hodEmail ?? '')) {
+      diffs.add(
+        DiffEntry(
+          field: 'HOD email',
+          before: (base.hodEmail ?? '').isEmpty ? '—' : base.hodEmail!,
+          after: (draft.hodEmail ?? '').isEmpty ? '—' : draft.hodEmail!,
+        ),
+      );
+    }
     return diffs;
   }
 
@@ -731,6 +767,10 @@ class _BasicsTabState extends State<_BasicsTab> {
   late TextEditingController _locationCtrl;
   late TextEditingController _capacityCtrl;
   late TextEditingController _descCtrl;
+  late TextEditingController _deptCodeCtrl;
+  late TextEditingController _hodNameCtrl;
+  late TextEditingController _hodPhoneCtrl;
+  late TextEditingController _hodEmailCtrl;
 
   @override
   void initState() {
@@ -745,118 +785,223 @@ class _BasicsTabState extends State<_BasicsTab> {
     _capacityCtrl =
         TextEditingController(text: widget.venue.capacity.toString());
     _descCtrl = TextEditingController(text: widget.venue.description);
+    _deptCodeCtrl =
+        TextEditingController(text: widget.venue.departmentCode ?? '');
+    _hodNameCtrl = TextEditingController(text: widget.venue.hodName ?? '');
+    _hodPhoneCtrl = TextEditingController(text: widget.venue.hodPhone ?? '');
+    _hodEmailCtrl = TextEditingController(text: widget.venue.hodEmail ?? '');
   }
 
   @override
   void didUpdateWidget(covariant _BasicsTab oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.venue.id != widget.venue.id) {
-      _nameCtrl.dispose();
-      _slugCtrl.dispose();
-      _locationCtrl.dispose();
-      _capacityCtrl.dispose();
-      _descCtrl.dispose();
+      _disposeControllers();
       _initControllers();
+    } else if (oldWidget.venue.publishedVersion != widget.venue.publishedVersion) {
+      _syncControllerIfChanged(_deptCodeCtrl, widget.venue.departmentCode ?? '');
+      _syncControllerIfChanged(_hodNameCtrl, widget.venue.hodName ?? '');
+      _syncControllerIfChanged(_hodPhoneCtrl, widget.venue.hodPhone ?? '');
+      _syncControllerIfChanged(_hodEmailCtrl, widget.venue.hodEmail ?? '');
     }
   }
 
-  @override
-  void dispose() {
+  void _syncControllerIfChanged(TextEditingController ctrl, String next) {
+    if (ctrl.text != next) ctrl.text = next;
+  }
+
+  void _disposeControllers() {
     _nameCtrl.dispose();
     _slugCtrl.dispose();
     _locationCtrl.dispose();
     _capacityCtrl.dispose();
     _descCtrl.dispose();
+    _deptCodeCtrl.dispose();
+    _hodNameCtrl.dispose();
+    _hodPhoneCtrl.dispose();
+    _hodEmailCtrl.dispose();
+  }
+
+  @override
+  void dispose() {
+    _disposeControllers();
     super.dispose();
+  }
+
+  String? _hodPhoneError(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return null;
+    if (!RegExp(r'^\+?\d{10,15}$').hasMatch(trimmed)) {
+      return 'Enter E.164 format, e.g. +919876543210';
+    }
+    return null;
   }
 
   @override
   Widget build(BuildContext context) {
     final s = context.space;
+    final c = context.colors;
+    final t = context.text;
     final v = widget.venue;
-    return LinenCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          ResponsiveGrid(
-            expandedColumns: 2,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        LinenCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              AppTextField(
-                controller: _nameCtrl,
-                label: 'Venue name',
-                enabled: widget.canEdit,
-                requiredField: true,
-                onChanged: (val) => widget.onChanged(v.copyWith(name: val)),
-              ),
-              AppTextField(
-                controller: _slugCtrl,
-                label: 'URL slug',
-                enabled: widget.canEdit,
-                onChanged: (val) => widget.onChanged(v.copyWith(slug: val)),
-              ),
-              AppDropdown<String>(
-                label: 'Category',
-                items: const [
-                  'auditorium',
-                  'seminar_hall',
-                  'gallery',
-                  'sports',
-                  'conference',
+              ResponsiveGrid(
+                expandedColumns: 2,
+                children: [
+                  AppTextField(
+                    controller: _nameCtrl,
+                    label: 'Venue name',
+                    enabled: widget.canEdit,
+                    requiredField: true,
+                    onChanged: (val) => widget.onChanged(v.copyWith(name: val)),
+                  ),
+                  AppTextField(
+                    controller: _slugCtrl,
+                    label: 'URL slug',
+                    enabled: widget.canEdit,
+                    onChanged: (val) => widget.onChanged(v.copyWith(slug: val)),
+                  ),
+                  AppDropdown<String>(
+                    label: 'Category',
+                    items: const [
+                      'auditorium',
+                      'seminar_hall',
+                      'gallery',
+                      'sports',
+                      'conference',
+                    ],
+                    value: v.category,
+                    enabled: widget.canEdit,
+                    itemLabel: (c) => c.replaceAll('_', ' ').toUpperCase(),
+                    onChanged: (val) {
+                      if (val != null) {
+                        widget.onChanged(v.copyWith(category: val));
+                      }
+                    },
+                  ),
+                  AppDropdown<VenueStatus>(
+                    label: 'Visibility status',
+                    items: VenueStatus.values,
+                    value: v.status,
+                    enabled: widget.canEdit,
+                    itemLabel: (st) => switch (st) {
+                      VenueStatus.active => 'Active (bookable by renters)',
+                      VenueStatus.hidden => 'Hidden (staff only)',
+                      VenueStatus.maintenance => 'Under maintenance',
+                    },
+                    onChanged: (val) {
+                      if (val != null) widget.onChanged(v.copyWith(status: val));
+                    },
+                  ),
+                  AppTextField(
+                    controller: _capacityCtrl,
+                    label: 'Maximum guest capacity',
+                    keyboardType: TextInputType.number,
+                    enabled: widget.canEdit,
+                    errorText: (int.tryParse(_capacityCtrl.text) ?? 0) <= 0
+                        ? 'Capacity must be at least 1.'
+                        : null,
+                    onChanged: (val) {
+                      final parsed = int.tryParse(val);
+                      if (parsed != null && parsed > 0) {
+                        widget.onChanged(v.copyWith(capacity: parsed));
+                      }
+                    },
+                  ),
+                  AppTextField(
+                    controller: _locationCtrl,
+                    label: 'Campus location',
+                    enabled: widget.canEdit,
+                    onChanged: (val) =>
+                        widget.onChanged(v.copyWith(locationText: val)),
+                  ),
                 ],
-                value: v.category,
-                enabled: widget.canEdit,
-                itemLabel: (c) => c.replaceAll('_', ' ').toUpperCase(),
-                onChanged: (val) {
-                  if (val != null) widget.onChanged(v.copyWith(category: val));
-                },
               ),
-              AppDropdown<VenueStatus>(
-                label: 'Visibility status',
-                items: VenueStatus.values,
-                value: v.status,
-                enabled: widget.canEdit,
-                itemLabel: (st) => switch (st) {
-                  VenueStatus.active => 'Active (bookable by renters)',
-                  VenueStatus.hidden => 'Hidden (staff only)',
-                  VenueStatus.maintenance => 'Under maintenance',
-                },
-                onChanged: (val) {
-                  if (val != null) widget.onChanged(v.copyWith(status: val));
-                },
-              ),
-              AppTextField(
-                controller: _capacityCtrl,
-                label: 'Maximum guest capacity',
-                keyboardType: TextInputType.number,
-                enabled: widget.canEdit,
-                errorText: (int.tryParse(_capacityCtrl.text) ?? 0) <= 0
-                    ? 'Capacity must be at least 1.'
-                    : null,
-                onChanged: (val) {
-                  final parsed = int.tryParse(val);
-                  if (parsed != null && parsed > 0) {
-                    widget.onChanged(v.copyWith(capacity: parsed));
-                  }
-                },
-              ),
-              AppTextField(
-                controller: _locationCtrl,
-                label: 'Campus location',
+              SizedBox(height: s.md),
+              SafeRichTextEditor(
+                label: 'Venue description',
+                controller: _descCtrl,
                 enabled: widget.canEdit,
                 onChanged: (val) =>
-                    widget.onChanged(v.copyWith(locationText: val)),
+                    widget.onChanged(v.copyWith(description: val)),
               ),
             ],
           ),
-          SizedBox(height: s.md),
-          SafeRichTextEditor(
-            label: 'Venue description',
-            controller: _descCtrl,
-            enabled: widget.canEdit,
-            onChanged: (val) => widget.onChanged(v.copyWith(description: val)),
+        ),
+        SizedBox(height: s.md),
+        LinenCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  AppIcon(AppIcons.phone, size: 18, color: c.brassInk),
+                  SizedBox(width: s.xs),
+                  Expanded(
+                    child: Text(
+                      'Department & HOD Contact',
+                      style: t.h3,
+                    ),
+                  ),
+                ],
+              ),
+              SizedBox(height: s.xxs),
+              Text(
+                'Used by Principal SMS broadcasts and urgent venue alerts via Termux gateway.',
+                style: t.caption.withColor(c.inkMuted),
+              ),
+              SizedBox(height: s.md),
+              ResponsiveGrid(
+                expandedColumns: 2,
+                children: [
+                  AppTextField(
+                    controller: _deptCodeCtrl,
+                    label: 'Department code',
+                    hintText: 'e.g. CSE, ECE, ADMIN',
+                    enabled: widget.canEdit,
+                    onChanged: (val) =>
+                        widget.onChanged(v.copyWith(departmentCode: val)),
+                  ),
+                  AppTextField(
+                    controller: _hodNameCtrl,
+                    label: 'HOD name',
+                    hintText: 'e.g. Dr. Kavitha S.',
+                    enabled: widget.canEdit,
+                    onChanged: (val) =>
+                        widget.onChanged(v.copyWith(hodName: val)),
+                  ),
+                  AppTextField(
+                    controller: _hodPhoneCtrl,
+                    label: 'HOD mobile (E.164)',
+                    hintText: '+919845011102',
+                    prefixIcon: AppIcons.phone,
+                    keyboardType: TextInputType.phone,
+                    enabled: widget.canEdit,
+                    errorText: _hodPhoneError(_hodPhoneCtrl.text),
+                    onChanged: (val) =>
+                        widget.onChanged(v.copyWith(hodPhone: val)),
+                  ),
+                  AppTextField(
+                    controller: _hodEmailCtrl,
+                    label: 'HOD email',
+                    hintText: 'hod.cse@sjbit.edu.in',
+                    prefixIcon: AppIcons.mail,
+                    keyboardType: TextInputType.emailAddress,
+                    enabled: widget.canEdit,
+                    onChanged: (val) =>
+                        widget.onChanged(v.copyWith(hodEmail: val)),
+                  ),
+                ],
+              ),
+            ],
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

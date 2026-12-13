@@ -1,5 +1,6 @@
 import 'package:design_system/design_system.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:staff_console/features/admin/presentation/screens/branding_admin_screen.dart';
 import 'package:staff_console/features/admin/presentation/screens/catalog_admin_screen.dart';
 import 'package:staff_console/features/admin/presentation/screens/contact_admin_screen.dart';
@@ -39,11 +40,34 @@ class AdminHubScreen extends StatefulWidget {
 
 class _AdminHubScreenState extends State<AdminHubScreen> {
   late AdminSection _section;
+  bool _openBroadcastTab = false;
+  String? _lastSectionParam;
 
   @override
   void initState() {
     super.initState();
     _section = widget.initialSection;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final sectionParam = _querySection(context);
+    if (sectionParam != null && sectionParam != _lastSectionParam) {
+      _lastSectionParam = sectionParam;
+      if (sectionParam == 'broadcast') {
+        _section = AdminSection.notifications;
+        _openBroadcastTab = true;
+      }
+    }
+  }
+
+  String? _querySection(BuildContext context) {
+    try {
+      return GoRouterState.of(context).uri.queryParameters['section'];
+    } catch (_) {
+      return null;
+    }
   }
 
   @override
@@ -96,7 +120,9 @@ class _AdminHubScreenState extends State<AdminHubScreen> {
               ),
             AdminSection.content => const ContentAdminScreen(),
             AdminSection.contact => const ContactAdminScreen(),
-            AdminSection.notifications => const NotificationsAdminScreen(),
+            AdminSection.notifications => NotificationsAdminScreen(
+                initialShowBroadcast: _openBroadcastTab,
+              ),
             AdminSection.users => const UsersAdminScreen(),
             AdminSection.branding => const BrandingAdminScreen(),
           },

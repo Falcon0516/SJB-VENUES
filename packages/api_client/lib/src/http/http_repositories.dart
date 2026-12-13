@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:api_client/src/config/api_config.dart';
 import 'package:api_client/src/http/http_common.dart';
 import 'package:api_client/src/models/models.dart';
 import 'package:api_client/src/repositories/repositories.dart';
@@ -341,6 +343,23 @@ class HttpCustomiserRepository implements CustomiserRepository {
         return asJsonMapList(data['results'])
             .map((r) => mapCustomiserRecommendation(r, originBaseUrl: origin))
             .toList();
+      });
+
+  @override
+  Future<Result<CustomiserAskResponseDto, AppFailure>> askConcierge(
+    String query,
+  ) =>
+      guardHttpCall(() async {
+        final res = await _dio.post<dynamic>(
+          resolveV1Path(_dio, '/customiser/ask'),
+          data: <String, dynamic>{
+            'query': query,
+          },
+        );
+        return mapCustomiserAskResponse(
+          asJsonMap(res.data),
+          originBaseUrl: originBaseUrlFromDio(_dio),
+        );
       });
 }
 
@@ -737,4 +756,137 @@ class HttpProfileRepository implements ProfileRepository {
         }
         throw const FormatException('Expected binary response.');
       });
+}
+
+/// Lightweight cancellation token for SSE subscriptions consumed outside `api_client`.
+class SseStreamCancelToken {
+  final CancelToken _inner = CancelToken();
+
+  bool get isCancelled => _inner.isCancelled;
+
+  void cancel([Object? reason]) {
+    if (!_inner.isCancelled) {
+      _inner.cancel(reason);
+    }
+  }
+}
+
+/// Parsed Server-Sent Event frame emitted by [consumeRenterMeSseStream].
+class SseStreamFrame {
+  const SseStreamFrame({
+    required this.rawData,
+    this.id,
+    this.event,
+    this.payload,
+  });
+
+  final String? id;
+  final String? event;
+  final String rawData;
+  final Map<String, dynamic>? payload;
+}
+
+/// Maps any [DioException], [AppFailure], or generic exception into an [AppFailure].
+AppFailure mapHttpExceptionToFailure(Object err) {
+  if (err is AppFailure) return err;
+  if (err is DioException) return DioFactory.mapDioError(err);
+  return UnexpectedFailure(message: err.toString());
+}
+
+/// Connects to `GET /api/v1/me/stream` using [dio] and dispatches parsed SSE frames.
+/// Returns the HTTP status code on error (if available), or `null` when closed cleanly.
+Future<int?> consumeRenterMeSseStream(
+  Dio dio, {
+  required SseStreamCancelToken cancelToken,
+  required void Function(SseStreamFrame frame) onFrame,
+  String? lastEventId,
+}) async {
+  try {
+    String? streamToken;
+    try {
+      final tokenRes = await dio.post<dynamic>(
+        resolveV1Path(dio, '/me/stream/token'),
+        cancelToken: cancelToken._inner,
+      );
+      if (tokenRes.data is Map) {
+        streamToken = (tokenRes.data as Map)['token']?.toString();
+      }
+    } on DioException catch (err) {
+      if (err.type == DioExceptionType.cancel) return null;
+      // Fall back to direct Authorization-authenticated stream if /token is unavailable.
+    } catch (_) {}
+
+    final streamRes = await dio.get<ResponseBody>(
+      resolveV1Path(dio, '/me/stream'),
+      queryParameters: <String, dynamic>{
+        if (streamToken != null && streamToken.isNotEmpty) 'token': streamToken,
+        if (lastEventId != null && lastEventId.isNotEmpty)
+          'last_event_id': lastEventId,
+      },
+      options: Options(
+        responseType: ResponseType.stream,
+        headers: const <String, String>{
+          'Accept': 'text/event-stream',
+          'Cache-Control': 'no-cache',
+        },
+        receiveTimeout: const Duration(minutes: 5),
+      ),
+      cancelToken: cancelToken._inner,
+    );
+
+    final body = streamRes.data;
+    if (body == null) return null;
+
+    String? frameId;
+    String? frameEvent;
+    final dataBuffer = StringBuffer();
+
+    await for (final line in body.stream
+        .map<List<int>>((chunk) => chunk)
+        .transform(utf8.decoder)
+        .transform(const LineSplitter())) {
+      if (cancelToken.isCancelled) break;
+
+      if (line.isEmpty) {
+        if (dataBuffer.isNotEmpty) {
+          final raw = dataBuffer.toString().trim();
+          Map<String, dynamic>? payload;
+          try {
+            final decoded = jsonDecode(raw);
+            if (decoded is Map) {
+              payload = decoded.map((k, v) => MapEntry(k.toString(), v));
+            }
+          } catch (_) {}
+          onFrame(
+            SseStreamFrame(
+              id: frameId,
+              event: frameEvent,
+              rawData: raw,
+              payload: payload,
+            ),
+          );
+          frameId = null;
+          frameEvent = null;
+          dataBuffer.clear();
+        }
+        continue;
+      }
+
+      if (line.startsWith(':')) continue;
+      if (line.startsWith('id:')) {
+        frameId = line.substring(3).trim();
+      } else if (line.startsWith('event:')) {
+        frameEvent = line.substring(6).trim();
+      } else if (line.startsWith('data:')) {
+        if (dataBuffer.isNotEmpty) dataBuffer.write('\n');
+        dataBuffer.write(line.substring(5).trim());
+      }
+    }
+    return null;
+  } on DioException catch (err) {
+    if (err.type == DioExceptionType.cancel) return null;
+    return err.response?.statusCode ?? 0;
+  } catch (_) {
+    return 0;
+  }
 }

@@ -91,3 +91,15 @@ final adminBrandingProvider =
   final res = await ref.watch(adminRepositoryProvider).getBranding();
   return res.fold(ok: (v) => v, err: (e) => throw e);
 });
+
+final adminBroadcastsProvider =
+    FutureProvider<List<BroadcastRecord>>((ref) async {
+  final res = await ref.watch(adminRepositoryProvider).listBroadcasts();
+  return res.fold(ok: (v) => v, err: (e) => throw e);
+});
+
+final adminSmsQueueStatusProvider =
+    FutureProvider<SmsQueueStatusDto>((ref) async {
+  final res = await ref.watch(adminRepositoryProvider).getSmsQueueStatus();
+  return res.fold(ok: (v) => v, err: (e) => throw e);
+});

@@ -4,17 +4,25 @@ import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
+from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.registry import AdapterRegistry, get_adapters
+from app.core.config import Settings, get_settings
 from app.core.database import get_db
 from app.core.enums import ErrorCode, PermissionCode
 from app.core.errors import AppError
 from app.core.models.auth import User
 from app.core.pagination import CursorPage, PaginationParams
+from app.core.redis import get_redis
 from app.modules.auth.deps import get_renter_user
 from app.modules.notifications import service
 from app.modules.notifications.schemas import (
+    BroadcastCreateRequest,
+    BroadcastHistoryResponse,
+    BroadcastResponse,
+    BroadcastSmsPreviewRequest,
+    BroadcastSmsPreviewResponse,
     DeviceRead,
     DeviceRegisterRequest,
     NotificationLogRead,
@@ -27,8 +35,15 @@ from app.modules.notifications.schemas import (
     NotificationTemplateUpdateRequest,
     NotificationTestSendResponse,
     NotificationUnreadCountResponse,
+    SMSQueueStatusResponse,
 )
-from app.modules.rbac.deps import StaffContext, get_staff_context, require_permission
+from app.modules.rbac.deps import (
+    StaffContext,
+    get_staff_context,
+    require_any_permission,
+    require_permission,
+)
+from app.workers.jobs.sms_queue import get_sms_queue_status
 
 me_router = APIRouter(prefix="/me", tags=["Notifications"])
 staff_router = APIRouter(prefix="/staff/notifications", tags=["Staff Notifications"])
@@ -166,6 +181,71 @@ async def get_staff_unread_count(
 ) -> NotificationUnreadCountResponse:
     count = await service.get_unread_count(db, user_id=staff.user.id)
     return NotificationUnreadCountResponse(unread_count=count)
+
+
+@staff_router.post("/sms-preview", response_model=BroadcastSmsPreviewResponse)
+async def preview_broadcast_sms(
+    payload: BroadcastSmsPreviewRequest,
+    _staff: StaffContext = Depends(
+        require_any_permission(PermissionCode.BOOKINGS_OVERRIDE, PermissionCode.NOTIFICATIONS_EDIT)
+    ),
+    adapters: AdapterRegistry = Depends(get_adapters),
+    settings: Settings = Depends(get_settings),
+) -> BroadcastSmsPreviewResponse:
+    """Preview an <=160-char GSM-7 SMS condensation for a Principal/Admin broadcast."""
+    return await service.preview_broadcast_sms(adapters, settings, payload=payload)
+
+
+@staff_router.post("/broadcast", response_model=BroadcastResponse)
+async def send_staff_broadcast(
+    payload: BroadcastCreateRequest,
+    request: Request,
+    staff: StaffContext = Depends(
+        require_any_permission(PermissionCode.BOOKINGS_OVERRIDE, PermissionCode.NOTIFICATIONS_EDIT)
+    ),
+    db: AsyncSession = Depends(get_db),
+    redis: Redis = Depends(get_redis),
+    adapters: AdapterRegistry = Depends(get_adapters),
+    settings: Settings = Depends(get_settings),
+) -> BroadcastResponse:
+    """Send a custom in-app SSE push and/or queued FIFO <=160-char SMS broadcast."""
+    return await service.send_broadcast(
+        db,
+        redis,
+        adapters,
+        settings,
+        actor=staff.user,
+        payload=payload,
+        ip=getattr(request.state, "client_ip", None),
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@staff_router.get("/broadcasts", response_model=BroadcastHistoryResponse)
+async def list_staff_broadcasts(
+    limit: int = Query(default=30, ge=1, le=100),
+    _staff: StaffContext = Depends(
+        require_any_permission(PermissionCode.BOOKINGS_OVERRIDE, PermissionCode.NOTIFICATIONS_EDIT)
+    ),
+    db: AsyncSession = Depends(get_db),
+) -> BroadcastHistoryResponse:
+    """List recent Principal/Admin notification broadcasts from the audit log."""
+    return await service.list_broadcasts(db, limit=limit)
+
+
+@staff_router.get("/sms-queue", response_model=SMSQueueStatusResponse)
+async def get_staff_sms_queue_status(
+    limit: int = Query(default=30, ge=1, le=200),
+    _staff: StaffContext = Depends(
+        require_any_permission(PermissionCode.BOOKINGS_OVERRIDE, PermissionCode.NOTIFICATIONS_EDIT)
+    ),
+    db: AsyncSession = Depends(get_db),
+    redis: Redis = Depends(get_redis),
+    settings: Settings = Depends(get_settings),
+) -> SMSQueueStatusResponse:
+    """Inspect live SMS queue depth, gateway health, daily cap, and recent SMS deliveries."""
+    status_data = await get_sms_queue_status(db, redis, settings, limit=limit)
+    return SMSQueueStatusResponse.model_validate(status_data)
 
 
 @staff_router.post("/{notification_id}/read", response_model=NotificationLogRead)

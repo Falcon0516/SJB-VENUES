@@ -98,6 +98,10 @@ class VenueCreate(BaseModel):
     tour_360_url: str | None = Field(default=None, max_length=1000)
     cancellation_override: dict[str, Any] | None = None
     deposit_override: dict[str, Any] | None = None
+    department_code: str | None = Field(default=None, max_length=40)
+    hod_name: str | None = Field(default=None, max_length=120)
+    hod_phone: str | None = Field(default=None, max_length=32)
+    hod_email: str | None = Field(default=None, max_length=200)
     publish_immediately: bool = True
 
 
@@ -123,6 +127,10 @@ class VenueUpdate(BaseModel):
     tour_360_url: str | None = Field(default=None, max_length=1000)
     cancellation_override: dict[str, Any] | None = None
     deposit_override: dict[str, Any] | None = None
+    department_code: str | None = Field(default=None, max_length=40)
+    hod_name: str | None = Field(default=None, max_length=120)
+    hod_phone: str | None = Field(default=None, max_length=32)
+    hod_email: str | None = Field(default=None, max_length=200)
 
 
 class VenueBookingModePatch(BaseModel):
@@ -237,6 +245,10 @@ class VenueDetailRead(BaseModel):
 
 class AdminVenueRead(VenueDetailRead):
     assigned_coordinator_ids: list[uuid.UUID] = Field(default_factory=list)
+    department_code: str | None = None
+    hod_name: str | None = None
+    hod_phone: str | None = None
+    hod_email: str | None = None
     published_version: int = 1
     has_pending_draft: bool = False
     pending_draft_content: dict[str, Any] | None = None

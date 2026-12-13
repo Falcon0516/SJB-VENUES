@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:api_client/api_client.dart';
 import 'package:auth/auth.dart';
 import 'package:core/core.dart';
@@ -9,6 +11,7 @@ import 'package:venue_booking_app/features/auth/auth.dart';
 import 'package:venue_booking_app/features/booking_flow/booking_flow.dart';
 import 'package:venue_booking_app/features/explore/explore.dart';
 import 'package:venue_booking_app/features/intro/intro.dart';
+import 'package:venue_booking_app/features/notifications/notifications.dart';
 import 'package:venue_booking_app/features/profile/controllers/profile_controller.dart';
 import 'package:venue_booking_app/features/splash/splash.dart';
 import 'package:venue_booking_app/features/venues/domain/venue_media_resolver.dart';
@@ -188,7 +191,25 @@ final renterRouterProvider = Provider<GoRouter>((ref) {
                   final unreadCount =
                       ref.watch(unreadNotificationCountProvider).valueOrNull ?? 0;
 
-                  return AdaptiveScaffold(
+                  return _RenterRealtimeNotificationHost(
+                    isSignedIn: user != null,
+                    useFakeApi: ref.watch(appEnvProvider).useFakeApi,
+                    onOpenNotification: (item) {
+                      ref
+                          .read(notificationsControllerProvider.notifier)
+                          .markRead(item.id);
+                      final bookingId = item.bookingId;
+                      if (bookingId != null && bookingId.isNotEmpty) {
+                        if (item.event == NotificationEvent.approvedPayNow) {
+                          context.push(A08Routes.payment(bookingId));
+                        } else {
+                          context.push(A08Routes.bookingDetail(bookingId));
+                        }
+                      } else {
+                        context.push(A08Routes.notifications);
+                      }
+                    },
+                    child: AdaptiveScaffold(
                     selectedIndex: idx,
                     showNavOnCompact: !hideCompactNav,
                 onDestinationSelected: (next) {
@@ -276,6 +297,7 @@ final renterRouterProvider = Provider<GoRouter>((ref) {
                   ),
                 ],
                     body: child,
+                    ),
                   );
                 },
               );
@@ -390,4 +412,217 @@ CustomTransitionPage<void> _verticalDetailPage({
       );
     },
   );
+}
+
+/// Manages live SSE + 15-second foreground notification polling while the
+/// renter is signed in and displays a crisp non-intrusive top toast/banner
+/// when a new approval, confirmation, or broadcast arrives.
+class _RenterRealtimeNotificationHost extends ConsumerStatefulWidget {
+  const _RenterRealtimeNotificationHost({
+    required this.isSignedIn,
+    required this.useFakeApi,
+    required this.onOpenNotification,
+    required this.child,
+  });
+
+  final bool isSignedIn;
+  final bool useFakeApi;
+  final ValueChanged<RenterNotificationItem> onOpenNotification;
+  final Widget child;
+
+  @override
+  ConsumerState<_RenterRealtimeNotificationHost> createState() =>
+      _RenterRealtimeNotificationHostState();
+}
+
+class _RenterRealtimeNotificationHostState
+    extends ConsumerState<_RenterRealtimeNotificationHost>
+    with WidgetsBindingObserver {
+  Timer? _bannerTimer;
+  int _lastShownSeq = 0;
+  RenterNotificationItem? _activeBanner;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _syncRealtimeSubscription();
+  }
+
+  @override
+  void didUpdateWidget(covariant _RenterRealtimeNotificationHost oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.isSignedIn != widget.isSignedIn ||
+        oldWidget.useFakeApi != widget.useFakeApi) {
+      _syncRealtimeSubscription();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final isForeground = state == AppLifecycleState.resumed;
+    ref
+        .read(notificationsControllerProvider.notifier)
+        .setForeground(isForeground: isForeground);
+  }
+
+  void _syncRealtimeSubscription() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final notifier = ref.read(notificationsControllerProvider.notifier);
+      if (widget.isSignedIn && !widget.useFakeApi) {
+        notifier.startRealtimeSync(
+          onRemoteChange: () {
+            if (mounted) {
+              ref.invalidate(unreadNotificationCountProvider);
+            }
+          },
+        );
+      } else {
+        notifier.stopRealtimeSync();
+      }
+    });
+  }
+
+  void _showBanner(RenterNotificationItem item, int seq) {
+    _bannerTimer?.cancel();
+    setState(() {
+      _lastShownSeq = seq;
+      _activeBanner = item;
+    });
+    _bannerTimer = Timer(const Duration(seconds: 5), _dismissBanner);
+  }
+
+  void _dismissBanner() {
+    _bannerTimer?.cancel();
+    _bannerTimer = null;
+    if (mounted && _activeBanner != null) {
+      setState(() => _activeBanner = null);
+    }
+    ref.read(notificationsControllerProvider.notifier).dismissBanner();
+  }
+
+  @override
+  void dispose() {
+    _bannerTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen<NotificationsState>(notificationsControllerProvider, (prev, next) {
+      final banner = next.incomingBanner;
+      if (banner != null && next.bannerSeq > _lastShownSeq) {
+        _showBanner(banner, next.bannerSeq);
+      }
+    });
+
+    final banner = _activeBanner;
+    final c = context.colors;
+    final t = context.text;
+    final s = context.space;
+    final r = context.radii;
+
+    return Stack(
+      children: [
+        widget.child,
+        if (banner != null)
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: SafeArea(
+              bottom: false,
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(s.md, s.sm, s.md, 0),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 520),
+                    child: Material(
+                      color: c.navy900,
+                      elevation: 6,
+                      borderRadius: r.mdBorder,
+                      child: InkWell(
+                        borderRadius: r.mdBorder,
+                        onTap: () {
+                          final tapped = banner;
+                          _dismissBanner();
+                          widget.onOpenNotification(tapped);
+                        },
+                        child: Container(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: s.md,
+                            vertical: s.sm,
+                          ),
+                          decoration: BoxDecoration(
+                            borderRadius: r.mdBorder,
+                            border: Border.all(color: c.brass500),
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 32,
+                                height: 32,
+                                decoration: BoxDecoration(
+                                  color: c.navy700,
+                                  borderRadius: r.smBorder,
+                                ),
+                                child: Center(
+                                  child: AppIcon(
+                                    AppIcons.bell,
+                                    size: 16,
+                                    color: c.brass500,
+                                  ),
+                                ),
+                              ),
+                              SizedBox(width: s.sm),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      banner.title.isNotEmpty
+                                          ? banner.title
+                                          : 'New notification',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: t.body.semibold
+                                          .withColor(c.onNavy),
+                                    ),
+                                    if (banner.body.trim().isNotEmpty) ...[
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        banner.body.trim(),
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: t.caption
+                                            .withColor(c.onNavyMuted),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                              SizedBox(width: s.xs),
+                              AppIconButton(
+                                icon: AppIcons.close,
+                                tooltip: 'Dismiss',
+                                size: 16,
+                                color: c.onNavyMuted,
+                                onPressed: _dismissBanner,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
 }

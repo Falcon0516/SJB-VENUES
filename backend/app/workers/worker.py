@@ -26,6 +26,7 @@ from app.workers.jobs.payments import (
 )
 from app.workers.jobs.reports import generate_report_export_job
 from app.workers.jobs.retention import run_retention_cleanup_job
+from app.workers.jobs.sms_queue import drain_sms_queue_job, sweep_queued_sms_job
 from app.workers.jobs.webhooks_retry import (
     retry_failed_webhook_job,
     sweep_webhook_retries_job,
@@ -103,6 +104,8 @@ class WorkerSettings:
             run_retention_cleanup_job,
             retry_failed_webhook_job,
             sweep_webhook_retries_job,
+            drain_sms_queue_job,
+            sweep_queued_sms_job,
             *_EXTRA_PKG_FUNCTIONS,
         ]
     )
@@ -113,6 +116,7 @@ class WorkerSettings:
             cron(cast(WorkerCoroutine, run_retention_cleanup_job), hour=21, minute=0),
             cron(cast(WorkerCoroutine, sweep_pending_notifications_job), minute=_EVERY_5_MINUTES),
             cron(cast(WorkerCoroutine, sweep_webhook_retries_job), minute=_EVERY_5_MINUTES),
+            cron(cast(WorkerCoroutine, sweep_queued_sms_job), minute=None),
             *_EXTRA_PKG_CRONS,
         ]
     )

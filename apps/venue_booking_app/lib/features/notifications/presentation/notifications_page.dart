@@ -34,6 +34,39 @@ class NotificationsPage extends ConsumerWidget {
     return formatDateIst(utcTime, includeYear: true);
   }
 
+  String _fallbackTitleForEvent(RenterNotificationItem item) {
+    final wire = (item.eventWire ?? '').toLowerCase();
+    if (wire.contains('broadcast') || wire.contains('announcement')) {
+      return 'Campus announcement';
+    }
+    if (wire.contains('principal')) {
+      return 'Principal review update';
+    }
+    return switch (item.event) {
+      NotificationEvent.bookingRequested => 'Booking request submitted',
+      NotificationEvent.needsChanges => 'Changes requested',
+      NotificationEvent.approvedPayNow => 'Booking approved — pay now',
+      NotificationEvent.rejected => 'Booking request declined',
+      NotificationEvent.paymentReceived => 'Payment received',
+      NotificationEvent.paymentFailed => 'Payment issue',
+      NotificationEvent.holdExpiring => 'Hold expiring soon',
+      NotificationEvent.reminder24h => '24-hour event reminder',
+      NotificationEvent.reminder2h => '2-hour event reminder',
+      NotificationEvent.postEventReview => 'Post-event review',
+      NotificationEvent.cancelled => 'Booking cancelled',
+      NotificationEvent.refundIssued => 'Refund issued',
+      NotificationEvent.depositReleased => 'Security deposit released',
+      NotificationEvent.rescheduled => 'Booking rescheduled',
+      NotificationEvent.priorityReservationAffected =>
+        'Priority reservation update',
+      NotificationEvent.invoiceReady => 'GST invoice ready',
+      NotificationEvent.requestReceivedStaff ||
+      NotificationEvent.callbackRequested ||
+      NotificationEvent.requestWaitingTooLong =>
+        'Booking update',
+    };
+  }
+
   AppIcons _iconForEvent(NotificationEvent ev) => switch (ev) {
         NotificationEvent.bookingRequested ||
         NotificationEvent.requestReceivedStaff =>
@@ -251,7 +284,12 @@ class NotificationsPage extends ConsumerWidget {
                                                         ],
                                                         Expanded(
                                                           child: Text(
-                                                            item.title,
+                                                            item.title
+                                                                    .isNotEmpty
+                                                                ? item.title
+                                                                : _fallbackTitleForEvent(
+                                                                    item,
+                                                                  ),
                                                             style: item.isRead
                                                                 ? t.body
                                                                     .semibold

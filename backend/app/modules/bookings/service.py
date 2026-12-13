@@ -18,7 +18,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.adapters.registry import AdapterRegistry
+from app.adapters.registry import AdapterRegistry, get_adapters
 from app.core.config import Settings, get_settings
 from app.core.enums import (
     SLOT_BLOCKING_BOOKING_STATUSES,
@@ -43,6 +43,7 @@ from app.core.models.content import CallbackRequest, Document
 from app.core.models.payments import Deposit
 from app.core.models.venues import ApprovalPolicy, Venue
 from app.core.pagination import CursorPage, decode_cursor, encode_cursor
+from app.core.redis import get_redis_client
 from app.core.time import build_pg_tstzrange, ensure_utc, utc_now
 from app.modules.approvals import escalation, policy_engine
 from app.modules.approvals import repository as approvals_repo
@@ -652,6 +653,16 @@ async def create_booking(
                     subject=f"New booking request {booking.reference} ({venue.name})",
                     body=f"{user.name} requested {venue.name} ({booking.reference}).",
                 )
+            await pricing_bridge.dispatch_hod_alert_for_booking(
+                db,
+                adapters,
+                redis,
+                booking=booking,
+                venue=venue,
+                renter=user,
+                event=NotificationEvent.BOOKING_REQUESTED,
+                status_label="Instant Hold Created" if is_instant else "New Request",
+            )
 
         try:
             await db.commit()
@@ -1141,6 +1152,32 @@ async def submit_booking(
         subject=f"Booking {booking.reference} submitted",
         body=f"Your booking {booking.reference} for {venue.name} has been submitted.",
     )
+    if not is_instant:
+        await pricing_bridge.enqueue_booking_notification(
+            db,
+            adapters,
+            redis,
+            user_id=None,
+            booking_id=booking.id,
+            event=NotificationEvent.REQUEST_RECEIVED_STAFF,
+            recipient_email="admin@sjbit.local",
+            subject=f"Booking request {booking.reference} submitted ({venue.name})",
+            body=f"{user.name} submitted {venue.name} ({booking.reference}).",
+        )
+    await pricing_bridge.dispatch_hod_alert_for_booking(
+        db,
+        adapters,
+        redis,
+        booking=booking,
+        venue=venue,
+        renter=user,
+        event=NotificationEvent.BOOKING_REQUESTED,
+        status_label=(
+            "Resubmitted"
+            if from_status == BookingStatus.NEEDS_CHANGES
+            else ("Instant Hold Created" if is_instant else "New Request")
+        ),
+    )
     await db.commit()
     await event_bus.publish(
         DomainEvent(
@@ -1445,6 +1482,8 @@ async def cancel_booking(
     )
 
     renter = (await db.execute(select(User).where(User.id == booking.user_id))).scalar_one()
+    from app.core.money import format_inr
+
     await pricing_bridge.enqueue_booking_notification(
         db,
         adapters,
@@ -1456,6 +1495,10 @@ async def cancel_booking(
         recipient_phone=renter.phone,
         subject=f"Booking {booking.reference} cancelled",
         body=f"Booking {booking.reference} has been cancelled. {reason_text}",
+        context={
+            "reason": reason_text,
+            "refund_amount": format_inr(total_ref) if total_ref > 0 else "",
+        },
     )
     if refund_row is not None:
         await pricing_bridge.enqueue_booking_notification(
@@ -1469,7 +1512,18 @@ async def cancel_booking(
             recipient_phone=renter.phone,
             subject=f"Refund issued for {booking.reference}",
             body=f"A refund of ₹{total_ref / 100:.2f} has been initiated for {booking.reference}.",
+            context={"reason": reason_text, "refund_amount": format_inr(total_ref)},
         )
+    await pricing_bridge.dispatch_hod_alert_for_booking(
+        db,
+        adapters,
+        redis,
+        booking=booking,
+        venue=venue,
+        renter=renter,
+        event=NotificationEvent.CANCELLED,
+        status_label="Cancelled",
+    )
 
     await db.commit()
     await event_bus.publish(
@@ -1732,6 +1786,16 @@ async def reschedule_booking(
         subject=f"Booking {booking.reference} rescheduled",
         body=f"Your booking {booking.reference} has been rescheduled to {new_start.isoformat()}.",
     )
+    await pricing_bridge.dispatch_hod_alert_for_booking(
+        db,
+        adapters,
+        redis,
+        booking=booking,
+        venue=venue,
+        renter=user,
+        event=NotificationEvent.RESCHEDULED,
+        status_label="Rescheduled",
+    )
     await db.commit()
     await event_bus.publish(
         DomainEvent(
@@ -1978,6 +2042,8 @@ async def create_internal_booking(
     *,
     staff: StaffContext,
     payload: InternalBookingCreateRequest,
+    redis: Redis | None = None,
+    adapters: AdapterRegistry | None = None,
     ip: str | None = None,
     request_id: str | None = None,
 ) -> RenterBookingDetailRead:
@@ -2041,6 +2107,41 @@ async def create_internal_booking(
         after={"reference": booking.reference, "venue_id": str(venue.id), "title": payload.title},
         ip=ip,
         request_id=request_id,
+    )
+    target_redis = redis or get_redis_client()
+    target_adapters = adapters or get_adapters()
+    await pricing_bridge.enqueue_booking_notification(
+        db,
+        target_adapters,
+        target_redis,
+        user_id=staff.user.id,
+        booking_id=booking.id,
+        event=NotificationEvent.PAYMENT_RECEIVED,
+        recipient_email=staff.user.email,
+        recipient_phone=staff.user.phone,
+        subject=f"Internal booking confirmed: {booking.reference} ({venue.name})",
+        body=f"Internal event '{payload.title}' confirmed at {venue.name} ({booking.reference}).",
+    )
+    await pricing_bridge.enqueue_booking_notification(
+        db,
+        target_adapters,
+        target_redis,
+        user_id=None,
+        booking_id=booking.id,
+        event=NotificationEvent.REQUEST_RECEIVED_STAFF,
+        recipient_email="admin@sjbit.local",
+        subject=f"Internal booking created: {booking.reference} ({venue.name})",
+        body=f"{staff.user.name} booked internal event '{payload.title}' at {venue.name}.",
+    )
+    await pricing_bridge.dispatch_hod_alert_for_booking(
+        db,
+        target_adapters,
+        target_redis,
+        booking=booking,
+        venue=venue,
+        renter=staff.user,
+        event=NotificationEvent.PAYMENT_RECEIVED,
+        status_label="Internal Event Confirmed",
     )
     await db.commit()
     await event_bus.publish(
@@ -2389,6 +2490,50 @@ async def override_booking(
         after={"status": booking.status, "reason": reason_text, "version": booking.version},
         ip=ip,
         request_id=request_id,
+    )
+    renter = (await db.execute(select(User).where(User.id == booking.user_id))).scalar_one()
+    override_map: dict[str, tuple[NotificationEvent, str]] = {
+        "move_schedule": (NotificationEvent.RESCHEDULED, "Schedule Overridden"),
+        "force_approve": (NotificationEvent.APPROVED_PAY_NOW, "Force Approved"),
+        "force_confirm": (NotificationEvent.PAYMENT_RECEIVED, "Force Confirmed"),
+        "force_reject": (NotificationEvent.REJECTED, "Force Rejected"),
+        "force_cancel": (NotificationEvent.CANCELLED, "Force Cancelled"),
+    }
+    ov_event, ov_label = override_map[payload.action]
+    await pricing_bridge.enqueue_booking_notification(
+        db,
+        adapters,
+        redis,
+        user_id=renter.id,
+        booking_id=booking.id,
+        event=ov_event,
+        recipient_email=renter.email,
+        recipient_phone=renter.phone,
+        subject=f"Booking {booking.reference} updated by Principal ({ov_label})",
+        body=f"Your booking {booking.reference} for {venue.name} was updated ({ov_label}): {reason_text}",
+        context={"reason": reason_text},
+    )
+    await pricing_bridge.enqueue_booking_notification(
+        db,
+        adapters,
+        redis,
+        user_id=None,
+        booking_id=booking.id,
+        event=NotificationEvent.REQUEST_RECEIVED_STAFF,
+        recipient_email="admin@sjbit.local",
+        subject=f"Principal override ({ov_label}): {booking.reference}",
+        body=f"Principal applied {ov_label} to {booking.reference} ({venue.name}): {reason_text}",
+        context={"reason": reason_text},
+    )
+    await pricing_bridge.dispatch_hod_alert_for_booking(
+        db,
+        adapters,
+        redis,
+        booking=booking,
+        venue=venue,
+        renter=renter,
+        event=ov_event,
+        status_label=ov_label,
     )
     await db.commit()
     await event_bus.publish(
