@@ -527,6 +527,10 @@ async def test_protected_staff_routes_require_staff_and_permissions(
         ("GET", "/api/v1/staff/reports/{report_type}", "/api/v1/staff/reports/utilisation", None, super_token, coord_token),
         ("GET", "/api/v1/staff/reports/{report_type}/export", "/api/v1/staff/reports/utilisation/export", None, super_token, coord_token),
         ("GET", "/api/v1/staff/reports/exports/{job_id}", f"/api/v1/staff/reports/exports/{rand_id}", None, super_token, coord_token),
+        ("POST", "/api/v1/staff/notifications/sms-preview", "/api/v1/staff/notifications/sms-preview", {"title": "Alert", "message": "Notice text"}, super_token, coord_token),
+        ("POST", "/api/v1/staff/notifications/broadcast", "/api/v1/staff/notifications/broadcast", {"title": "Alert", "message": "Notice text", "audience": "hods", "send_in_app": False, "send_sms": False}, super_token, coord_token),
+        ("GET", "/api/v1/staff/notifications/broadcasts", "/api/v1/staff/notifications/broadcasts", None, super_token, coord_token),
+        ("GET", "/api/v1/staff/notifications/sms-queue", "/api/v1/staff/notifications/sms-queue", None, super_token, coord_token),
         # Any authenticated staff routes (no granular permission beyond staff identity)
         ("GET", "/api/v1/staff/notifications", "/api/v1/staff/notifications", None, coord_token, None),
         ("GET", "/api/v1/staff/notifications/unread-count", "/api/v1/staff/notifications/unread-count", None, coord_token, None),

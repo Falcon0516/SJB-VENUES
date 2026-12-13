@@ -162,14 +162,18 @@ async def verify_email_otp(
 async def request_phone_otp(
     payload: PhoneOtpRequest,
     request: Request,
+    db: AsyncSession = Depends(get_db),
     redis: Redis = Depends(get_redis),
     adapters: AdapterRegistry = Depends(get_adapters),
+    settings: Settings = Depends(get_settings),
 ) -> MessageResponse:
     await service.request_phone_otp(
         redis,
         adapters,
         phone=payload.phone,
         client_ip=getattr(request.state, "client_ip", None),
+        db=db,
+        settings=settings,
     )
     return MessageResponse(message="Verification code sent via SMS.")
 

@@ -23,11 +23,14 @@ from app.core.enums import (
     AuthMode,
     AuthProvider,
     ErrorCode,
+    NotificationChannel,
+    NotificationDeliveryStatus,
     RenterType,
     UserRoleType,
 )
 from app.core.errors import AppError
 from app.core.models.auth import Profile, StaffTotp, User
+from app.core.models.content import NotificationLog
 from app.core.rate_limit import consume_rate_limit
 from app.core.security import (
     build_totp_provisioning_uri,
@@ -69,6 +72,8 @@ from app.modules.auth.schemas import (
 from app.modules.invoices.tax import INDIAN_STATE_CODES
 from app.modules.media.processor import ALLOWED_IMAGE_MIMES, process_image_to_storage
 from app.modules.media.schemas import MediaPresignResponse
+from app.modules.notifications.hod_resolver import normalize_e164_phone
+from app.workers.jobs.sms_queue import SMS_LAST_SENT_AT_KEY, sms_daily_count_key
 
 OTP_TTL_SECONDS = 5 * 60
 OTP_RESEND_COOLDOWN_SECONDS = 30
@@ -447,15 +452,51 @@ async def request_phone_otp(
     *,
     phone: str,
     client_ip: str | None,
+    db: AsyncSession | None = None,
+    settings: Settings | None = None,
 ) -> None:
-    clean_phone = phone.strip()
+    import time
+
+    clean_phone = normalize_e164_phone(phone) or phone.strip()
     code = await _store_and_limit_otp(
         redis, channel="phone", subject=clean_phone, client_ip=client_ip
     )
-    await adapters.sms.send_sms(
-        clean_phone,
-        f"Your SJB Venue Hub OTP is {code}. Valid for 5 minutes.",
-    )
+    redacted_body = "Your SJB Venue Hub OTP is ******. Valid for 5 minutes."
+    log_row: NotificationLog | None = None
+    if db is not None:
+        log_row = NotificationLog(
+            user_id=None,
+            booking_id=None,
+            event="phone_otp",
+            channel=NotificationChannel.SMS.value,
+            recipient=clean_phone,
+            subject="Phone Login OTP",
+            body=redacted_body,
+            status=NotificationDeliveryStatus.QUEUED.value,
+        )
+        db.add(log_row)
+        await db.flush()
+
+    try:
+        sms_res = await adapters.sms.send_sms(
+            clean_phone,
+            f"Your SJB Venue Hub OTP is {code}. Valid for 5 minutes.",
+        )
+        await redis.set(SMS_LAST_SENT_AT_KEY, str(time.time()), ex=3600)
+        daily_key = sms_daily_count_key()
+        await redis.incr(daily_key)
+        await redis.expire(daily_key, 172_800)
+        if log_row is not None and db is not None:
+            log_row.status = NotificationDeliveryStatus.SENT.value
+            log_row.provider_message_id = sms_res.message_id
+            log_row.sent_at = utc_now()
+            await db.commit()
+    except Exception as exc:
+        if log_row is not None and db is not None:
+            log_row.status = NotificationDeliveryStatus.FAILED.value
+            log_row.error_message = str(exc)[:500]
+            await db.commit()
+        raise
 
 
 async def verify_phone_otp(
@@ -470,7 +511,7 @@ async def verify_phone_otp(
     user_agent: str | None,
     client_ip: str | None,
 ) -> TokenSessionResponse:
-    clean_phone = phone.strip()
+    clean_phone = normalize_e164_phone(phone) or phone.strip()
     demo_bypass = (
         settings.app_env == AppEnv.LOCAL
         and settings.auth_mode == AuthMode.DEV

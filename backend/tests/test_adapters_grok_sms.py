@@ -218,7 +218,25 @@ def test_settings_production_constraints_for_webhook_sms(provider: SMSProviderTy
         _base_settings(**_prod_base_kwargs(sms_provider=provider, sms_provider_api_key="   "))
 
 
-def test_settings_defaults_and_venue_hod_columns() -> None:
+def test_settings_defaults_and_venue_hod_columns(monkeypatch: pytest.MonkeyPatch) -> None:
+    for var in (
+        "LLM_BASE_URL",
+        "SMS_WEBHOOK_URL",
+        "SMS_WEBHOOK_SIM_SLOT",
+        "SMS_RATE_LIMIT_SECONDS",
+        "SMS_MAX_CHARS",
+        "SMS_DAILY_CAP",
+        "HOD_PHONE_CSE",
+        "HOD_PHONE_AUDITORIUM",
+        "HOD_PHONE_GALLERY",
+        "HOD_PHONE_DEPT_SEMINAR",
+        "HOD_PHONE_STADIUM",
+        "HOD_PHONE_BOARD_ROOM",
+        "PRINCIPAL_PHONE",
+        "ADMIN_OFFICE_PHONE",
+        "HOD_PHONES_JSON",
+    ):
+        monkeypatch.delenv(var, raising=False)
     settings = _base_settings()
     assert settings.llm_base_url == ""
     assert settings.sms_webhook_url == ""
@@ -238,3 +256,61 @@ def test_settings_defaults_and_venue_hod_columns() -> None:
 
     for col in ("department_code", "hod_name", "hod_phone", "hod_email"):
         assert col in Venue.__table__.columns
+
+
+async def test_phone_otp_normalizes_indian_number_sends_sms_and_logs_redacted(
+    seeded_db,
+    redis_client,
+    test_settings: Settings,
+    fake_adapters,
+) -> None:
+    from sqlalchemy import select
+
+    from app.core.enums import NotificationChannel, NotificationDeliveryStatus, RenterType
+    from app.core.models.content import NotificationLog
+    from app.modules.auth import service as auth_service
+    from app.workers.jobs.sms_queue import sms_daily_count_key
+
+    await auth_service.request_phone_otp(
+        redis_client,
+        fake_adapters.registry,
+        phone="9845098765",
+        client_ip="127.0.0.1",
+        db=seeded_db,
+        settings=test_settings,
+    )
+
+    assert len(fake_adapters.sms.sent_messages) == 1
+    sent_sms = fake_adapters.sms.sent_messages[-1]
+    assert sent_sms["phone"] == "+919845098765"
+    assert "OTP is " in str(sent_sms["message"])
+    otp_code = str(sent_sms["message"]).split("OTP is ")[1].split(".")[0]
+
+    # Daily counter updated and NotificationLog stores redacted message (no plaintext OTP)
+    assert int(await redis_client.get(sms_daily_count_key()) or 0) == 1
+    row = (
+        await seeded_db.execute(
+            select(NotificationLog).where(
+                NotificationLog.event == "phone_otp",
+                NotificationLog.recipient == "+919845098765",
+            )
+        )
+    ).scalar_one()
+    assert row.channel == NotificationChannel.SMS.value
+    assert row.status == NotificationDeliveryStatus.SENT.value
+    assert otp_code not in row.body
+    assert "******" in row.body
+
+    session = await auth_service.verify_phone_otp(
+        seeded_db,
+        redis_client,
+        test_settings,
+        phone="9845098765",
+        code=otp_code,
+        name="Campus Renter",
+        renter_type=RenterType.EXTERNAL_INDIVIDUAL,
+        user_agent="pytest",
+        client_ip="127.0.0.1",
+    )
+    assert session.access_token
+    assert session.user.phone == "+919845098765"
