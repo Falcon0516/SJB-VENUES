@@ -60,15 +60,24 @@ def upgrade() -> None:
             if principal_role_id is not None:
                 conn.execute(
                     sa.text(
-                        "UPDATE user_roles SET role_id = :role_id WHERE user_id = :admin_id"
+                        "INSERT INTO user_roles (user_id, role_id) "
+                        "VALUES (:admin_id, :role_id) ON CONFLICT DO NOTHING"
+                    ),
+                    {"role_id": principal_role_id, "admin_id": admin_id},
+                )
+                conn.execute(
+                    sa.text(
+                        "DELETE FROM user_roles "
+                        "WHERE user_id = :admin_id AND role_id <> :role_id"
                     ),
                     {"role_id": principal_role_id, "admin_id": admin_id},
                 )
         else:
+            # audit_log is append-only (trg_audit_log_immutable forbids UPDATE/DELETE,
+            # including ON DELETE SET NULL), so leave audit_log untouched.
             for table, column in (
                 ("bookings", "user_id"),
                 ("approvals", "decided_by"),
-                ("audit_log", "actor_id"),
                 ("blocks", "created_by"),
                 ("booking_events", "actor_id"),
                 ("callback_requests", "assigned_to"),
@@ -121,10 +130,32 @@ def upgrade() -> None:
                 sa.text("DELETE FROM refresh_tokens WHERE user_id = :aid"),
                 {"aid": admin_id},
             )
-            conn.execute(
-                sa.text("DELETE FROM users WHERE id = :aid"),
-                {"aid": admin_id},
+            has_audit_rows = (
+                conn.execute(
+                    sa.text("SELECT 1 FROM audit_log WHERE actor_id = :aid LIMIT 1"),
+                    {"aid": admin_id},
+                ).scalar_one_or_none()
+                is not None
             )
+            if has_audit_rows:
+                # Deleting the user would fire ON DELETE SET NULL on audit_log and fail
+                # trg_audit_log_immutable; retire and lock the account instead.
+                conn.execute(
+                    sa.text(
+                        "UPDATE users "
+                        "SET email = NULL, phone = NULL, firebase_uid = NULL, "
+                        "    password_hash = NULL, role_type = 'renter', "
+                        "    is_blocked = true, is_verified = false, "
+                        "    archived_at = COALESCE(archived_at, now()) "
+                        "WHERE id = :aid"
+                    ),
+                    {"aid": admin_id},
+                )
+            else:
+                conn.execute(
+                    sa.text("DELETE FROM users WHERE id = :aid"),
+                    {"aid": admin_id},
+                )
 
     # Grant Principal all merged non-config / non-roles permissions
     if principal_role_id is not None:
