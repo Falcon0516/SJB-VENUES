@@ -39,9 +39,12 @@ class Venue360Spec {
 Venue360Spec? resolveVenue360Spec({
   required String slug,
   required String name,
+  String? category,
 }) {
   final normSlug = slug.trim().toLowerCase();
   final normName = name.trim().toLowerCase();
+  final normCategory = (category ?? '').trim().toLowerCase();
+
   if (normSlug.contains('auditorium') || normName.contains('auditorium')) {
     return Venue360Spec(
       id: 'auditorium-360',
@@ -53,7 +56,41 @@ Venue360Spec? resolveVenue360Spec({
     return Venue360Spec(
       id: 'sjb-gallery-360',
       title: '$name — 360° View',
-      framePathPrefix: 'assets/sjb_gallery_360/sjb_gallery_360_hq/frames/frame_',
+      framePathPrefix: 'assets/sjb_gallery_360/frames/frame_',
+      frameExtension: '.jpg',
+    );
+  }
+  if (normSlug == 'csc-seminar-hall' ||
+      normSlug == 'cse-seminar-hall' ||
+      normName.contains('csc seminar') ||
+      normName.contains('cse seminar')) {
+    return Venue360Spec(
+      id: 'csc-seminar-360',
+      title: '$name — 360° View',
+      framePathPrefix:
+          'assets/csc_seminar_360/sjbit_seminar_hall_full360/frames/frame_',
+    );
+  }
+  if (normCategory == 'outdoor' ||
+      normName.contains('outdoor') ||
+      normName.contains('open ground') ||
+      normName.contains('cricket')) {
+    return Venue360Spec(
+      id: 'outdoor-360',
+      title: '$name — 360° View',
+      framePathPrefix:
+          'assets/open_ground_360/SJBIT_OpenGround02_full360/frames/frame_',
+    );
+  }
+  if (normSlug == 'indoor-stadium' ||
+      normCategory == 'sports' ||
+      normName.contains('indoor') ||
+      normName.contains('badminton')) {
+    return Venue360Spec(
+      id: 'indoor-stadium-360',
+      title: '$name — 360° View',
+      framePathPrefix:
+          'assets/indoor_stadium_360/sjbit_indoor_badminton_full360_flutter/frames/frame_',
     );
   }
   return null;
@@ -107,7 +144,7 @@ class Venue360Viewer extends StatefulWidget {
 
 class _Venue360ViewerState extends State<Venue360Viewer>
     with SingleTickerProviderStateMixin {
-  static const int _anchorStride = 5;
+  static const int _anchorStride = 3;
   static const int _coarseWaveStride = 15;
   static const int _maxDetailCacheFrames = 36;
   static const int _maxConcurrentDetailDecodes = 3;
@@ -198,11 +235,11 @@ class _Venue360ViewerState extends State<Venue360Viewer>
   }
 
   Future<void> _warmAnchors() async {
-    final anchorWidth = widget.isFullscreen ? 720 : 500;
+    final anchorWidth = widget.isFullscreen ? 640 : 420;
     final n = _totalFrames;
 
     // Prioritize initial frame immediately, then 15° stride (24 frames),
-    // then fill remaining 5° stride (total 72 pinned frames).
+    // then fill remaining 3° stride (total 120 pinned frames).
     final ordered = <int>[1];
     for (var i = 1 + _coarseWaveStride; i <= n; i += _coarseWaveStride) {
       ordered.add(i);
@@ -418,10 +455,14 @@ class _Venue360ViewerState extends State<Venue360Viewer>
     }
   }
 
+  double _dragSensitivity(double viewportWidth) {
+    final effectiveWidth =
+        math.min(math.max(viewportWidth * 0.85, 240), 560);
+    return (_totalFrames / effectiveWidth) / math.sqrt(_zoom);
+  }
+
   void _applyDeltaPixels(double dx, double viewportWidth) {
-    final effectiveWidth = math.max(viewportWidth * 0.85, 220);
-    final sensitivity = (_totalFrames / effectiveWidth) / math.sqrt(_zoom);
-    final deltaFrames = -dx * sensitivity;
+    final deltaFrames = -dx * _dragSensitivity(viewportWidth);
     if (deltaFrames == 0) return;
     _lastDirection = deltaFrames > 0 ? 1 : -1;
     _framePos.value = _wrapFrame(_framePos.value + deltaFrames);
@@ -561,10 +602,8 @@ class _Venue360ViewerState extends State<Venue360Viewer>
                       onHorizontalDragEnd: (details) {
                         _isDragging = false;
                         final vx = details.velocity.pixelsPerSecond.dx;
-                        final effectiveWidth = math.max(width * 0.85, 220);
-                        final sensitivity =
-                            (_totalFrames / effectiveWidth) / math.sqrt(_zoom);
-                        final frameVel = -(vx * sensitivity).clamp(-320.0, 320.0);
+                        final frameVel =
+                            -(vx * _dragSensitivity(width)).clamp(-320.0, 320.0);
                         if (frameVel.abs() > 8) {
                           _velocityFramesPerSec = frameVel;
                           _ensureTickerRunning();
@@ -980,7 +1019,7 @@ class _Frame360Painter extends CustomPainter {
 
     final src = Rect.fromLTWH(0, 0, iw, ih);
     final dst = Rect.fromLTWH(dx, dy, drawW, drawH);
-    final paint = Paint()..filterQuality = FilterQuality.medium;
+    final paint = Paint()..filterQuality = FilterQuality.low;
     canvas.drawImageRect(image, src, dst, paint);
   }
 

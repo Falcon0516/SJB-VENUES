@@ -26,6 +26,42 @@ void main() {
     );
     expect(gal, isNotNull);
     expect(gal!.id, 'sjb-gallery-360');
+    expect(gal.framePathPrefix, 'assets/sjb_gallery_360/frames/frame_');
+    expect(gal.frameExtension, '.jpg');
+    expect(gal.assetForFrame(1), 'assets/sjb_gallery_360/frames/frame_001.jpg');
+    expect(gal.assetForFrame(0), 'assets/sjb_gallery_360/frames/frame_360.jpg');
+
+    final sem = resolveVenue360Spec(
+      slug: 'csc-seminar-hall',
+      name: 'CSC Seminar Hall',
+    );
+    expect(sem?.id, 'csc-seminar-360');
+    expect(
+      sem?.framePathPrefix,
+      'assets/csc_seminar_360/sjbit_seminar_hall_full360/frames/frame_',
+    );
+
+    final out = resolveVenue360Spec(
+      slug: 'open-ground',
+      name: 'Outdoor Ground',
+      category: 'outdoor',
+    );
+    expect(out?.id, 'outdoor-360');
+    expect(
+      out?.framePathPrefix,
+      'assets/open_ground_360/SJBIT_OpenGround02_full360/frames/frame_',
+    );
+
+    final ind = resolveVenue360Spec(
+      slug: 'indoor-stadium',
+      name: 'Indoor Stadium',
+      category: 'sports',
+    );
+    expect(ind?.id, 'indoor-stadium-360');
+    expect(
+      ind?.framePathPrefix,
+      'assets/indoor_stadium_360/sjbit_indoor_badminton_full360_flutter/frames/frame_',
+    );
 
     expect(
       resolveVenue360Spec(
@@ -153,5 +189,48 @@ void main() {
     await tester.tap(find.bySemanticsLabel('Previous photo'));
     await tester.pumpAndSettle();
     expect(find.textContaining('1 / '), findsOneWidget);
+  });
+
+  testWidgets(
+      'SJBIT Gallery showcase puts interactive 360 in 2nd slot with smooth full horizontal rotation',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final prefs = await initMockPrefs({
+      'sjb_splash_has_launched': true,
+      'sjb_intro_seen': true,
+    });
+
+    await tester.pumpWidget(
+      buildTestRouterApp(
+        prefs: prefs,
+        initialLocation: '/venues/sjbit-gallery',
+        extraOverrides: [
+          venueDetailClockProvider.overrideWithValue(
+            FixedAppClock(DateTime.utc(2026, 12, 11, 7, 29)),
+          ),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('360°'), findsOneWidget);
+    await tester.tap(find.text('360°').first);
+    await tester.pumpAndSettle();
+
+    final canvas = find.byKey(const Key('venue-360-canvas-sjb-gallery-360'));
+    expect(canvas, findsOneWidget);
+    expect(find.text('360° · 0°'), findsOneWidget);
+
+    await tester.drag(canvas, const Offset(-190, 0));
+    await tester.pumpAndSettle();
+    expect(canvas, findsOneWidget);
+    expect(find.text('360° · 0°'), findsNothing);
+    expect(find.textContaining(RegExp(r'^360° · \d+°$')), findsOneWidget);
   });
 }

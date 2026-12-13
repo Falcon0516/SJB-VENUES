@@ -15,7 +15,7 @@ import 'package:venue_booking_app/features/venues/domain/icon_mapper.dart';
 import 'package:venue_booking_app/features/venues/domain/venue_detail_models.dart';
 import 'package:venue_booking_app/features/venues/domain/venue_media_resolver.dart';
 import 'package:venue_booking_app/features/venues/presentation/venue_detail_providers.dart';
-import 'package:venue_booking_app/features/venues/presentation/widgets/sjb_gallery_360_embed.dart';
+import 'package:venue_booking_app/features/venues/presentation/widgets/venue_360_viewer.dart';
 import 'package:venue_booking_app/l10n/app_localizations.dart';
 
 class VenueDetailPage extends ConsumerStatefulWidget {
@@ -186,6 +186,121 @@ class _VenueDetailPageState extends ConsumerState<VenueDetailPage> {
     );
   }
 
+  List<HeroGalleryItem> _buildShowcaseItems(
+    BuildContext context, {
+    required List<VenueMediaDto> mediaList,
+    required double logicalWidth,
+    Venue360Spec? spec360,
+  }) {
+    final c = context.colors;
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final items = <HeroGalleryItem>[];
+
+    if (mediaList.isNotEmpty) {
+      final first = mediaList.first;
+      items.add(
+        HeroGalleryItem(
+          id: first.id,
+          caption: first.caption,
+          child: SjbNetworkImage.fromMedia(
+            first,
+            logicalWidth: logicalWidth,
+            devicePixelRatio: dpr,
+          ),
+          thumbnail: SjbNetworkImage.fromMedia(
+            first,
+            logicalWidth: 160,
+            devicePixelRatio: dpr,
+          ),
+        ),
+      );
+    }
+
+    if (spec360 != null) {
+      items.add(
+        HeroGalleryItem(
+          id: spec360.id,
+          caption: 'Drag horizontally to explore in 360°',
+          interactiveSwipeLock: true,
+          disableContainerTap: true,
+          child: Venue360Viewer(
+            spec: spec360,
+            onOpenFullscreen: () => Venue360Viewer.openFullscreen(
+              context,
+              spec: spec360,
+            ),
+          ),
+          thumbnail: Stack(
+            fit: StackFit.expand,
+            children: [
+              Image.asset(
+                spec360.assetForFrame(1),
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => ColoredBox(color: c.navy950),
+              ),
+              Center(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: c.navy900.withValues(alpha: 0.85),
+                    borderRadius: context.radii.smBorder,
+                  ),
+                  child: Text(
+                    '360°',
+                    style: context.text.caption.withColor(c.onNavy),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    for (final m in mediaList.skip(mediaList.isNotEmpty ? 1 : 0)) {
+      items.add(
+        HeroGalleryItem(
+          id: m.id,
+          caption: m.caption,
+          child: SjbNetworkImage.fromMedia(
+            m,
+            logicalWidth: logicalWidth,
+            devicePixelRatio: dpr,
+          ),
+          thumbnail: SjbNetworkImage.fromMedia(
+            m,
+            logicalWidth: 160,
+            devicePixelRatio: dpr,
+          ),
+        ),
+      );
+    }
+
+    return items;
+  }
+
+  void _openShowcasePhotoLightbox(
+    BuildContext context, {
+    required VenueDetailDto detail,
+    required List<VenueMediaDto> mediaList,
+    required int showcaseIndex,
+    required Venue360Spec? spec360,
+  }) {
+    if (mediaList.isEmpty) return;
+    final mappedIndex = spec360 != null && showcaseIndex >= 2
+        ? showcaseIndex - 1
+        : showcaseIndex;
+    FullScreenGalleryViewer.open(
+      context,
+      items: mediaList,
+      initialIndex: mappedIndex.clamp(0, mediaList.length - 1),
+      onShare: (_) => _shareVenue(detail),
+    );
+  }
+
   Widget _buildExpanded(BuildContext context, VenueDetailBundle bundle) {
     final c = context.colors;
     final s = context.space;
@@ -265,292 +380,33 @@ class _VenueDetailPageState extends ConsumerState<VenueDetailPage> {
                     // 62% Left Column: Gallery, Metadata, Amenity circles, Tabs & Section
                     Expanded(
                       flex: 62,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          HeroGallery(
-                            aspectRatio: 16 / 9,
-                            onTapItem: (index) => FullScreenGalleryViewer.open(
-                              context,
-                              items: mediaList,
-                              initialIndex: index,
-                              onShare: (_) => _shareVenue(detail),
-                            ),
-                            items: [
-                              if (mediaList.isNotEmpty)
-                                HeroGalleryItem(
-                                  id: mediaList.first.id,
-                                  caption: mediaList.first.caption,
-                                  child: SjbNetworkImage.fromMedia(
-                                    mediaList.first,
-                                    logicalWidth: 820,
-                                    devicePixelRatio:
-                                        MediaQuery.devicePixelRatioOf(context),
-                                  ),
-                                  thumbnail: SjbNetworkImage.fromMedia(
-                                    mediaList.first,
-                                    logicalWidth: 160,
-                                    devicePixelRatio:
-                                        MediaQuery.devicePixelRatioOf(context),
-                                  ),
+                      child: Builder(
+                        builder: (context) {
+                          final spec360 = resolveVenue360Spec(
+                            slug: detail.summary.slug,
+                            name: detail.summary.name,
+                            category: detail.summary.category,
+                          );
+                          final showcaseItems = _buildShowcaseItems(
+                            context,
+                            mediaList: mediaList,
+                            logicalWidth: 820,
+                            spec360: spec360,
+                          );
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              HeroGallery(
+                                aspectRatio: 16 / 9,
+                                onTapItem: (index) => _openShowcasePhotoLightbox(
+                                  context,
+                                  detail: detail,
+                                  mediaList: mediaList,
+                                  showcaseIndex: index,
+                                  spec360: spec360,
                                 ),
-                              if (detail.summary.name
-                                      .toLowerCase()
-                                      .contains('gallery') ||
-                                  detail.summary.slug == 'csc-seminar-hall' ||
-                                  detail.summary.slug == 'cse-seminar-hall' ||
-                                  detail.summary.name
-                                      .toLowerCase()
-                                      .contains('csc seminar') ||
-                                  detail.summary.name
-                                      .toLowerCase()
-                                      .contains('cse seminar') ||
-                                  detail.summary.category == 'outdoor' ||
-                                  detail.summary.name
-                                      .toLowerCase()
-                                      .contains('outdoor') ||
-                                  detail.summary.name
-                                      .toLowerCase()
-                                      .contains('open ground') ||
-                                  detail.summary.name
-                                      .toLowerCase()
-                                      .contains('cricket') ||
-                                  detail.summary.slug == 'indoor-stadium' ||
-                                  detail.summary.category == 'sports' ||
-                                  detail.summary.name
-                                      .toLowerCase()
-                                      .contains('indoor') ||
-                                  detail.summary.name
-                                      .toLowerCase()
-                                      .contains('badminton'))
-                                HeroGalleryItem(
-                                  id: detail.summary.name
-                                          .toLowerCase()
-                                          .contains('gallery')
-                                      ? 'sjb-gallery-360'
-                                      : ((detail.summary.category == 'outdoor' ||
-                                              detail.summary.name
-                                                  .toLowerCase()
-                                                  .contains('outdoor') ||
-                                              detail.summary.name
-                                                  .toLowerCase()
-                                                  .contains('open ground') ||
-                                              detail.summary.name
-                                                  .toLowerCase()
-                                                  .contains('cricket'))
-                                          ? 'outdoor-360'
-                                          : ((detail.summary.slug ==
-                                                      'indoor-stadium' ||
-                                                  detail.summary.category ==
-                                                      'sports' ||
-                                                  detail.summary.name
-                                                      .toLowerCase()
-                                                      .contains('indoor') ||
-                                                  detail.summary.name
-                                                      .toLowerCase()
-                                                      .contains('badminton'))
-                                              ? 'indoor-stadium-360'
-                                              : 'csc-seminar-360')),
-                                  caption: 'Click here to view in 360 degree',
-                                  child: Stack(
-                                    fit: StackFit.expand,
-                                    children: [
-                                      SjbGallery360Embed(
-                                        framePrefix: detail.summary.name
-                                                .toLowerCase()
-                                                .contains('gallery')
-                                            ? 'assets/sjb_gallery_360/sjb_gallery_360_hq/frames/frame_'
-                                            : ((detail.summary.category ==
-                                                        'outdoor' ||
-                                                    detail.summary.name
-                                                        .toLowerCase()
-                                                        .contains('outdoor') ||
-                                                    detail.summary.name
-                                                        .toLowerCase()
-                                                        .contains(
-                                                            'open ground') ||
-                                                    detail.summary.name
-                                                        .toLowerCase()
-                                                        .contains('cricket'))
-                                                ? 'assets/open_ground_360/SJBIT_OpenGround02_full360/frames/frame_'
-                                                : ((detail.summary.slug ==
-                                                            'indoor-stadium' ||
-                                                        detail.summary
-                                                                .category ==
-                                                            'sports' ||
-                                                        detail.summary.name
-                                                            .toLowerCase()
-                                                            .contains(
-                                                                'indoor') ||
-                                                        detail.summary.name
-                                                            .toLowerCase()
-                                                            .contains(
-                                                                'badminton'))
-                                                    ? 'assets/indoor_stadium_360/sjbit_indoor_badminton_full360_flutter/frames/frame_'
-                                                    : 'assets/csc_seminar_360/sjbit_seminar_hall_full360/frames/frame_')),
-                                      ),
-                                      Positioned(
-                                        left: 12,
-                                        bottom: 12,
-                                        child: FilledButton.icon(
-                                          style: FilledButton.styleFrom(
-                                            backgroundColor: c.navy900
-                                                .withValues(alpha: 0.88),
-                                            foregroundColor: c.onNavy,
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 14,
-                                              vertical: 8,
-                                            ),
-                                            shape: RoundedRectangleBorder(
-                                              borderRadius:
-                                                  context.radii.fullBorder,
-                                            ),
-                                          ),
-                                          onPressed: () {
-                                            final prefix = detail.summary.name
-                                                    .toLowerCase()
-                                                    .contains('gallery')
-                                                ? 'assets/sjb_gallery_360/sjb_gallery_360_hq/frames/frame_'
-                                                : ((detail.summary.category ==
-                                                            'outdoor' ||
-                                                        detail.summary.name
-                                                            .toLowerCase()
-                                                            .contains(
-                                                                'outdoor') ||
-                                                        detail.summary.name
-                                                            .toLowerCase()
-                                                            .contains(
-                                                                'open ground') ||
-                                                        detail.summary.name
-                                                            .toLowerCase()
-                                                            .contains(
-                                                                'cricket'))
-                                                    ? 'assets/open_ground_360/SJBIT_OpenGround02_full360/frames/frame_'
-                                                    : ((detail.summary.slug ==
-                                                                'indoor-stadium' ||
-                                                            detail.summary
-                                                                    .category ==
-                                                                'sports' ||
-                                                            detail.summary.name
-                                                                .toLowerCase()
-                                                                .contains(
-                                                                    'indoor') ||
-                                                            detail.summary.name
-                                                                .toLowerCase()
-                                                                .contains(
-                                                                    'badminton'))
-                                                        ? 'assets/indoor_stadium_360/sjbit_indoor_badminton_full360_flutter/frames/frame_'
-                                                        : 'assets/csc_seminar_360/sjbit_seminar_hall_full360/frames/frame_'));
-                                            Navigator.of(context).push(
-                                              MaterialPageRoute<void>(
-                                                builder: (_) => Scaffold(
-                                                  backgroundColor: c.navy950,
-                                                  appBar: AppBar(
-                                                    backgroundColor: c.navy900,
-                                                    foregroundColor: c.onNavy,
-                                                    title: Text(
-                                                      '${detail.summary.name} — 360° View',
-                                                    ),
-                                                  ),
-                                                  body: SafeArea(
-                                                    child: SjbGallery360Embed(
-                                                      framePrefix: prefix,
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-                                            );
-                                          },
-                                          icon: const Icon(
-                                            Icons.threesixty_rounded,
-                                            size: 18,
-                                          ),
-                                          label: const Text(
-                                            'Click here to view in 360 degree',
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  thumbnail: Stack(
-                                    fit: StackFit.expand,
-                                    children: [
-                                      Image.asset(
-                                        detail.summary.name
-                                                .toLowerCase()
-                                                .contains('gallery')
-                                            ? 'assets/sjb_gallery_360/sjb_gallery_360_hq/frames/frame_001.webp'
-                                            : ((detail.summary.category ==
-                                                        'outdoor' ||
-                                                    detail.summary.name
-                                                        .toLowerCase()
-                                                        .contains('outdoor') ||
-                                                    detail.summary.name
-                                                        .toLowerCase()
-                                                        .contains(
-                                                            'open ground') ||
-                                                    detail.summary.name
-                                                        .toLowerCase()
-                                                        .contains('cricket'))
-                                                ? 'assets/open_ground_360/SJBIT_OpenGround02_full360/frames/frame_001.webp'
-                                                : ((detail.summary.slug ==
-                                                            'indoor-stadium' ||
-                                                        detail.summary
-                                                                .category ==
-                                                            'sports' ||
-                                                        detail.summary.name
-                                                            .toLowerCase()
-                                                            .contains(
-                                                                'indoor') ||
-                                                        detail.summary.name
-                                                            .toLowerCase()
-                                                            .contains(
-                                                                'badminton'))
-                                                    ? 'assets/indoor_stadium_360/sjbit_indoor_badminton_full360_flutter/frames/frame_001.webp'
-                                                    : 'assets/csc_seminar_360/sjbit_seminar_hall_full360/frames/frame_001.webp')),
-                                        fit: BoxFit.cover,
-                                      ),
-                                      Center(
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 6,
-                                            vertical: 2,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: c.navy900
-                                                .withValues(alpha: 0.85),
-                                            borderRadius:
-                                                context.radii.smBorder,
-                                          ),
-                                          child: Text(
-                                            '360°',
-                                            style: context.text.caption
-                                                .withColor(c.onNavy),
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              for (final m in mediaList.skip(1))
-                                HeroGalleryItem(
-                                  id: m.id,
-                                  caption: m.caption,
-                                  child: SjbNetworkImage.fromMedia(
-                                    m,
-                                    logicalWidth: 820,
-                                    devicePixelRatio:
-                                        MediaQuery.devicePixelRatioOf(context),
-                                  ),
-                                  thumbnail: SjbNetworkImage.fromMedia(
-                                    m,
-                                    logicalWidth: 160,
-                                    devicePixelRatio:
-                                        MediaQuery.devicePixelRatioOf(context),
-                                  ),
-                                ),
-                            ],
-                          ),
+                                items: showcaseItems,
+                              ),
                           SizedBox(height: s.lg),
                           _VenueHeadingBlock(
                             detail: detail,
@@ -587,6 +443,8 @@ class _VenueDetailPageState extends ConsumerState<VenueDetailPage> {
                             showCompactCalendarInOverview: false,
                           ),
                         ],
+                      );
+                        },
                       ),
                     ),
                     SizedBox(width: s.xl),
@@ -680,69 +538,188 @@ class _VenueDetailPageState extends ConsumerState<VenueDetailPage> {
 
                 // Midnight Navy framed Arch-reveal Hero Gallery
                 SliverToBoxAdapter(
-                  child: Container(
-                    color: c.navy900,
-                    padding: EdgeInsets.fromLTRB(
-                      s.md,
-                      MediaQuery.paddingOf(context).top + s.sm,
-                      s.md,
-                      s.lg,
-                    ),
-                    child: ArchFrame(
-                      openness: effectiveOpenness,
-                      aspectRatio: 4 / 3,
-                      showBrassBorder: effectiveOpenness < 0.85,
-                      child: ColoredBox(
-                        color: c.navy950,
-                        child: Stack(
-                          fit: StackFit.expand,
+                  child: Builder(
+                    builder: (context) {
+                      final spec360 = resolveVenue360Spec(
+                        slug: detail.summary.slug,
+                        name: detail.summary.name,
+                        category: detail.summary.category,
+                      );
+                      final showcaseItems = _buildShowcaseItems(
+                        context,
+                        mediaList: mediaList,
+                        logicalWidth: 640,
+                        spec360: spec360,
+                      );
+                      final safeCompactIndex = showcaseItems.isEmpty
+                          ? 0
+                          : _compactHeroIndex.clamp(
+                              0,
+                              showcaseItems.length - 1,
+                            );
+                      final lockCompactSwipe = showcaseItems.isNotEmpty &&
+                          showcaseItems[safeCompactIndex].interactiveSwipeLock;
+
+                      return Container(
+                        color: c.navy900,
+                        padding: EdgeInsets.fromLTRB(
+                          s.md,
+                          MediaQuery.paddingOf(context).top + s.sm,
+                          s.md,
+                          s.lg,
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            PageView.builder(
-                              controller: _compactHeroController,
-                              itemCount: mediaList.length,
-                              onPageChanged: (i) =>
-                                  setState(() => _compactHeroIndex = i),
-                              itemBuilder: (context, index) {
-                                final item = mediaList[index];
-                                return GestureDetector(
-                                  onTap: () => FullScreenGalleryViewer.open(
-                                    context,
-                                    items: mediaList,
-                                    initialIndex: index,
-                                    onShare: (_) => _shareVenue(detail),
-                                  ),
-                                  child: SjbNetworkImage.fromMedia(
-                                    item,
-                                    logicalWidth: 640,
-                                    devicePixelRatio:
-                                        MediaQuery.devicePixelRatioOf(context),
-                                  ),
-                                );
-                              },
-                            ),
-                            Positioned(
-                              right: s.md,
-                              bottom: s.xl,
-                              child: Container(
-                                padding: EdgeInsets.symmetric(
-                                  horizontal: s.sm,
-                                  vertical: s.xxs,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: c.navy900.withValues(alpha: 0.84),
-                                  borderRadius: r.fullBorder,
-                                  border: Border.all(color: c.lineOnDark),
-                                ),
-                                child: Text(
-                                  '${_compactHeroIndex + 1} / ${mediaList.length}',
-                                  style: t.caption.tabular.withColor(c.onNavy),
+                            ArchFrame(
+                              openness: effectiveOpenness,
+                              aspectRatio: 4 / 3,
+                              showBrassBorder: effectiveOpenness < 0.85,
+                              child: ColoredBox(
+                                color: c.navy950,
+                                child: Stack(
+                                  fit: StackFit.expand,
+                                  children: [
+                                    PageView.builder(
+                                      controller: _compactHeroController,
+                                      physics: lockCompactSwipe
+                                          ? const NeverScrollableScrollPhysics()
+                                          : const PageScrollPhysics(),
+                                      itemCount: showcaseItems.length,
+                                      onPageChanged: (i) =>
+                                          setState(() => _compactHeroIndex = i),
+                                      itemBuilder: (context, index) {
+                                        final item = showcaseItems[index];
+                                        if (item.disableContainerTap) {
+                                          return item.child;
+                                        }
+                                        return GestureDetector(
+                                          onTap: () =>
+                                              _openShowcasePhotoLightbox(
+                                            context,
+                                            detail: detail,
+                                            mediaList: mediaList,
+                                            showcaseIndex: index,
+                                            spec360: spec360,
+                                          ),
+                                          child: item.child,
+                                        );
+                                      },
+                                    ),
+                                    if (lockCompactSwipe &&
+                                        showcaseItems.length > 1) ...[
+                                      if (safeCompactIndex > 0)
+                                        Positioned(
+                                          left: s.xs,
+                                          top: 0,
+                                          bottom: 0,
+                                          child: Center(
+                                            child: _CompactHeroNavButton(
+                                              icon: AppIcons.chevronLeft,
+                                              tooltip: 'Previous photo',
+                                              onTap: () =>
+                                                  _compactHeroController
+                                                      .animateToPage(
+                                                safeCompactIndex - 1,
+                                                duration: context.motion.base,
+                                                curve: context
+                                                    .motion.curveStandard,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      if (safeCompactIndex <
+                                          showcaseItems.length - 1)
+                                        Positioned(
+                                          right: s.xs,
+                                          top: 0,
+                                          bottom: 0,
+                                          child: Center(
+                                            child: _CompactHeroNavButton(
+                                              icon: AppIcons.chevronRight,
+                                              tooltip: 'Next photo',
+                                              onTap: () =>
+                                                  _compactHeroController
+                                                      .animateToPage(
+                                                safeCompactIndex + 1,
+                                                duration: context.motion.base,
+                                                curve: context
+                                                    .motion.curveStandard,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                    Positioned(
+                                      right: s.md,
+                                      bottom: s.xl,
+                                      child: Container(
+                                        padding: EdgeInsets.symmetric(
+                                          horizontal: s.sm,
+                                          vertical: s.xxs,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color:
+                                              c.navy900.withValues(alpha: 0.84),
+                                          borderRadius: r.fullBorder,
+                                          border:
+                                              Border.all(color: c.lineOnDark),
+                                        ),
+                                        child: Text(
+                                          '${safeCompactIndex + 1} / ${showcaseItems.length}',
+                                          style: t.caption.tabular
+                                              .withColor(c.onNavy),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
                             ),
+                            if (spec360 != null &&
+                                showcaseItems.length > 1) ...[
+                              SizedBox(height: s.sm),
+                              SizedBox(
+                                height: 48,
+                                child: ListView.separated(
+                                  scrollDirection: Axis.horizontal,
+                                  itemCount: showcaseItems.length,
+                                  separatorBuilder: (_, __) =>
+                                      SizedBox(width: s.xs),
+                                  itemBuilder: (context, i) {
+                                    final selected = i == safeCompactIndex;
+                                    final item = showcaseItems[i];
+                                    return GestureDetector(
+                                      onTap: () => _compactHeroController
+                                          .animateToPage(
+                                        i,
+                                        duration: context.motion.base,
+                                        curve: context.motion.curveStandard,
+                                      ),
+                                      child: AnimatedContainer(
+                                        duration: context.motion.fast,
+                                        width: 68,
+                                        decoration: BoxDecoration(
+                                          borderRadius: r.smBorder,
+                                          border: Border.all(
+                                            color: selected
+                                                ? c.brass500
+                                                : c.lineOnDark,
+                                            width: selected ? 2 : 1,
+                                          ),
+                                        ),
+                                        clipBehavior: Clip.antiAlias,
+                                        child: item.thumbnail ?? item.child,
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ),
+                            ],
                           ],
                         ),
-                      ),
-                    ),
+                      );
+                    },
                   ),
                 ),
 
@@ -1550,15 +1527,32 @@ class _OverviewTab extends StatelessWidget {
                           videoUrl: extras.videoUrl!,
                         ),
                       ),
-                    if (extras.tour360Url != null)
+                    if (extras.tour360Url != null ||
+                        resolveVenue360Spec(
+                              slug: detail.summary.slug,
+                              name: detail.summary.name,
+                              category: detail.summary.category,
+                            ) !=
+                            null)
                       AppSecondaryButton(
                         label: '360° campus view',
                         leadingIcon: AppIcons.compass,
-                        onPressed: () => _open360TourSheet(
-                          context,
-                          title: '${detail.summary.name} 360° view',
-                          tourUrl: extras.tour360Url!,
-                        ),
+                        onPressed: () {
+                          final spec = resolveVenue360Spec(
+                            slug: detail.summary.slug,
+                            name: detail.summary.name,
+                            category: detail.summary.category,
+                          );
+                          if (spec != null) {
+                            Venue360Viewer.openFullscreen(context, spec: spec);
+                            return;
+                          }
+                          _open360TourSheet(
+                            context,
+                            title: '${detail.summary.name} 360° view',
+                            tourUrl: extras.tour360Url ?? '',
+                          );
+                        },
                       ),
                   ],
                 ),
@@ -2295,6 +2289,43 @@ class VenueStickyPriceBar extends StatelessWidget {
               );
             },
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CompactHeroNavButton extends StatelessWidget {
+  const _CompactHeroNavButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  final AppIcons icon;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final r = context.radii;
+    return Semantics(
+      button: true,
+      label: tooltip,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Container(
+          width: 36,
+          height: 36,
+          decoration: BoxDecoration(
+            color: c.navy900.withValues(alpha: 0.78),
+            borderRadius: r.fullBorder,
+            border: Border.all(color: c.lineOnDark),
+          ),
+          alignment: Alignment.center,
+          child: AppIcon(icon, size: 17, color: c.onNavy),
         ),
       ),
     );
