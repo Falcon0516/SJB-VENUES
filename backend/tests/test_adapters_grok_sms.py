@@ -107,7 +107,7 @@ async def test_build_llm_adapter_grok_and_groq_defaults(monkeypatch: pytest.Monk
     groq_res = await groq_adapter.complete(system_prompt="sys", user_prompt="usr", max_tokens=256)
     assert groq_res is not None
     assert groq_res.provider == "groq"
-    assert groq_res.model == "llama-3.3-70b-versatile"
+    assert groq_res.model == "qwen/qwen3.8-27b"
 
     assert len(calls) == 2
     assert calls[0]["url"] == "https://api.x.ai/v1/chat/completions"
@@ -115,7 +115,7 @@ async def test_build_llm_adapter_grok_and_groq_defaults(monkeypatch: pytest.Monk
     assert calls[0]["json"]["model"] == "grok-3-mini"
     assert calls[1]["url"] == "https://api.groq.com/openai/v1/chat/completions"
     assert calls[1]["headers"] == {"Authorization": "Bearer gsk-key"}
-    assert calls[1]["json"]["model"] == "llama-3.3-70b-versatile"
+    assert calls[1]["json"]["model"] == "qwen/qwen3.8-27b"
 
 
 async def test_build_llm_adapter_respects_llm_base_url_override(

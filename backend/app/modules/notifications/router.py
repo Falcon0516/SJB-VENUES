@@ -50,6 +50,7 @@ me_router = APIRouter(prefix="/me", tags=["Notifications"])
 staff_router = APIRouter(prefix="/staff/notifications", tags=["Staff Notifications"])
 admin_router = APIRouter(prefix="/admin", tags=["Admin Notifications"])
 public_assets_router = APIRouter(prefix="/notifications/assets", tags=["Notification Assets"])
+sms_gateway_router = APIRouter(tags=["SMS Gateway"])
 
 ALLOWED_EMAIL_ASSETS = {
     "header_navy.webp",
@@ -77,7 +78,7 @@ async def get_email_asset(filename: str) -> Response:
     )
 
 
-@public_assets_router.websocket("/sms-gateway/ws")
+@sms_gateway_router.websocket("/sms-gateway/ws")
 async def sms_gateway_websocket(
     websocket: WebSocket,
     redis: Redis = Depends(get_redis),

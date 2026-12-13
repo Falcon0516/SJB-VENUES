@@ -46,7 +46,7 @@ _OPENAI_COMPAT_DEFAULTS: dict[LLMProviderType, tuple[str, str]] = {
     LLMProviderType.GROK: ("https://api.x.ai/v1/chat/completions", "grok-3-mini"),
     LLMProviderType.GROQ: (
         "https://api.groq.com/openai/v1/chat/completions",
-        "llama-3.3-70b-versatile",
+        "qwen/qwen3.8-27b",
     ),
 }
 

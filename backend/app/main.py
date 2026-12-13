@@ -61,6 +61,9 @@ from app.modules.notifications.router import me_router as notifications_me_route
 from app.modules.notifications.router import (
     public_assets_router as notifications_assets_router,
 )
+from app.modules.notifications.router import (
+    sms_gateway_router as notifications_sms_gateway_router,
+)
 from app.modules.notifications.router import staff_router as notifications_staff_router
 from app.modules.payments.router import dev_router as payments_dev_router
 from app.modules.payments.router import me_router as payments_me_router
@@ -351,6 +354,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
     app.include_router(notifications_staff_router, prefix=prefix)
     app.include_router(notifications_admin_router, prefix=prefix)
     app.include_router(notifications_assets_router, prefix=prefix)
+    app.include_router(notifications_sms_gateway_router, prefix=prefix)
 
     # A05 customiser, reports, realtime
     app.include_router(customiser_router, prefix=prefix)
