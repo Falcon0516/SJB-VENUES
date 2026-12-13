@@ -304,13 +304,34 @@ class _VenueDetailPageState extends ConsumerState<VenueDetailPage> {
                                       .contains('csc seminar') ||
                                   detail.summary.name
                                       .toLowerCase()
-                                      .contains('cse seminar'))
+                                      .contains('cse seminar') ||
+                                  detail.summary.category == 'outdoor' ||
+                                  detail.summary.name
+                                      .toLowerCase()
+                                      .contains('outdoor') ||
+                                  detail.summary.name
+                                      .toLowerCase()
+                                      .contains('open ground') ||
+                                  detail.summary.name
+                                      .toLowerCase()
+                                      .contains('cricket'))
                                 HeroGalleryItem(
                                   id: detail.summary.name
                                           .toLowerCase()
                                           .contains('gallery')
                                       ? 'sjb-gallery-360'
-                                      : 'csc-seminar-360',
+                                      : ((detail.summary.category == 'outdoor' ||
+                                              detail.summary.name
+                                                  .toLowerCase()
+                                                  .contains('outdoor') ||
+                                              detail.summary.name
+                                                  .toLowerCase()
+                                                  .contains('open ground') ||
+                                              detail.summary.name
+                                                  .toLowerCase()
+                                                  .contains('cricket'))
+                                          ? 'outdoor-360'
+                                          : 'csc-seminar-360'),
                                   caption: 'Click here to view in 360 degree',
                                   child: Stack(
                                     fit: StackFit.expand,
@@ -320,7 +341,20 @@ class _VenueDetailPageState extends ConsumerState<VenueDetailPage> {
                                                 .toLowerCase()
                                                 .contains('gallery')
                                             ? 'assets/sjb_gallery_360/sjb_gallery_360_hq/frames/frame_'
-                                            : 'assets/csc_seminar_360/sjbit_seminar_hall_full360/frames/frame_',
+                                            : ((detail.summary.category ==
+                                                        'outdoor' ||
+                                                    detail.summary.name
+                                                        .toLowerCase()
+                                                        .contains('outdoor') ||
+                                                    detail.summary.name
+                                                        .toLowerCase()
+                                                        .contains(
+                                                            'open ground') ||
+                                                    detail.summary.name
+                                                        .toLowerCase()
+                                                        .contains('cricket'))
+                                                ? 'assets/open_ground_360/SJBIT_OpenGround02_full360/frames/frame_'
+                                                : 'assets/csc_seminar_360/sjbit_seminar_hall_full360/frames/frame_'),
                                       ),
                                       Positioned(
                                         left: 12,
@@ -344,7 +378,22 @@ class _VenueDetailPageState extends ConsumerState<VenueDetailPage> {
                                                     .toLowerCase()
                                                     .contains('gallery')
                                                 ? 'assets/sjb_gallery_360/sjb_gallery_360_hq/frames/frame_'
-                                                : 'assets/csc_seminar_360/sjbit_seminar_hall_full360/frames/frame_';
+                                                : ((detail.summary.category ==
+                                                            'outdoor' ||
+                                                        detail.summary.name
+                                                            .toLowerCase()
+                                                            .contains(
+                                                                'outdoor') ||
+                                                        detail.summary.name
+                                                            .toLowerCase()
+                                                            .contains(
+                                                                'open ground') ||
+                                                        detail.summary.name
+                                                            .toLowerCase()
+                                                            .contains(
+                                                                'cricket'))
+                                                    ? 'assets/open_ground_360/SJBIT_OpenGround02_full360/frames/frame_'
+                                                    : 'assets/csc_seminar_360/sjbit_seminar_hall_full360/frames/frame_');
                                             Navigator.of(context).push(
                                               MaterialPageRoute<void>(
                                                 builder: (_) => Scaffold(
@@ -384,7 +433,20 @@ class _VenueDetailPageState extends ConsumerState<VenueDetailPage> {
                                                 .toLowerCase()
                                                 .contains('gallery')
                                             ? 'assets/sjb_gallery_360/sjb_gallery_360_hq/frames/frame_001.webp'
-                                            : 'assets/csc_seminar_360/sjbit_seminar_hall_full360/frames/frame_001.webp',
+                                            : ((detail.summary.category ==
+                                                        'outdoor' ||
+                                                    detail.summary.name
+                                                        .toLowerCase()
+                                                        .contains('outdoor') ||
+                                                    detail.summary.name
+                                                        .toLowerCase()
+                                                        .contains(
+                                                            'open ground') ||
+                                                    detail.summary.name
+                                                        .toLowerCase()
+                                                        .contains('cricket'))
+                                                ? 'assets/open_ground_360/SJBIT_OpenGround02_full360/frames/frame_001.webp'
+                                                : 'assets/csc_seminar_360/sjbit_seminar_hall_full360/frames/frame_001.webp'),
                                         fit: BoxFit.cover,
                                       ),
                                       Center(
