@@ -205,3 +205,33 @@ class SMSQueueStatusResponse(BaseModel):
     daily_cap: int
     pending_queue_depth: int
     recent_items: list[SMSQueueLogItem] = Field(default_factory=list)
+
+
+class HodVenueContactRead(BaseModel):
+    venue_id: uuid.UUID
+    slug: str
+    name: str
+    department_code: str | None = None
+    hod_name: str | None = None
+    hod_phone: str | None = None
+    hod_email: str | None = None
+
+
+class HodVenueContactUpdate(BaseModel):
+    venue_id: uuid.UUID
+    department_code: str | None = Field(default=None, max_length=40)
+    hod_name: str | None = Field(default=None, max_length=120)
+    hod_phone: str | None = Field(default=None, max_length=32)
+    hod_email: str | None = Field(default=None, max_length=200)
+
+
+class HodDirectoryResponse(BaseModel):
+    venues: list[HodVenueContactRead]
+    principal_phone: str | None = None
+    admin_office_phone: str | None = None
+
+
+class HodDirectoryUpdateRequest(BaseModel):
+    venues: list[HodVenueContactUpdate] = Field(default_factory=list)
+    principal_phone: str | None = Field(default=None, max_length=32)
+    admin_office_phone: str | None = Field(default=None, max_length=32)

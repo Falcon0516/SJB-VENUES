@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Idempotent Termux startup / Termux:Boot script for SJB Venue Hub SMS relay.
-# Keeps wake-lock active, ensures sshd runs on :8022, and runs outbound WebSocket relay.
+# Safe across Android force-stops and PID recycling (uses process cmdline + flock).
 
 GATEWAY_DIR="${GATEWAY_DIR:-$HOME/sjb-sms-gateway}"
 ENV_FILE="${ENV_FILE:-$HOME/.termux-sms.env}"
@@ -29,18 +29,20 @@ if [[ -z "${TERMUX_SMS_API_KEY:-}" ]]; then
   exit 1
 fi
 
-if [[ -f "$PID_FILE" ]]; then
-  OLD_PID="$(cat "$PID_FILE" 2>/dev/null || true)"
-  if [[ -n "$OLD_PID" ]] && kill -0 "$OLD_PID" 2>/dev/null; then
-    exit 0
-  fi
-fi
-
 TARGET_SCRIPT="termux_sms_relay.py"
 if [[ "${TERMUX_MODE:-ws_relay}" == "http" ]]; then
   TARGET_SCRIPT="termux_sms_gateway.py"
 fi
 
+# Verify actual python process rather than raw PID (prevents Android PID-reuse false positives)
+if pgrep -f "[p]ython.*${TARGET_SCRIPT}" >/dev/null 2>&1; then
+  exit 0
+fi
+
 cd "$GATEWAY_DIR"
-nohup python "$TARGET_SCRIPT" >>"$LOG_FILE" 2>&1 </dev/null &
+if command -v setsid >/dev/null 2>&1; then
+  nohup setsid python "$TARGET_SCRIPT" >>"$LOG_FILE" 2>&1 </dev/null &
+else
+  nohup python "$TARGET_SCRIPT" >>"$LOG_FILE" 2>&1 </dev/null &
+fi
 echo $! >"$PID_FILE"

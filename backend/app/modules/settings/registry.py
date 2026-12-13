@@ -67,6 +67,7 @@ _INT_1_336: TypeAdapter[int] = TypeAdapter(cast(Any, Annotated[int, Field(strict
 _INT_0_240: TypeAdapter[int] = TypeAdapter(cast(Any, Annotated[int, Field(strict=True, ge=0, le=240)]))
 _INT_GE_0: TypeAdapter[int] = TypeAdapter(cast(Any, Annotated[int, Field(strict=True, ge=0)]))
 _BOOL: TypeAdapter[bool] = TypeAdapter(cast(Any, Annotated[bool, Field(strict=True)]))
+_STR: TypeAdapter[str] = TypeAdapter(cast(Any, Annotated[str, Field(strict=True, max_length=32)]))
 _UUID_OR_NONE: TypeAdapter[uuid.UUID | None] = TypeAdapter(cast(Any, uuid.UUID | None))
 _CHANNELS_MAP: TypeAdapter[dict[NotificationEvent, ChannelToggle]] = TypeAdapter(
     cast(Any, dict[NotificationEvent, ChannelToggle])
@@ -236,6 +237,22 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
         write_permission=PermissionCode.NOTIFICATIONS_EDIT.value,
         is_public=False,
         description="Enabled delivery channels (email/sms/push/in_app) per notification event.",
+    ),
+    "notifications.principal_phone": SettingSpec(
+        key="notifications.principal_phone",
+        adapter=_STR,
+        default="",
+        write_permission=PermissionCode.SETTINGS_EDIT.value,
+        is_public=False,
+        description="Principal mobile phone number (E.164 or 10-digit Indian) for escalation SMS.",
+    ),
+    "notifications.admin_office_phone": SettingSpec(
+        key="notifications.admin_office_phone",
+        adapter=_STR,
+        default="",
+        write_permission=PermissionCode.SETTINGS_EDIT.value,
+        is_public=False,
+        description="Admin office mobile phone number (E.164 or 10-digit Indian) for escalation SMS.",
     ),
     "flags.ai_customiser_enabled": SettingSpec(
         key="flags.ai_customiser_enabled",

@@ -5,17 +5,20 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+from redis.asyncio import Redis
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.core.models.venues import Venue
+from app.modules.settings import repository as settings_repository
+from app.modules.settings import service as settings_service
 
 _STRIP_PHONE_RE = re.compile(r"[\s\-().]+")
 _INDIAN_10_RE = re.compile(r"^[6-9]\d{9}$")
 _INDIAN_12_RE = re.compile(r"^91[6-9]\d{9}$")
 _INDIAN_11_ZERO_RE = re.compile(r"^0[6-9]\d{9}$")
-_E164_DIGITS_RE = re.compile(r"^\+\d{8,15}$")
+_E164_DIGITS_RE = re.compile(r"^\+[1-9]\d{7,14}$")
 
 _SLUG_TO_SETTING_ATTR: dict[str, tuple[str, str]] = {
     "csc-seminar-hall": ("hod_phone_cse", "CSE HOD"),
@@ -54,18 +57,22 @@ def normalize_e164_phone(raw: str | None) -> str | None:
     if not cleaned:
         return None
     if cleaned.startswith("+"):
-        digits_only = "+" + re.sub(r"\D", "", cleaned[1:])
+        body = cleaned[1:]
+        if not body.isdigit():
+            return None
+        digits_only = f"+{body}"
         return digits_only if _E164_DIGITS_RE.match(digits_only) else None
 
-    digits = re.sub(r"\D", "", cleaned)
-    if _INDIAN_10_RE.match(digits):
-        return f"+91{digits}"
-    if _INDIAN_11_ZERO_RE.match(digits):
-        return f"+91{digits[1:]}"
-    if _INDIAN_12_RE.match(digits):
-        return f"+{digits}"
-    if 8 <= len(digits) <= 15:
-        return f"+{digits}"
+    if not cleaned.isdigit():
+        return None
+    if _INDIAN_10_RE.match(cleaned):
+        return f"+91{cleaned}"
+    if _INDIAN_11_ZERO_RE.match(cleaned):
+        return f"+91{cleaned[1:]}"
+    if _INDIAN_12_RE.match(cleaned):
+        return f"+{cleaned}"
+    if 8 <= len(cleaned) <= 15 and not cleaned.startswith("0"):
+        return f"+{cleaned}"
     return None
 
 
@@ -222,14 +229,60 @@ async def list_all_hod_targets(db: AsyncSession, settings: Settings) -> list[HOD
     return targets
 
 
-def resolve_staff_escalation_phones(settings: Settings) -> list[str]:
+async def _read_setting_phone_str(db: AsyncSession, redis: Redis | None, key: str) -> str:
+    if redis is not None:
+        val = await settings_service.get_setting_value(db, redis, key)
+        return str(val or "")
+    row = await settings_repository.get_setting_row(db, key)
+    return str(row.value or "") if row is not None else ""
+
+
+def resolve_staff_escalation_phones(
+    settings: Settings,
+    *,
+    db_principal_phone: str | None = None,
+    db_admin_phone: str | None = None,
+) -> list[str]:
     """Return deduplicated normalized escalation phones (Principal + Admin office)."""
+    principal = normalize_e164_phone(db_principal_phone) or normalize_e164_phone(
+        getattr(settings, "principal_phone", "")
+    )
+    admin = normalize_e164_phone(db_admin_phone) or normalize_e164_phone(
+        getattr(settings, "admin_office_phone", "")
+    )
     phones: list[str] = []
-    for raw in (
-        getattr(settings, "principal_phone", ""),
-        getattr(settings, "admin_office_phone", ""),
-    ):
-        norm = normalize_e164_phone(raw)
+    for norm in (principal, admin):
+        if norm and norm not in phones:
+            phones.append(norm)
+    return phones
+
+
+async def resolve_escalation_phone_pair_from_db(
+    db: AsyncSession,
+    redis: Redis | None,
+    settings: Settings,
+) -> tuple[str | None, str | None]:
+    """Resolve normalized (principal_phone, admin_office_phone) from DB settings with .env fallback."""
+    db_principal = await _read_setting_phone_str(db, redis, "notifications.principal_phone")
+    db_admin = await _read_setting_phone_str(db, redis, "notifications.admin_office_phone")
+    principal = normalize_e164_phone(db_principal) or normalize_e164_phone(
+        getattr(settings, "principal_phone", "")
+    )
+    admin = normalize_e164_phone(db_admin) or normalize_e164_phone(
+        getattr(settings, "admin_office_phone", "")
+    )
+    return principal, admin
+
+
+async def resolve_staff_escalation_phones_from_db(
+    db: AsyncSession,
+    redis: Redis | None,
+    settings: Settings,
+) -> list[str]:
+    """Return deduplicated normalized escalation phones reading DB overrides first, then .env."""
+    principal, admin = await resolve_escalation_phone_pair_from_db(db, redis, settings)
+    phones: list[str] = []
+    for norm in (principal, admin):
         if norm and norm not in phones:
             phones.append(norm)
     return phones

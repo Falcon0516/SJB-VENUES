@@ -265,12 +265,15 @@ class RenterAuthController extends Notifier<RenterAuthActionState> {
         final dio = ref.read(dioProvider);
         await dio.post<Map<String, dynamic>>(
           resolveV1Path(dio.options.baseUrl, '/auth/password/set'),
-          data: {'password': password},
+          data: {'new_password': password},
         );
-      } on Exception {
+      } on Exception catch (err) {
+        final msg = formatFailureHumanely(mapHttpExceptionToFailure(err)).trim();
         state = state.copyWith(
           isBusy: false,
-          errorMessage: 'Unable to save password right now. Please try again.',
+          errorMessage: msg.isNotEmpty
+              ? msg
+              : 'Unable to save password right now. Please try again.',
         );
         return false;
       }

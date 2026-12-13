@@ -1,3 +1,4 @@
+import 'package:auth/auth.dart';
 import 'package:core/core.dart';
 import 'package:design_system/design_system.dart';
 import 'package:flutter/foundation.dart';
@@ -30,6 +31,11 @@ class VenuesAdminScreen extends ConsumerWidget {
       forbiddenMessage:
           'You need venue permissions to manage campus halls and booking modes.',
       builder: (context, {required canEdit}) {
+        final auth = ref.watch(authControllerProvider);
+        final roles = auth.staffMe?.roles ?? const <String>[];
+        final isSuperAdmin =
+            roles.contains(StaffRoleName.superAdmin.wireValue) ||
+                auth.hasPermission(PermissionCode.rolesManage);
         final venuesAsync = ref.watch(adminVenuesProvider);
         final policiesAsync = ref.watch(adminApprovalPoliciesProvider);
         final facilitiesAsync = ref.watch(adminFacilitiesProvider);
@@ -45,6 +51,7 @@ class VenuesAdminScreen extends ConsumerWidget {
             facilities: facilitiesAsync.valueOrNull ?? const [],
             addons: addonsAsync.valueOrNull ?? const [],
             canEdit: canEdit,
+            canEditHod: isSuperAdmin,
             onOpenPricing: onOpenPricing,
           ),
         );
@@ -60,6 +67,7 @@ class _VenuesAdminBody extends ConsumerStatefulWidget {
     required this.facilities,
     required this.addons,
     required this.canEdit,
+    required this.canEditHod,
     this.onOpenPricing,
   });
 
@@ -68,6 +76,7 @@ class _VenuesAdminBody extends ConsumerStatefulWidget {
   final List<AdminFacilityItem> facilities;
   final List<AdminAddonItem> addons;
   final bool canEdit;
+  final bool canEditHod;
   final VoidCallback? onOpenPricing;
 
   @override
@@ -798,6 +807,7 @@ class _VenuesAdminBodyState extends ConsumerState<_VenuesAdminBody> {
                 1 => _BasicsTab(
                     venue: venue,
                     canEdit: widget.canEdit && !_isCreatingVenue,
+                    canEditHod: widget.canEditHod,
                     isNewVenue: true,
                     onChanged: _updateNewDraft,
                   ),
@@ -1041,6 +1051,7 @@ class _VenuesAdminBodyState extends ConsumerState<_VenuesAdminBody> {
                 1 => _BasicsTab(
                     venue: venue,
                     canEdit: widget.canEdit,
+                    canEditHod: widget.canEditHod,
                     onChanged: _updateDraft,
                   ),
                 2 => _FacilitiesLayoutsTab(
@@ -1254,12 +1265,14 @@ class _BasicsTab extends StatefulWidget {
   const _BasicsTab({
     required this.venue,
     required this.canEdit,
+    required this.canEditHod,
     required this.onChanged,
     this.isNewVenue = false,
   });
 
   final AdminVenueItem venue;
   final bool canEdit;
+  final bool canEditHod;
   final bool isNewVenue;
   final ValueChanged<AdminVenueItem> onChanged;
 
@@ -1382,6 +1395,7 @@ class _BasicsTabState extends State<_BasicsTab> {
     final c = context.colors;
     final t = context.text;
     final v = widget.venue;
+    final hodEditable = widget.canEdit && widget.canEditHod;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1501,6 +1515,29 @@ class _BasicsTabState extends State<_BasicsTab> {
                 'Used by Principal SMS broadcasts and urgent venue alerts via Termux gateway.',
                 style: t.caption.withColor(c.inkMuted),
               ),
+              if (!widget.canEditHod) ...[
+                SizedBox(height: s.sm),
+                Container(
+                  padding: EdgeInsets.all(s.sm),
+                  decoration: BoxDecoration(
+                    color: c.brass100,
+                    borderRadius: context.radii.smBorder,
+                    border: Border.all(color: c.brass500),
+                  ),
+                  child: Row(
+                    children: [
+                      AppIcon(AppIcons.lock, size: 16, color: c.ink),
+                      SizedBox(width: s.xs),
+                      Expanded(
+                        child: Text(
+                          'Read-only: Managed in Super Admin -> Setup -> Notification centre',
+                          style: t.caption.semibold,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               SizedBox(height: s.md),
               ResponsiveGrid(
                 expandedColumns: 2,
@@ -1509,7 +1546,7 @@ class _BasicsTabState extends State<_BasicsTab> {
                     controller: _deptCodeCtrl,
                     label: 'Department code',
                     hintText: 'e.g. CSE, ECE, ADMIN',
-                    enabled: widget.canEdit,
+                    enabled: hodEditable,
                     onChanged: (val) =>
                         widget.onChanged(v.copyWith(departmentCode: val)),
                   ),
@@ -1517,7 +1554,7 @@ class _BasicsTabState extends State<_BasicsTab> {
                     controller: _hodNameCtrl,
                     label: 'HOD name',
                     hintText: 'e.g. Dr. Kavitha S.',
-                    enabled: widget.canEdit,
+                    enabled: hodEditable,
                     onChanged: (val) =>
                         widget.onChanged(v.copyWith(hodName: val)),
                   ),
@@ -1527,7 +1564,7 @@ class _BasicsTabState extends State<_BasicsTab> {
                     hintText: '+919845011102',
                     prefixIcon: AppIcons.phone,
                     keyboardType: TextInputType.phone,
-                    enabled: widget.canEdit,
+                    enabled: hodEditable,
                     errorText: _hodPhoneError(_hodPhoneCtrl.text),
                     onChanged: (val) =>
                         widget.onChanged(v.copyWith(hodPhone: val)),
@@ -1538,7 +1575,7 @@ class _BasicsTabState extends State<_BasicsTab> {
                     hintText: 'hod.cse@sjbit.edu.in',
                     prefixIcon: AppIcons.mail,
                     keyboardType: TextInputType.emailAddress,
-                    enabled: widget.canEdit,
+                    enabled: hodEditable,
                     onChanged: (val) =>
                         widget.onChanged(v.copyWith(hodEmail: val)),
                   ),

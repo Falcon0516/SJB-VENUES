@@ -517,3 +517,217 @@ async def test_renter_sse_stream_filtering_and_principal_broadcast_api_and_venue
         assert q_after.json()["daily_sent_count"] >= 3
 
     _ = (new_uuid7, timedelta, utc_now)
+
+
+async def test_combined_broadcast_all_renters_plus_custom_phones_and_validation(
+    seeded_db: AsyncSession,
+    redis_client: Redis,
+    test_settings: Settings,
+    fake_adapters: FakeAdapterBundle,
+) -> None:
+    renter_org = (
+        await seeded_db.execute(select(User).where(User.email == "renter.org@example.com"))
+    ).scalar_one()
+    renter_org.phone = "9845000001"
+    await seeded_db.commit()
+
+    async with await _make_client(seeded_db, redis_client, test_settings, fake_adapters) as client:
+        principal_tok = await login_staff(client, "principal@sjbit.local", "SjbPrincipal@2026!")
+
+        # Invalid custom phone with all_renters audience must fail with 422
+        bad_resp = await client.post(
+            "/api/v1/staff/notifications/broadcast",
+            json={
+                "title": "Campus Alert",
+                "message": "Gate 1 closed today.",
+                "audience": "all_renters",
+                "custom_phones": ["9845012345", "not-a-phone"],
+                "send_in_app": True,
+                "send_sms": True,
+                "use_ai_condense": False,
+            },
+            headers={"Authorization": f"Bearer {principal_tok}"},
+        )
+        assert bad_resp.status_code == 422, bad_resp.text
+
+        # Combined all_renters + custom_phones (10-digit + E.164 + duplicate of renter_org)
+        ok_resp = await client.post(
+            "/api/v1/staff/notifications/broadcast",
+            json={
+                "title": "Exam Hall Notice",
+                "message": "Please carry ID cards for entry.",
+                "audience": "all_renters",
+                "custom_phones": ["9845012345", "+919845099999", "+919845000001"],
+                "send_in_app": True,
+                "send_sms": True,
+                "use_ai_condense": False,
+            },
+            headers={"Authorization": f"Bearer {principal_tok}"},
+        )
+        assert ok_resp.status_code == 200, ok_resp.text
+        data = ok_resp.json()
+        assert data["in_app_count"] >= 2
+        target_phones = {t["phone"] for t in data["targets"] if t["phone"]}
+        assert "+919845000001" in target_phones
+        assert "+919845012345" in target_phones
+        assert "+919845099999" in target_phones
+        # Deduplicated: +919845000001 queued only once across renter + custom_phones
+        queued_sms_rows = (
+            await seeded_db.execute(
+                select(NotificationLog).where(
+                    NotificationLog.event == "broadcast",
+                    NotificationLog.channel == NotificationChannel.SMS.value,
+                )
+            )
+        ).scalars().all()
+        sms_recipients = [row.recipient for row in queued_sms_rows]
+        assert sms_recipients.count("+919845000001") == 1
+        assert "+919845012345" in sms_recipients
+        assert "+919845099999" in sms_recipients
+
+
+async def test_hod_directory_rbac_persistence_draft_publish_and_booking_sms_routing(
+    seeded_db: AsyncSession,
+    redis_client: Redis,
+    test_settings: Settings,
+    fake_adapters: FakeAdapterBundle,
+) -> None:
+    venue = await seed_venue_with_rates(
+        seeded_db,
+        slug="sjbit-gallery",
+        name="SJBIT Gallery",
+        capacity=150,
+        booking_mode=BookingMode.REQUEST,
+    )
+    _coord, coord_tok = await create_coordinator_with_token(seeded_db, allowed_venue=venue)
+    await seeded_db.commit()
+
+    async with await _make_client(seeded_db, redis_client, test_settings, fake_adapters) as client:
+        super_tok = await login_staff(client, "super@sjbit.local", "SjbSuper@2026!")
+        admin_tok = await login_staff(client, "admin@sjbit.local", "SjbAdmin@2026!")
+        finance_tok = await login_staff(client, "finance@sjbit.local", "SjbFinance@2026!")
+        principal_tok = await login_staff(client, "principal@sjbit.local", "SjbPrincipal@2026!")
+        renter_tok = await login_renter(client)
+
+        # 1. RBAC: Only Super Admin allowed; Admin, Coordinator, Finance, Principal, Renter denied 403
+        for denied_tok in (admin_tok, coord_tok, finance_tok, principal_tok, renter_tok):
+            g = await client.get(
+                "/api/v1/staff/notifications/hod-directory",
+                headers={"Authorization": f"Bearer {denied_tok}"},
+            )
+            assert g.status_code == 403, g.text
+            p = await client.put(
+                "/api/v1/staff/notifications/hod-directory",
+                json={"venues": []},
+                headers={"Authorization": f"Bearer {denied_tok}"},
+            )
+            assert p.status_code == 403, p.text
+
+        # 2. Invalid phone validation returns 422
+        bad_put = await client.put(
+            "/api/v1/staff/notifications/hod-directory",
+            json={
+                "principal_phone": "123",
+                "venues": [],
+            },
+            headers={"Authorization": f"Bearer {super_tok}"},
+        )
+        assert bad_put.status_code == 422, bad_put.text
+
+        # 3. Super Admin saves venue HOD routing + DB principal/admin escalation phones
+        put_resp = await client.put(
+            "/api/v1/staff/notifications/hod-directory",
+            json={
+                "principal_phone": "9845077771",
+                "admin_office_phone": "+919845077772",
+                "venues": [
+                    {
+                        "venue_id": str(venue.id),
+                        "department_code": "GALLERY",
+                        "hod_name": "Prof. Gallery Head",
+                        "hod_phone": "9845077773",
+                        "hod_email": "gallery.hod@sjbit.edu.in",
+                    }
+                ],
+            },
+            headers={"Authorization": f"Bearer {super_tok}"},
+        )
+        assert put_resp.status_code == 200, put_resp.text
+        put_body = put_resp.json()
+        assert put_body["principal_phone"] == "+919845077771"
+        assert put_body["admin_office_phone"] == "+919845077772"
+        matched = [v for v in put_body["venues"] if v["venue_id"] == str(venue.id)]
+        assert len(matched) == 1
+        assert matched[0]["hod_phone"] == "+919845077773"
+        assert matched[0]["department_code"] == "GALLERY"
+
+        get_resp = await client.get(
+            "/api/v1/staff/notifications/hod-directory",
+            headers={"Authorization": f"Bearer {super_tok}"},
+        )
+        assert get_resp.status_code == 200
+        assert get_resp.json()["principal_phone"] == "+919845077771"
+        assert get_resp.json()["admin_office_phone"] == "+919845077772"
+
+        # 4. Publishing a venue CMS draft preserves saved HOD routing fields
+        draft_resp = await client.put(
+            f"/api/v1/admin/venues/{venue.id}/draft",
+            json={"capacity": 165},
+            headers={"Authorization": f"Bearer {admin_tok}"},
+        )
+        assert draft_resp.status_code == 200, draft_resp.text
+        conf_tok = draft_resp.json()["confirmation_token"]
+        pub_resp = await client.post(
+            f"/api/v1/admin/venues/{venue.id}/publish",
+            json={"confirmation_token": conf_tok, "change_note": "Updated capacity"},
+            headers={"Authorization": f"Bearer {admin_tok}"},
+        )
+        assert pub_resp.status_code == 200, pub_resp.text
+
+        after_pub = await client.get(
+            "/api/v1/staff/notifications/hod-directory",
+            headers={"Authorization": f"Bearer {super_tok}"},
+        )
+        assert after_pub.status_code == 200
+        v_after = [v for v in after_pub.json()["venues"] if v["venue_id"] == str(venue.id)][0]
+        assert v_after["hod_phone"] == "+919845077773"
+        assert v_after["hod_name"] == "Prof. Gallery Head"
+        assert v_after["department_code"] == "GALLERY"
+
+        # 5. Subsequent booking routes SMS immediately to updated HOD, Principal, and Admin Office phones
+        s1, e1 = future_ist_slot(days_ahead=7, start_hour_ist=10, duration_hours=2)
+        booking_resp = await client.post(
+            "/api/v1/bookings",
+            json={
+                "venue_id": str(venue.id),
+                "starts_at": s1.isoformat(),
+                "ends_at": e1.isoformat(),
+                "attendees": 90,
+                "event_details": {"title": "Gallery Expo"},
+            },
+            headers={"Authorization": f"Bearer {renter_tok}", "Idempotency-Key": "hod-dir-booking-1"},
+        )
+        assert booking_resp.status_code == 201, booking_resp.text
+        booking_id = uuid.UUID(booking_resp.json()["id"])
+
+        sms_logs = (
+            await seeded_db.execute(
+                select(NotificationLog).where(
+                    NotificationLog.booking_id == booking_id,
+                    NotificationLog.channel == NotificationChannel.SMS.value,
+                )
+            )
+        ).scalars().all()
+        sms_recipients = {row.recipient for row in sms_logs}
+        assert "+919845077773" in sms_recipients  # Venue HOD
+        assert "+919845077771" in sms_recipients  # Principal escalation
+        assert "+919845077772" in sms_recipients  # Admin office escalation
+
+        # 6. Clearing principal_phone to blank string clears DB setting cleanly
+        clear_resp = await client.put(
+            "/api/v1/staff/notifications/hod-directory",
+            json={"principal_phone": "", "venues": []},
+            headers={"Authorization": f"Bearer {super_tok}"},
+        )
+        assert clear_resp.status_code == 200, clear_resp.text
+        assert clear_resp.json()["principal_phone"] is None

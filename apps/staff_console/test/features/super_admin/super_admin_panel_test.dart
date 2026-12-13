@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:staff_console/features/admin/presentation/widgets/broadcast_sms_panel.dart';
 import 'package:staff_console/features/super_admin/super_admin.dart';
 
 import '../qa/staff_test_harness.dart';
@@ -96,7 +97,7 @@ void main() {
     );
 
     testWidgets(
-      'SetupHubScreen navigates across all 10 governance tabs cleanly',
+      'SetupHubScreen navigates across all 11 governance & notification tabs cleanly',
       (tester) async {
         await pumpStaffScreen(
           tester,
@@ -112,6 +113,7 @@ void main() {
           'Roles',
           'Integrations',
           'AI & flags',
+          'Notification centre',
           'Audit log',
           'System',
           'Tax & invoices',
@@ -122,6 +124,19 @@ void main() {
           await tester.pumpAndSettle();
         }
         expect(find.byType(TaxInvoiceScreen), findsOneWidget);
+
+        // Open Notification centre directly and verify HOD directory is shown.
+        await pumpStaffScreen(
+          tester,
+          authState: superAdminAuthState(),
+          child: const SetupHubScreen(
+            initialSection: SetupSection.notificationCentre,
+          ),
+        );
+        final panel = tester.widget<BroadcastSmsPanel>(
+          find.byType(BroadcastSmsPanel),
+        );
+        expect(panel.showHodDirectory, isTrue);
       },
     );
   });

@@ -550,6 +550,11 @@ SetupSection _parseSetupSection(String? raw) {
     'roles' => SetupSection.roles,
     'integrations' => SetupSection.integrations,
     'ai' || 'ai_flags' => SetupSection.aiAndFlags,
+    'notification_centre' ||
+    'notification-centre' ||
+    'notifications' ||
+    'hod' =>
+      SetupSection.notificationCentre,
     'audit' || 'audit_log' => SetupSection.auditLog,
     'system' => SetupSection.system,
     _ => SetupSection.invoiceAndTax,

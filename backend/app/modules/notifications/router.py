@@ -25,6 +25,8 @@ from app.modules.notifications.schemas import (
     BroadcastSmsPreviewResponse,
     DeviceRead,
     DeviceRegisterRequest,
+    HodDirectoryResponse,
+    HodDirectoryUpdateRequest,
     NotificationLogRead,
     NotificationPreferencesPayload,
     NotificationTemplateListResponse,
@@ -258,6 +260,38 @@ async def get_staff_sms_queue_status(
     """Inspect live SMS queue depth, gateway health, daily cap, and recent SMS deliveries."""
     status_data = await get_sms_queue_status(db, redis, settings, limit=limit)
     return SMSQueueStatusResponse.model_validate(status_data)
+
+
+@staff_router.get("/hod-directory", response_model=HodDirectoryResponse)
+async def get_staff_hod_directory(
+    _staff: StaffContext = Depends(require_permission(PermissionCode.ROLES_MANAGE)),
+    db: AsyncSession = Depends(get_db),
+    redis: Redis = Depends(get_redis),
+    settings: Settings = Depends(get_settings),
+) -> HodDirectoryResponse:
+    """Fetch venue HOD contact routing and Principal/Admin escalation phones (Super Admin only)."""
+    return await service.get_hod_directory(db, redis, settings)
+
+
+@staff_router.put("/hod-directory", response_model=HodDirectoryResponse)
+async def update_staff_hod_directory(
+    payload: HodDirectoryUpdateRequest,
+    request: Request,
+    staff: StaffContext = Depends(require_permission(PermissionCode.ROLES_MANAGE)),
+    db: AsyncSession = Depends(get_db),
+    redis: Redis = Depends(get_redis),
+    settings: Settings = Depends(get_settings),
+) -> HodDirectoryResponse:
+    """Update venue HOD contact routing and Principal/Admin escalation phones (Super Admin only)."""
+    return await service.update_hod_directory(
+        db,
+        redis,
+        settings,
+        actor=staff.user,
+        payload=payload,
+        ip=getattr(request.state, "client_ip", None),
+        request_id=getattr(request.state, "request_id", None),
+    )
 
 
 @staff_router.post("/{notification_id}/read", response_model=NotificationLogRead)

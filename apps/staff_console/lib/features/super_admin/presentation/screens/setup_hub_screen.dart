@@ -1,5 +1,6 @@
 import 'package:design_system/design_system.dart';
 import 'package:flutter/material.dart';
+import 'package:staff_console/features/admin/presentation/widgets/broadcast_sms_panel.dart';
 import 'package:staff_console/features/super_admin/presentation/screens/ai_flags_screen.dart';
 import 'package:staff_console/features/super_admin/presentation/screens/approval_policies_screen.dart';
 import 'package:staff_console/features/super_admin/presentation/screens/audit_log_screen.dart';
@@ -20,11 +21,12 @@ enum SetupSection {
   roles,
   integrations,
   aiAndFlags,
+  notificationCentre,
   auditLog,
   system,
 }
 
-/// Super Admin "Setup" Panel integrating all 10 system governance wizards.
+/// Super Admin "Setup" Panel integrating all 11 system governance & notification tools.
 class SetupHubScreen extends StatefulWidget {
   const SetupHubScreen({
     this.initialSection = SetupSection.invoiceAndTax,
@@ -76,6 +78,7 @@ class _SetupHubScreenState extends State<SetupHubScreen> {
               'Roles',
               'Integrations',
               'AI & flags',
+              'Notification centre',
               'Audit log',
               'System',
             ],
@@ -94,6 +97,8 @@ class _SetupHubScreenState extends State<SetupHubScreen> {
             SetupSection.roles => const RolesPermissionsScreen(),
             SetupSection.integrations => const IntegrationsStatusScreen(),
             SetupSection.aiAndFlags => const AiFlagsScreen(),
+            SetupSection.notificationCentre =>
+              const BroadcastSmsPanel(showHodDirectory: true),
             SetupSection.auditLog => const AuditLogScreen(),
             SetupSection.system => const SystemStatusScreen(),
           },

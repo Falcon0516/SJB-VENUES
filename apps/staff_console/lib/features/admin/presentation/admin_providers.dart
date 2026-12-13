@@ -103,3 +103,9 @@ final adminSmsQueueStatusProvider =
   final res = await ref.watch(adminRepositoryProvider).getSmsQueueStatus();
   return res.fold(ok: (v) => v, err: (e) => throw e);
 });
+
+final adminHodDirectoryProvider =
+    FutureProvider.autoDispose<HodDirectoryDto>((ref) async {
+  final res = await ref.watch(adminRepositoryProvider).getHodDirectory();
+  return res.fold(ok: (v) => v, err: (e) => throw e);
+});

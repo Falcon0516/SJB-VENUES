@@ -23,6 +23,7 @@ from app.core.enums import (
     NotificationChannel,
     NotificationDeliveryStatus,
     NotificationEvent,
+    StaffRoleName,
     UserRoleType,
 )
 from app.core.errors import AppError
@@ -33,6 +34,11 @@ from app.core.models.content import NotificationLog, NotificationTemplate
 from app.core.models.venues import Venue
 from app.core.money import format_inr
 from app.core.pagination import CursorPage, decode_cursor, encode_cursor
+from app.core.publishing import (
+    EntityPublishingService,
+    entity_storage_key,
+    invalidate_caches,
+)
 from app.core.time import to_ist, utc_now
 from app.modules.audit import service as audit_service
 from app.modules.notifications import repository
@@ -44,6 +50,7 @@ from app.modules.notifications.defaults import (
 from app.modules.notifications.hod_resolver import (
     list_all_hod_targets,
     normalize_e164_phone,
+    resolve_escalation_phone_pair_from_db,
     resolve_venue_hod_target,
 )
 from app.modules.notifications.schemas import (
@@ -56,6 +63,9 @@ from app.modules.notifications.schemas import (
     BroadcastTargetRead,
     DeviceRead,
     DeviceRegisterRequest,
+    HodDirectoryResponse,
+    HodDirectoryUpdateRequest,
+    HodVenueContactRead,
     NotificationLogRead,
     NotificationPreferencesPayload,
     NotificationTemplateListResponse,
@@ -69,6 +79,7 @@ from app.modules.notifications.schemas import (
 )
 from app.modules.notifications.sms_formatter import format_sms_message
 from app.modules.realtime import service as realtime_service
+from app.modules.settings import repository as settings_repository
 from app.modules.settings import service as settings_service
 from app.workers.jobs.sms_queue import enqueue_sms_delivery, trigger_sms_drain
 
@@ -463,7 +474,22 @@ async def dispatch_event(
         for u, prof in staff_pairs:
             recipients.append((u, prof.extra if prof else {}))
 
-    if not recipients:
+    is_staff_event = event_val in STAFF_NOTIFICATION_EVENTS or bool(target_roles)
+    escalation_targets: list[tuple[str, str]] = []
+    if is_staff_event and user_id is None:
+        esc_principal, esc_admin = await resolve_escalation_phone_pair_from_db(db, redis, cfg)
+        if target_roles:
+            if StaffRoleName.PRINCIPAL.value in target_roles and esc_principal:
+                escalation_targets.append(("Principal", esc_principal))
+            if StaffRoleName.ADMINISTRATION.value in target_roles and esc_admin:
+                escalation_targets.append(("Admin Office", esc_admin))
+        else:
+            if esc_principal:
+                escalation_targets.append(("Principal", esc_principal))
+            if esc_admin:
+                escalation_targets.append(("Admin Office", esc_admin))
+
+    if not recipients and not escalation_targets:
         return []
 
     cta_url = str(ctx.get("pay_link") or ctx.get("invoice_url") or ctx.get("action_url") or "") or None
@@ -472,10 +498,10 @@ async def dispatch_event(
         if ctx.get("pay_link")
         else ("View Invoice" if ctx.get("invoice_url") else ("View Details" if cta_url else None))
     )
-    is_staff_event = event_val in STAFF_NOTIFICATION_EVENTS or bool(target_roles)
 
     logs: list[NotificationLog] = []
     sms_queued_any = False
+    seen_staff_sms_phones: set[str] = set()
     for user, extra in recipients:
         prefs = parse_preferences(extra)
         in_quiet = is_within_quiet_hours(now, prefs)
@@ -563,6 +589,7 @@ async def dispatch_event(
 
             if suppressed_reason is None:
                 if ch == NotificationChannel.SMS:
+                    seen_staff_sms_phones.add(recipient_addr)
                     if redis is not None:
                         await enqueue_sms_delivery(
                             redis,
@@ -604,6 +631,54 @@ async def dispatch_event(
                             booking_ref=str(ctx.get("booking_ref") or ""),
                         )
             logs.append(log_row)
+
+    if escalation_targets:
+        esc_sms_body: str | None = None
+        for esc_label, esc_phone in escalation_targets:
+            if not esc_phone or esc_phone in seen_staff_sms_phones:
+                continue
+            seen_staff_sms_phones.add(esc_phone)
+            if esc_sms_body is None:
+                esc_sms_res = await format_sms_message(
+                    adapters,
+                    cfg,
+                    recipient_role="staff",
+                    event=event_val,
+                    facts={
+                        **ctx,
+                        "venue_short": ctx.get("venue") or "",
+                        "date_ist": ctx.get("date") or "",
+                        "status_label": event_val.replace("_", " ").title(),
+                        "message": str(ctx.get("reason") or ctx.get("subject_override") or ""),
+                    },
+                )
+                esc_sms_body = esc_sms_res.text
+
+            esc_log = NotificationLog(
+                user_id=None,
+                booking_id=booking_id,
+                event=event_val,
+                channel=NotificationChannel.SMS.value,
+                recipient=esc_phone,
+                subject=str(ctx.get("subject_override") or f"Staff Escalation: {event_val}"),
+                body=esc_sms_body,
+                status=NotificationDeliveryStatus.QUEUED.value,
+                created_at=now,
+            )
+            db.add(esc_log)
+            await db.flush()
+            if redis is not None:
+                await enqueue_sms_delivery(
+                    redis,
+                    log_id=esc_log.id,
+                    phone=esc_phone,
+                    message=esc_sms_body,
+                    recipient_label=esc_label,
+                )
+                sms_queued_any = True
+            else:
+                await deliver_log_entry(db, adapters, esc_log)
+            logs.append(esc_log)
 
     if sms_queued_any:
         await trigger_sms_drain(cfg)
@@ -1166,19 +1241,31 @@ async def send_broadcast(
         hod = resolve_venue_hod_target(venue, settings)
         if hod is not None:
             phone_only_targets = [(hod.label or hod.name, hod.phone)]
-    elif payload.audience == "custom_phones":
-        seen_custom: set[str] = set()
-        for raw_phone in payload.custom_phones:
-            norm = normalize_e164_phone(raw_phone)
-            if norm and norm not in seen_custom:
-                seen_custom.add(norm)
-                phone_only_targets.append((norm, norm))
-        if not phone_only_targets:
+
+    seen_phone_only: set[str] = {p for _, p in phone_only_targets}
+    custom_phone_count = 0
+    for raw_phone in payload.custom_phones:
+        stripped = str(raw_phone).strip()
+        if not stripped:
+            continue
+        norm = normalize_e164_phone(stripped)
+        if norm is None:
             raise AppError(
                 ErrorCode.VALIDATION_ERROR,
-                "Provide at least one valid phone number in custom_phones.",
+                f"Invalid phone number in custom_phones: '{stripped}'.",
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             )
+        custom_phone_count += 1
+        if norm not in seen_phone_only:
+            seen_phone_only.add(norm)
+            phone_only_targets.append((norm, norm))
+
+    if payload.audience == "custom_phones" and custom_phone_count == 0:
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR,
+            "Provide at least one valid phone number in custom_phones.",
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        )
 
     sms_formatted = await format_sms_message(
         adapters if payload.use_ai_condense else None,
@@ -1349,3 +1436,162 @@ async def list_broadcasts(
             )
         )
     return BroadcastHistoryResponse(items=items)
+
+
+def _normalize_optional_phone(raw: str | None, field_label: str) -> str | None:
+    if raw is None:
+        return None
+    stripped = raw.strip()
+    if not stripped:
+        return None
+    norm = normalize_e164_phone(stripped)
+    if norm is None:
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR,
+            f"Invalid phone number for {field_label}: '{stripped}'.",
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        )
+    return norm
+
+
+async def get_hod_directory(
+    db: AsyncSession,
+    redis: Redis,
+    settings: Settings,
+) -> HodDirectoryResponse:
+    """Return active venues' HOD contacts alongside Principal and Admin Office escalation phones."""
+    venues = list(
+        (
+            await db.execute(
+                select(Venue)
+                .where(Venue.archived_at.is_(None))
+                .order_by(Venue.sort_order.asc(), Venue.name.asc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+    principal_phone, admin_office_phone = await resolve_escalation_phone_pair_from_db(
+        db, redis, settings
+    )
+    return HodDirectoryResponse(
+        venues=[
+            HodVenueContactRead(
+                venue_id=v.id,
+                slug=v.slug,
+                name=v.name,
+                department_code=v.department_code,
+                hod_name=v.hod_name,
+                hod_phone=v.hod_phone,
+                hod_email=v.hod_email,
+            )
+            for v in venues
+        ],
+        principal_phone=principal_phone,
+        admin_office_phone=admin_office_phone,
+    )
+
+
+async def update_hod_directory(
+    db: AsyncSession,
+    redis: Redis,
+    settings: Settings,
+    *,
+    actor: User,
+    payload: HodDirectoryUpdateRequest,
+    ip: str | None = None,
+    request_id: str | None = None,
+) -> HodDirectoryResponse:
+    """Update venue HOD routing fields and escalation phone settings (Super Admin only)."""
+    setting_keys_updated: list[str] = []
+    venue_cache_keys: list[str] = []
+
+    if "principal_phone" in payload.model_fields_set:
+        norm_principal = _normalize_optional_phone(payload.principal_phone, "principal_phone")
+        await settings_repository.upsert_setting(
+            db,
+            key="notifications.principal_phone",
+            value=norm_principal or "",
+            updated_by=actor.id,
+            change_note="Updated via HOD directory",
+        )
+        setting_keys_updated.append("notifications.principal_phone")
+
+    if "admin_office_phone" in payload.model_fields_set:
+        norm_admin = _normalize_optional_phone(payload.admin_office_phone, "admin_office_phone")
+        await settings_repository.upsert_setting(
+            db,
+            key="notifications.admin_office_phone",
+            value=norm_admin or "",
+            updated_by=actor.id,
+            change_note="Updated via HOD directory",
+        )
+        setting_keys_updated.append("notifications.admin_office_phone")
+
+    updated_venue_ids: list[str] = []
+    for item in payload.venues:
+        venue = (
+            await db.execute(
+                select(Venue).where(Venue.id == item.venue_id, Venue.archived_at.is_(None))
+            )
+        ).scalar_one_or_none()
+        if venue is None:
+            raise AppError(
+                ErrorCode.NOT_FOUND,
+                f"Venue '{item.venue_id}' not found.",
+                status_code=status.HTTP_404_NOT_FOUND,
+            )
+
+        if "department_code" in item.model_fields_set:
+            venue.department_code = (item.department_code or "").strip() or None
+        if "hod_name" in item.model_fields_set:
+            venue.hod_name = (item.hod_name or "").strip() or None
+        if "hod_phone" in item.model_fields_set:
+            venue.hod_phone = _normalize_optional_phone(
+                item.hod_phone, f"venues[{venue.slug}].hod_phone"
+            )
+        if "hod_email" in item.model_fields_set:
+            venue.hod_email = (item.hod_email or "").strip() or None
+
+        storage_key = entity_storage_key("venue", venue.id)
+        for block in (
+            await EntityPublishingService.get_draft_row(db, storage_key),
+            await EntityPublishingService.get_published_row(db, storage_key),
+        ):
+            if block is not None and isinstance(block.content, dict):
+                block.content = {
+                    **block.content,
+                    "department_code": venue.department_code,
+                    "hod_name": venue.hod_name,
+                    "hod_phone": venue.hod_phone,
+                    "hod_email": venue.hod_email,
+                }
+
+        venue_cache_keys.append(f"venue:{venue.slug}")
+        updated_venue_ids.append(str(venue.id))
+
+    await audit_service.log(
+        db,
+        actor,
+        "notifications.hod_directory_update",
+        "hod_directory",
+        actor.id,
+        after={
+            "updated_venue_ids": updated_venue_ids,
+            "setting_keys_updated": setting_keys_updated,
+        },
+        ip=ip,
+        request_id=request_id,
+    )
+    await db.commit()
+
+    for key in setting_keys_updated:
+        await settings_service.invalidate_setting_cache(redis, key)
+    if venue_cache_keys:
+        await invalidate_caches(
+            redis,
+            exact_keys=["venues:list", *venue_cache_keys],
+            prefixes=["venues:list:"],
+        )
+
+    return await get_hod_directory(db, redis, settings)
