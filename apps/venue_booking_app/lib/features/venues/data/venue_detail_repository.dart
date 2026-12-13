@@ -95,8 +95,12 @@ class VenueDetailRepository {
         'asset://${VenueMediaResolver.resolveLayoutAsset(detail.summary.category)}';
     final floorCaption = extras.floorplanCaption ??
         '${detail.summary.name} — Scaled architectural layout';
-    final videoUrl =
-        extras.videoUrl ?? _resolveDefaultWalkthroughVideo(detail.summary);
+    final rawVideo = extras.videoUrl?.trim();
+    final videoUrl = (rawVideo == null ||
+            rawVideo.isEmpty ||
+            rawVideo.contains('intro_walkthrough_atrium'))
+        ? _resolveDefaultWalkthroughVideo(detail.summary)
+        : rawVideo;
     return VenueDetailExtras(
       seatingLayouts: layouts,
       videoUrl: videoUrl,
