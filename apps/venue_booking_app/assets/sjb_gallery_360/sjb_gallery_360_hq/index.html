@@ -1,0 +1,906 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>SJB Gallery — 1080p HD 360° Interactive View</title>
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0b0f17;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+      color: #f8fafc;
+      touch-action: none;
+    }
+
+    #viewer {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      cursor: grab;
+      background: #0b0f17;
+    }
+
+    #viewer.dragging {
+      cursor: grabbing;
+    }
+
+    #stage {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    #loader {
+      position: absolute;
+      inset: 0;
+      z-index: 40;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      background: rgba(11, 15, 23, 0.92);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      transition: opacity 0.35s ease, visibility 0.35s ease;
+    }
+
+    #loader.hidden {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    .loader-title {
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+    }
+
+    .loader-bar-wrap {
+      width: min(260px, 72vw);
+      height: 6px;
+      background: rgba(255, 255, 255, 0.14);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .loader-bar {
+      width: 0%;
+      height: 100%;
+      background: linear-gradient(90deg, #38bdf8, #818cf8);
+      border-radius: 999px;
+      transition: width 0.1s linear;
+    }
+
+    .loader-pct {
+      font-size: 12px;
+      color: rgba(248, 250, 252, 0.72);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .top-bar {
+      position: absolute;
+      top: max(14px, env(safe-area-inset-top));
+      left: 16px;
+      right: 16px;
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      pointer-events: none;
+    }
+
+    .badge {
+      pointer-events: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.68);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+    }
+
+    .badge-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #38bdf8;
+      box-shadow: 0 0 10px #38bdf8;
+      flex-shrink: 0;
+    }
+
+    .badge-title {
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+      white-space: nowrap;
+    }
+
+    .badge-sub {
+      font-size: 11px;
+      color: rgba(248, 250, 252, 0.78);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .hd-pill {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      padding: 2px 6px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.2);
+      color: #7dd3fc;
+      border: 1px solid rgba(56, 189, 248, 0.35);
+    }
+
+    #hint {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      z-index: 15;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 18px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.74);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      font-size: 13px;
+      font-weight: 500;
+      color: #f8fafc;
+      pointer-events: none;
+      transition: opacity 0.45s ease;
+    }
+
+    #hint.hidden {
+      opacity: 0;
+    }
+
+    .dock-wrap {
+      position: absolute;
+      left: 16px;
+      right: 16px;
+      bottom: max(16px, env(safe-area-inset-bottom));
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      pointer-events: none;
+    }
+
+    .scrubber-wrap {
+      pointer-events: auto;
+      width: min(460px, 92vw);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.68);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+    }
+
+    .scrubber {
+      -webkit-appearance: none;
+      appearance: none;
+      flex: 1;
+      height: 5px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.22);
+      outline: none;
+      cursor: pointer;
+    }
+
+    .scrubber::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #38bdf8;
+      border: 2px solid #ffffff;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+      cursor: pointer;
+    }
+
+    .scrubber::-moz-range-thumb {
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #38bdf8;
+      border: 2px solid #ffffff;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+      cursor: pointer;
+    }
+
+    .scrubber-label {
+      font-size: 11px;
+      color: rgba(248, 250, 252, 0.8);
+      font-variant-numeric: tabular-nums;
+      min-width: 56px;
+      text-align: right;
+    }
+
+    .controls {
+      pointer-events: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 8px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+    }
+
+    .btn {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      border: none;
+      background: transparent;
+      color: #f8fafc;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 0.18s ease, transform 0.12s ease, color 0.18s ease;
+    }
+
+    .btn:hover {
+      background: rgba(255, 255, 255, 0.14);
+    }
+
+    .btn:active {
+      transform: scale(0.92);
+    }
+
+    .btn.active {
+      background: rgba(56, 189, 248, 0.24);
+      color: #38bdf8;
+    }
+
+    .divider {
+      width: 1px;
+      height: 20px;
+      background: rgba(255, 255, 255, 0.16);
+      margin: 0 2px;
+    }
+
+    .btn svg {
+      width: 18px;
+      height: 18px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    @media (max-width: 480px) {
+      .btn { width: 34px; height: 34px; }
+      .badge { padding: 6px 11px; }
+      .badge-title { font-size: 12px; }
+    }
+  </style>
+</head>
+<body>
+  <div id="viewer" role="application" aria-label="SJB Gallery 1080p interactive 360 degree viewer">
+    <canvas id="stage"></canvas>
+
+    <div id="loader">
+      <div class="loader-title">Loading SJB Gallery 1080p HD</div>
+      <div class="loader-bar-wrap"><div class="loader-bar" id="loaderBar"></div></div>
+      <div class="loader-pct" id="loaderPct">0%</div>
+    </div>
+
+    <div class="top-bar">
+      <div class="badge">
+        <span class="badge-dot"></span>
+        <span class="badge-title">SJB Gallery</span>
+        <span class="hd-pill">1080P HD</span>
+        <span class="badge-sub" id="angleBadge">0°</span>
+      </div>
+      <div class="badge">
+        <span class="badge-sub" id="zoomBadge">1.0×</span>
+      </div>
+    </div>
+
+    <div id="hint">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+      Drag or scroll to explore in 1080p
+    </div>
+
+    <div class="dock-wrap">
+      <div class="scrubber-wrap">
+        <input id="scrubber" class="scrubber" type="range" min="0" max="359" value="0" step="1" aria-label="Pan angle scrubber" />
+        <span class="scrubber-label" id="frameLabel">1 / 360</span>
+      </div>
+
+      <div class="controls" aria-label="Viewer controls">
+        <button class="btn" id="btnLeft" title="Pan Left" aria-label="Pan Left">
+          <svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>
+        </button>
+        <button class="btn active" id="btnAuto" title="Toggle Auto-Rotate" aria-label="Toggle Auto-Rotate">
+          <svg id="iconPause" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+          <svg id="iconPlay" viewBox="0 0 24 24" style="display:none"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+        </button>
+        <button class="btn" id="btnRight" title="Pan Right" aria-label="Pan Right">
+          <svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
+        </button>
+
+        <div class="divider"></div>
+
+        <button class="btn" id="btnZoomOut" title="Zoom Out" aria-label="Zoom Out">
+          <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/><path d="M8 11h6"/></svg>
+        </button>
+        <button class="btn" id="btnZoomIn" title="Zoom In" aria-label="Zoom In">
+          <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/><path d="M11 8v6"/><path d="M8 11h6"/></svg>
+        </button>
+        <button class="btn" id="btnReset" title="Reset View" aria-label="Reset View">
+          <svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+        </button>
+        <button class="btn" id="btnFullscreen" title="Fullscreen" aria-label="Toggle Fullscreen">
+          <svg viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      // Loads 360 full-resolution 1920x1080 frames from ./frames/frame_001.webp ... frame_360.webp
+      // In single-file preview mode, window.__PREVIEW_STREAM_B64__ decodes all 360 1080p frames natively.
+      const IS_EMBEDDED = Boolean(window.__EMBEDDED_FRAMES__);
+      const TOTAL_FRAMES = IS_EMBEDDED ? window.__EMBEDDED_FRAMES__.length : 360;
+      const FRAME_FOLDER = 'frames/';
+      const FRAME_EXT = '.webp';
+      const SWEEP_DEGREES = 145;
+      const USE_VIDEO_PREVIEW = false;
+
+      const viewer = document.getElementById('viewer');
+      const canvas = document.getElementById('stage');
+      const ctx = canvas.getContext('2d', { alpha: false });
+      const loader = document.getElementById('loader');
+      const loaderBar = document.getElementById('loaderBar');
+      const loaderPct = document.getElementById('loaderPct');
+      const hint = document.getElementById('hint');
+      const scrubber = document.getElementById('scrubber');
+      const frameLabel = document.getElementById('frameLabel');
+      const angleBadge = document.getElementById('angleBadge');
+      const zoomBadge = document.getElementById('zoomBadge');
+      const btnAuto = document.getElementById('btnAuto');
+      const iconPause = document.getElementById('iconPause');
+      const iconPlay = document.getElementById('iconPlay');
+      const btnLeft = document.getElementById('btnLeft');
+      const btnRight = document.getElementById('btnRight');
+      const btnZoomIn = document.getElementById('btnZoomIn');
+      const btnZoomOut = document.getElementById('btnZoomOut');
+      const btnReset = document.getElementById('btnReset');
+      const btnFullscreen = document.getElementById('btnFullscreen');
+
+      scrubber.max = String(TOTAL_FRAMES - 1);
+
+      // Viewer state
+      let currentFrame = 0.0;
+      let velocity = 0.0;
+      let autoRotate = true;
+      let autoDirection = 1;
+      let autoSpeed = TOTAL_FRAMES / (25 * 60); // Calm 25s sweep regardless of frame density
+      let zoom = 1.0;
+      let targetZoom = 1.0;
+      let panY = 0.0;
+      let isDragging = false;
+      let lastX = 0;
+      let lastY = 0;
+      let holdDir = 0;
+      let hintDismissed = false;
+      let pinchStartDist = 0;
+      let pinchStartZoom = 1.0;
+
+      // Mode A: 360 extracted Full HD WebP frames from frames/ (Flutter production mode)
+      const ANCHOR_STEP = 10; // 36 permanent anchor frames for instant startup
+      const IS_LOW_END = (navigator.deviceMemory && navigator.deviceMemory <= 3) ||
+                         (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4);
+      const MAX_CACHE = IS_LOW_END ? 180 : TOTAL_FRAMES;
+      const MAX_CONCURRENT = IS_LOW_END ? 6 : 12;
+      const cache = new Array(TOTAL_FRAMES).fill(null);
+      const loading = new Uint8Array(TOTAL_FRAMES);
+      const lastUsed = new Float64Array(TOTAL_FRAMES);
+      const isAnchor = new Uint8Array(TOTAL_FRAMES);
+      let anchorTotal = 0;
+      let anchorLoaded = 0;
+      let cacheCount = 0;
+      let activeLoads = 0;
+      let useClock = 0;
+      let ready = false;
+
+      for (let i = 0; i < TOTAL_FRAMES; i += ANCHOR_STEP) {
+        isAnchor[i] = 1;
+        anchorTotal++;
+      }
+
+      // Mode B: 1080p 360-frame stream preview (single-file Canvas preview)
+      let previewVideo = null;
+      let videoDuration = 12.0;
+      let lastSeekFrame = -1;
+      let seekInFlight = false;
+      let pendingSeekFrame = -1;
+
+      function getFrameUrl(idx) {
+        if (IS_EMBEDDED) return window.__EMBEDDED_FRAMES__[idx];
+        return FRAME_FOLDER + 'frame_' + String(idx + 1).padStart(3, '0') + FRAME_EXT;
+      }
+
+      function dismissHint() {
+        if (!hintDismissed) {
+          hintDismissed = true;
+          hint.classList.add('hidden');
+        }
+      }
+
+      function clampFrame(val) {
+        if (val < 0) return 0;
+        if (val > TOTAL_FRAMES - 1) return TOTAL_FRAMES - 1;
+        return val;
+      }
+
+      function resizeCanvas() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 3);
+        const w = viewer.clientWidth;
+        const h = viewer.clientHeight;
+        canvas.width = Math.max(1, Math.round(w * dpr));
+        canvas.height = Math.max(1, Math.round(h * dpr));
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        draw();
+      }
+
+      function updateHUD() {
+        const idx = Math.round(currentFrame);
+        scrubber.value = String(idx);
+        frameLabel.textContent = (idx + 1) + ' / ' + TOTAL_FRAMES;
+        const deg = Math.round((currentFrame / (TOTAL_FRAMES - 1)) * SWEEP_DEGREES);
+        angleBadge.textContent = deg + '°';
+        zoomBadge.textContent = zoom.toFixed(1) + '×';
+      }
+
+      function drawSource(source, sw, sh) {
+        if (!sw || !sh) return;
+        const cw = canvas.width;
+        const ch = canvas.height;
+        const baseScale = Math.max(cw / sw, ch / sh);
+        const scale = baseScale * zoom;
+        const drawW = sw * scale;
+        const drawH = sh * scale;
+
+        const maxPanY = Math.max(0, (drawH - ch) / 2);
+        panY = Math.max(-maxPanY, Math.min(maxPanY, panY));
+
+        const dx = (cw - drawW) / 2;
+        const dy = (ch - drawH) / 2 + panY;
+
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.fillStyle = '#0b0f17';
+        ctx.fillRect(0, 0, cw, ch);
+        ctx.drawImage(source, dx, dy, drawW, drawH);
+      }
+
+      function findNearestLoaded(idx) {
+        if (cache[idx]) return idx;
+        for (let d = 1; d < TOTAL_FRAMES; d++) {
+          if (idx - d >= 0 && cache[idx - d]) return idx - d;
+          if (idx + d < TOTAL_FRAMES && cache[idx + d]) return idx + d;
+        }
+        return -1;
+      }
+
+      function evictIfNeeded() {
+        if (cacheCount <= MAX_CACHE) return;
+        let oldestIdx = -1;
+        let oldestTime = Infinity;
+        for (let i = 0; i < TOTAL_FRAMES; i++) {
+          if (cache[i] && !isAnchor[i] && lastUsed[i] < oldestTime) {
+            oldestTime = lastUsed[i];
+            oldestIdx = i;
+          }
+        }
+        if (oldestIdx !== -1) {
+          cache[oldestIdx] = null;
+          cacheCount--;
+        }
+      }
+
+      function requestFrame(idx) {
+        if (idx < 0 || idx >= TOTAL_FRAMES) return;
+        if (cache[idx] || loading[idx] || activeLoads >= MAX_CONCURRENT) return;
+        loading[idx] = 1;
+        activeLoads++;
+        const img = new Image();
+        img.decoding = 'async';
+        img.onload = function () {
+          loading[idx] = 0;
+          activeLoads--;
+          cache[idx] = img;
+          lastUsed[idx] = ++useClock;
+          cacheCount++;
+          evictIfNeeded();
+          if (isAnchor[idx]) {
+            anchorLoaded++;
+            if (!ready) {
+              const pct = Math.min(100, Math.round((anchorLoaded / anchorTotal) * 100));
+              loaderBar.style.width = pct + '%';
+              loaderPct.textContent = pct + '%';
+              if (anchorLoaded >= anchorTotal) {
+                ready = true;
+                loader.classList.add('hidden');
+                setTimeout(dismissHint, 3200);
+              }
+            }
+          }
+          if (Math.abs(idx - Math.round(currentFrame)) <= 2) {
+            draw();
+          }
+          pumpLoader();
+        };
+        img.onerror = function () {
+          loading[idx] = 0;
+          activeLoads--;
+          pumpLoader();
+        };
+        img.src = getFrameUrl(idx);
+      }
+
+      function pumpLoader() {
+        if (USE_VIDEO_PREVIEW) return;
+        const center = Math.round(currentFrame);
+        // 1. Prioritize anchors until ready
+        if (!ready) {
+          for (let i = 0; i < TOTAL_FRAMES && activeLoads < MAX_CONCURRENT; i += ANCHOR_STEP) {
+            if (!cache[i] && !loading[i]) requestFrame(i);
+          }
+          return;
+        }
+        // 2. Load immediate neighborhood around current frame for instant crispness
+        for (let d = 0; d <= 30 && activeLoads < MAX_CONCURRENT; d++) {
+          if (center + d < TOTAL_FRAMES && !cache[center + d] && !loading[center + d]) {
+            requestFrame(center + d);
+          }
+          if (d > 0 && center - d >= 0 && !cache[center - d] && !loading[center - d]) {
+            requestFrame(center - d);
+          }
+        }
+        // 3. Background-fill all remaining 360 frames on normal/high-RAM devices
+        if (MAX_CACHE >= TOTAL_FRAMES) {
+          for (let i = 0; i < TOTAL_FRAMES && activeLoads < MAX_CONCURRENT; i++) {
+            if (!cache[i] && !loading[i]) requestFrame(i);
+          }
+        }
+      }
+
+      function seekPreviewVideo(idx) {
+        if (!previewVideo || previewVideo.readyState < 2) return;
+        if (idx === lastSeekFrame && !seekInFlight) {
+          drawSource(previewVideo, previewVideo.videoWidth, previewVideo.videoHeight);
+          return;
+        }
+        if (seekInFlight) {
+          pendingSeekFrame = idx;
+          return;
+        }
+        seekInFlight = true;
+        lastSeekFrame = idx;
+        const targetTime = Math.min(videoDuration - 0.001, Math.max(0, (idx / (TOTAL_FRAMES - 1)) * (videoDuration - 1 / 30)));
+        if (typeof previewVideo.fastSeek === 'function' && Math.abs(previewVideo.currentTime - targetTime) > 1.5) {
+          previewVideo.currentTime = targetTime;
+        } else {
+          previewVideo.currentTime = targetTime;
+        }
+      }
+
+      function draw() {
+        const idx = Math.round(clampFrame(currentFrame));
+        if (USE_VIDEO_PREVIEW) {
+          if (previewVideo && previewVideo.readyState >= 2) {
+            seekPreviewVideo(idx);
+          }
+          return;
+        }
+        const best = findNearestLoaded(idx);
+        if (best !== -1) {
+          lastUsed[best] = ++useClock;
+          const img = cache[best];
+          drawSource(img, img.naturalWidth, img.naturalHeight);
+        }
+        if (!cache[idx]) pumpLoader();
+      }
+
+      function setAutoRotate(enabled) {
+        autoRotate = Boolean(enabled);
+        btnAuto.classList.toggle('active', autoRotate);
+        iconPause.style.display = autoRotate ? 'block' : 'none';
+        iconPlay.style.display = autoRotate ? 'none' : 'block';
+      }
+
+      function setZoom(z) {
+        targetZoom = Math.max(1.0, Math.min(2.5, z));
+        if (targetZoom <= 1.01) panY = 0;
+      }
+
+      function resetView() {
+        currentFrame = 0;
+        velocity = 0;
+        targetZoom = 1.0;
+        panY = 0;
+        autoDirection = 1;
+        setAutoRotate(true);
+        updateHUD();
+        draw();
+      }
+
+      function tick() {
+        let changed = false;
+
+        if (Math.abs(targetZoom - zoom) > 0.002) {
+          zoom += (targetZoom - zoom) * 0.16;
+          changed = true;
+        } else if (zoom !== targetZoom) {
+          zoom = targetZoom;
+          changed = true;
+        }
+
+        if (holdDir !== 0) {
+          currentFrame = clampFrame(currentFrame + holdDir * (TOTAL_FRAMES / 200));
+          changed = true;
+        } else if (!isDragging) {
+          if (Math.abs(velocity) > 0.01) {
+            currentFrame += velocity;
+            velocity *= 0.92;
+            if (currentFrame <= 0) {
+              currentFrame = 0;
+              velocity = 0;
+            } else if (currentFrame >= TOTAL_FRAMES - 1) {
+              currentFrame = TOTAL_FRAMES - 1;
+              velocity = 0;
+            }
+            changed = true;
+          } else if (autoRotate && ready) {
+            currentFrame += autoSpeed * autoDirection;
+            if (currentFrame >= TOTAL_FRAMES - 1) {
+              currentFrame = TOTAL_FRAMES - 1;
+              autoDirection = -1;
+            } else if (currentFrame <= 0) {
+              currentFrame = 0;
+              autoDirection = 1;
+            }
+            changed = true;
+          }
+        }
+
+        if (changed) {
+          updateHUD();
+          draw();
+        }
+        requestAnimationFrame(tick);
+      }
+
+      viewer.addEventListener('pointerdown', (e) => {
+        if (e.target.closest('.controls') || e.target.closest('.scrubber-wrap')) return;
+        dismissHint();
+        isDragging = true;
+        viewer.classList.add('dragging');
+        setAutoRotate(false);
+        lastX = e.clientX;
+        lastY = e.clientY;
+        velocity = 0;
+        if (viewer.setPointerCapture) {
+          try { viewer.setPointerCapture(e.pointerId); } catch (_) {}
+        }
+      });
+
+      viewer.addEventListener('pointermove', (e) => {
+        if (!isDragging) return;
+        const dx = e.clientX - lastX;
+        const dy = e.clientY - lastY;
+        lastX = e.clientX;
+        lastY = e.clientY;
+
+        const sensitivity = (TOTAL_FRAMES / Math.max(viewer.clientWidth, 320)) * 0.85;
+        const deltaFrames = -dx * sensitivity;
+        currentFrame = clampFrame(currentFrame + deltaFrames);
+        velocity = deltaFrames * 0.72;
+
+        if (zoom > 1.02) {
+          panY += dy * Math.min(window.devicePixelRatio || 1, 3);
+        }
+
+        updateHUD();
+        draw();
+      });
+
+      function endDrag() {
+        if (!isDragging) return;
+        isDragging = false;
+        viewer.classList.remove('dragging');
+      }
+      viewer.addEventListener('pointerup', endDrag);
+      viewer.addEventListener('pointercancel', endDrag);
+
+      viewer.addEventListener('touchstart', (e) => {
+        if (e.touches.length === 2) {
+          isDragging = false;
+          const dx = e.touches[0].clientX - e.touches[1].clientX;
+          const dy = e.touches[0].clientY - e.touches[1].clientY;
+          pinchStartDist = Math.hypot(dx, dy);
+          pinchStartZoom = targetZoom;
+        }
+      }, { passive: true });
+
+      viewer.addEventListener('touchmove', (e) => {
+        if (e.touches.length === 2 && pinchStartDist > 0) {
+          const dx = e.touches[0].clientX - e.touches[1].clientX;
+          const dy = e.touches[0].clientY - e.touches[1].clientY;
+          const dist = Math.hypot(dx, dy);
+          setZoom(pinchStartZoom * (dist / pinchStartDist));
+        }
+      }, { passive: true });
+
+      viewer.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        dismissHint();
+        setAutoRotate(false);
+        const primaryDelta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+        const step = primaryDelta * (TOTAL_FRAMES / 5500);
+        currentFrame = clampFrame(currentFrame + step);
+        velocity = step * 0.35;
+        updateHUD();
+        draw();
+      }, { passive: false });
+
+      scrubber.addEventListener('input', () => {
+        dismissHint();
+        setAutoRotate(false);
+        velocity = 0;
+        currentFrame = clampFrame(Number(scrubber.value));
+        updateHUD();
+        draw();
+      });
+
+      btnAuto.addEventListener('click', () => {
+        dismissHint();
+        setAutoRotate(!autoRotate);
+      });
+
+      function bindHold(btn, dir) {
+        const start = () => { dismissHint(); setAutoRotate(false); holdDir = dir; };
+        const stop = () => { holdDir = 0; };
+        btn.addEventListener('pointerdown', start);
+        btn.addEventListener('pointerup', stop);
+        btn.addEventListener('pointerleave', stop);
+        btn.addEventListener('pointercancel', stop);
+      }
+      bindHold(btnLeft, -1);
+      bindHold(btnRight, 1);
+
+      btnZoomIn.addEventListener('click', () => { dismissHint(); setZoom(targetZoom + 0.3); });
+      btnZoomOut.addEventListener('click', () => { dismissHint(); setZoom(targetZoom - 0.3); });
+      btnReset.addEventListener('click', () => { dismissHint(); resetView(); });
+
+      btnFullscreen.addEventListener('click', () => {
+        dismissHint();
+        if (!document.fullscreenElement) {
+          if (viewer.requestFullscreen) viewer.requestFullscreen().catch(() => {});
+        } else {
+          if (document.exitFullscreen) document.exitFullscreen().catch(() => {});
+        }
+      });
+
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowRight') { dismissHint(); setAutoRotate(false); velocity = 3.0; }
+        else if (e.key === 'ArrowLeft') { dismissHint(); setAutoRotate(false); velocity = -3.0; }
+        else if (e.key === '+' || e.key === '=') { setZoom(targetZoom + 0.25); }
+        else if (e.key === '-') { setZoom(targetZoom - 0.25); }
+        else if (e.key === ' ') { e.preventDefault(); setAutoRotate(!autoRotate); }
+      });
+
+      window.SJB360 = {
+        setFrame: function (idx) {
+          setAutoRotate(false);
+          velocity = 0;
+          currentFrame = clampFrame(Number(idx) || 0);
+          updateHUD();
+          draw();
+        },
+        setAutoRotate: setAutoRotate,
+        setZoom: setZoom,
+        resetView: resetView,
+        getTotalFrames: function () { return TOTAL_FRAMES; }
+      };
+
+      function initPreviewStream() {
+        loaderBar.style.width = '40%';
+        loaderPct.textContent = '40%';
+        const bin = atob(window.__PREVIEW_STREAM_B64__);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        const blobUrl = URL.createObjectURL(new Blob([bytes], { type: 'video/webm' }));
+
+        previewVideo = document.createElement('video');
+        previewVideo.muted = true;
+        previewVideo.playsInline = true;
+        previewVideo.preload = 'auto';
+        previewVideo.style.cssText = 'position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;';
+        document.body.appendChild(previewVideo);
+        previewVideo.src = blobUrl;
+
+        const onReady = () => {
+          if (ready) return;
+          videoDuration = previewVideo.duration || 12.0;
+          loaderBar.style.width = '100%';
+          loaderPct.textContent = '100%';
+          ready = true;
+          loader.classList.add('hidden');
+          resizeCanvas();
+          updateHUD();
+          drawSource(previewVideo, previewVideo.videoWidth, previewVideo.videoHeight);
+          setTimeout(dismissHint, 3200);
+        };
+        previewVideo.addEventListener('loadeddata', onReady);
+        previewVideo.addEventListener('canplay', onReady);
+        previewVideo.load();
+
+        previewVideo.addEventListener('seeked', () => {
+          seekInFlight = false;
+          drawSource(previewVideo, previewVideo.videoWidth, previewVideo.videoHeight);
+          if (pendingSeekFrame !== -1 && pendingSeekFrame !== lastSeekFrame) {
+            const next = pendingSeekFrame;
+            pendingSeekFrame = -1;
+            seekPreviewVideo(next);
+          } else {
+            pendingSeekFrame = -1;
+          }
+        });
+      }
+
+      window.addEventListener('resize', resizeCanvas);
+      resizeCanvas();
+
+      if (USE_VIDEO_PREVIEW) {
+        initPreviewStream();
+      } else {
+        pumpLoader();
+      }
+      requestAnimationFrame(tick);
+    })();
+  </script>
+</body>
+</html>
