@@ -77,7 +77,21 @@ class _RateCardsTabState extends ConsumerState<_RateCardsTab> {
       value: asyncCards,
       onRetry: () => ref.invalidate(adminRateCardsProvider),
       data: (cards) {
-        _editedCards ??= List<AdminRateCardItem>.from(cards);
+        final edited = _editedCards;
+        if (edited == null) {
+          _editedCards = List<AdminRateCardItem>.from(cards);
+        } else {
+          final existingById = {for (final c in edited) c.id: c};
+          final incomingIds = {for (final c in cards) c.id};
+          final hasDiff =
+              cards.any((c) => !existingById.containsKey(c.id)) ||
+              edited.any((c) => !incomingIds.contains(c.id));
+          if (hasDiff) {
+            _editedCards = [
+              for (final c in cards) existingById[c.id] ?? c,
+            ];
+          }
+        }
         final visible = _editedCards!
             .where((c) => c.renterCategory == _categoryFilter)
             .toList();

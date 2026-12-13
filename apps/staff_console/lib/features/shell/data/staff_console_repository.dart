@@ -16,6 +16,10 @@ abstract interface class StaffConsoleRepository {
     required StaffMeDto? staffMe,
   });
 
+  Future<Result<AdminVenueRecordDto, AppFailure>> createVenue(
+    AdminVenueCreateDto request,
+  );
+
   Future<Result<StaffDashboardRichData, AppFailure>> getDashboard({
     required StaffMeDto? staffMe,
     bool refresh = false,
@@ -235,6 +239,7 @@ final staffConsoleRepositoryProvider = Provider<StaffConsoleRepository>((ref) {
       staffRepo: ref.watch(staffRepositoryProvider),
       venuesRepo: ref.watch(venuesRepositoryProvider),
       bookingsRepo: ref.watch(bookingsRepositoryProvider),
+      adminApi: ref.watch(adminApiProvider),
     );
     ref.onDispose(repo.dispose);
     return repo;
@@ -261,15 +266,18 @@ class FakeStaffConsoleRepository implements StaffConsoleRepository {
     required StaffRepository staffRepo,
     required VenuesRepository venuesRepo,
     required BookingsRepository bookingsRepo,
+    AdminApi? adminApi,
     AppClock clock = const SystemAppClock(),
   })  : _staffRepo = staffRepo,
         _venuesRepo = venuesRepo,
         _bookingsRepo = bookingsRepo,
+        _adminApi = adminApi,
         _clock = clock;
 
   final StaffRepository _staffRepo;
   final VenuesRepository _venuesRepo;
   final BookingsRepository _bookingsRepo;
+  final AdminApi? _adminApi;
   final AppClock _clock;
 
   final StreamController<StaffRealtimeEvent> _realtimeController =
@@ -1178,10 +1186,61 @@ class FakeStaffConsoleRepository implements StaffConsoleRepository {
   }) async {
     if (simulatedOffline) return const Result.err(OfflineFailure());
     await _ensureSeeded();
+    final latestRes = await _venuesRepo.listVenues();
+    if (latestRes.isOk) {
+      final latestItems = latestRes.getOrNull!.items;
+      final latestById = <String, VenueSummaryDto>{
+        for (final item in latestItems) item.id: item,
+      };
+      final merged = <VenueSummaryDto>[
+        for (final existing in _venues)
+          latestById.remove(existing.id) ?? existing,
+        ...latestById.values,
+      ];
+      _venues
+        ..clear()
+        ..addAll(merged);
+    }
     final filtered = _venues
         .where((v) => _canAccessVenue(staffMe, v.id))
         .toList(growable: false);
     return Result.ok(filtered);
+  }
+
+  @override
+  Future<Result<AdminVenueRecordDto, AppFailure>> createVenue(
+    AdminVenueCreateDto request,
+  ) async {
+    if (simulatedOffline) return const Result.err(OfflineFailure());
+    await _ensureSeeded();
+    final api = _adminApi ?? (_venuesRepo is AdminApi ? _venuesRepo as AdminApi : null);
+    if (api == null) {
+      return const Result.err(
+        UnexpectedFailure(message: 'Admin venue creation API is unavailable.'),
+      );
+    }
+    final res = await api.createVenue(request);
+    res.fold(
+      ok: (record) {
+        final summary = record.detail.summary;
+        final idx = _venues.indexWhere((v) => v.id == summary.id);
+        if (idx >= 0) {
+          _venues[idx] = summary;
+        } else {
+          _venues.add(summary);
+        }
+        _realtimeController.add(
+          StaffRealtimeEvent(
+            id: 'evt-${_seq++}',
+            type: StaffRealtimeEventType.calendarChanged,
+            summary: 'Added campus venue: ${summary.name}',
+            occurredAtUtc: _clock.nowUtc(),
+          ),
+        );
+      },
+      err: (_) {},
+    );
+    return res;
   }
 
   @override

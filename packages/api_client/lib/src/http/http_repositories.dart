@@ -59,6 +59,7 @@ class HttpVenuesRepository implements VenuesRepository {
           final d = ist.day.toString().padLeft(2, '0');
           params['date'] = '$y-$m-$d';
         }
+        params['limit'] = 100;
         final res = await _dio.get<dynamic>(
           resolveV1Path(_dio, '/venues'),
           queryParameters: params,
@@ -755,6 +756,29 @@ class HttpProfileRepository implements ProfileRepository {
           return Uint8List.fromList(data.whereType<num>().map((e) => e.toInt()).toList());
         }
         throw const FormatException('Expected binary response.');
+      });
+}
+
+class HttpAdminApi implements AdminApi {
+  HttpAdminApi(this._dio);
+
+  final Dio _dio;
+
+  @override
+  Future<Result<AdminVenueRecordDto, AppFailure>> createVenue(
+    AdminVenueCreateDto request,
+  ) =>
+      guardHttpCall(() async {
+        final res = await _dio.post<dynamic>(
+          resolveV1Path(_dio, '/admin/venues'),
+          data: request.toJson(),
+        );
+        final rawJson = asJsonMap(res.data);
+        final detail = mapVenueDetail(
+          rawJson,
+          originBaseUrl: originBaseUrlFromDio(_dio),
+        );
+        return AdminVenueRecordDto(detail: detail, rawJson: rawJson);
       });
 }
 

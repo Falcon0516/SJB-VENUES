@@ -21,7 +21,8 @@ class FakeApi
         FormsRepository,
         StaffRepository,
         MediaRepository,
-        ProfileRepository {
+        ProfileRepository,
+        AdminApi {
   FakeApi({
     AppClock clock = const SystemAppClock(),
     this.simulatedDelay = Duration.zero,
@@ -33,12 +34,15 @@ class FakeApi
   final Duration simulatedDelay;
 
   late final List<VenueDetailDto> _venues;
+  late final List<FacilityDto> _catalogFacilities;
+  late final List<AddonDto> _catalogAddons;
   late final List<BookingDetailDto> _bookings;
   late final List<DocumentRecordDto> _documents;
   final Map<String, BookingDetailDto> _idempotentBookings = {};
   late StaffMeDto _currentStaffMe;
   late AuthUserDto _currentRenter;
   late UserProfileDto _currentProfile;
+  int _venueSeq = 7;
 
   Future<void> _pause() async {
     if (simulatedDelay > Duration.zero) {
@@ -297,6 +301,9 @@ class FakeApi
 
     VenueMediaDto mediaFor(String slug, int index, String caption) =>
         fallbackCoverMediaForSlug(slug, index: index, caption: caption);
+
+    _catalogAddons = commonAddons;
+    _catalogFacilities = auditoriumFacilities;
 
     _venues = [
       VenueDetailDto(
@@ -1129,6 +1136,7 @@ class FakeApi
     final filtered = _venues
         .map((d) => d.summary)
         .where((v) {
+          if (v.status != VenueStatus.active) return false;
           if (q.isNotEmpty &&
               !v.name.toLowerCase().contains(q) &&
               !v.category.toLowerCase().contains(q)) {
@@ -2247,5 +2255,290 @@ class FakeApi
     return Result.ok(
       Uint8List.fromList(utf8.encode('%PDF-1.4 Fake Invoice $bookingId')),
     );
+  }
+
+  // --- AdminApi ---
+  @override
+  Future<Result<AdminVenueRecordDto, AppFailure>> createVenue(
+    AdminVenueCreateDto request,
+  ) async {
+    await _pause();
+    final trimmedName = request.name.trim();
+    if (trimmedName.length < 2) {
+      return const Result.err(
+        ValidationFailure(message: 'Venue name must be at least 2 characters.'),
+      );
+    }
+
+    final explicitSlug = request.slug?.trim();
+    final slug = (explicitSlug != null && explicitSlug.isNotEmpty)
+        ? explicitSlug
+        : _nextUniqueFakeSlug(trimmedName);
+    if (_venues.any((v) => v.summary.slug == slug)) {
+      return Result.err(
+        ConflictFailure(
+          code: ErrorCode.conflict,
+          message: "Venue slug '$slug' already exists.",
+        ),
+      );
+    }
+
+    final seq = _venueSeq++;
+    final id = 'ven-$slug-$seq';
+    final wireCat = AdminVenueCreateDto.normalizeWireCategory(request.category);
+    final displayCat = _displayCategoryForWire(wireCat);
+
+    final hourly = _resolveFakeHourlyRate(request);
+    final halfDay = request.halfDayPaise ?? hourly * 4;
+    final fullDay = request.fullDayPaise ?? hourly * 7;
+
+    final cover = fallbackCoverMediaForSlug(slug, caption: trimmedName);
+    final selectedFacilities = request.facilityIds.isEmpty
+        ? _catalogFacilities.take(4).toList(growable: false)
+        : [
+            for (final f in _catalogFacilities)
+              if (request.facilityIds.contains(f.id)) f,
+          ];
+    final selectedAddons = request.addonIds.isEmpty
+        ? _catalogAddons.take(4).toList(growable: false)
+        : [
+            for (final a in _catalogAddons)
+              if (request.addonIds.contains(a.id)) a,
+          ];
+
+    final effectiveStatus =
+        request.publishImmediately ? request.status : VenueStatus.hidden;
+
+    final summary = VenueSummaryDto(
+      id: id,
+      slug: slug,
+      name: trimmedName,
+      category: displayCat,
+      campusLocation: request.locationText.trim(),
+      capacity: request.capacity,
+      hourlyRatePaise: hourly,
+      halfDayRatePaise: halfDay,
+      fullDayRatePaise: fullDay,
+      bookingMode: request.bookingMode,
+      status: effectiveStatus,
+      rating: 0,
+      reviewCount: 0,
+      availableOnSelectedDate: true,
+      coverMedia: cover,
+      tags: request.tags,
+    );
+
+    final ruleLines = (request.rulesText ?? '')
+        .split(RegExp(r'\r?\n'))
+        .map((line) => line.replaceAll(RegExp('<[^>]+>'), '').trim())
+        .where((line) => line.isNotEmpty)
+        .toList(growable: false);
+
+    final detail = VenueDetailDto(
+      summary: summary,
+      description: request.description.trim(),
+      rules: ruleLines,
+      operatingHoursLabel: _fakeOperatingHoursLabel(request.hours),
+      cleaningFeePaise: request.cleaningFeePaise,
+      weekendSurchargePercent: 10,
+      media: [cover],
+      facilities: selectedFacilities,
+      addons: selectedAddons,
+    );
+
+    _venues.add(detail);
+
+    int scaleIndividual(int value) =>
+        value <= 0 ? 0 : ((value * 0.9 / 1000).round() * 1000);
+
+    final rawRateCards = [
+      <String, dynamic>{
+        'id': 'rc-$id-org',
+        'venue_id': id,
+        'venue_name': trimmedName,
+        'renter_category': 'external_organisation',
+        'hourly_paise': hourly,
+        'half_day_paise': halfDay,
+        'full_day_paise': fullDay,
+        'half_day_hours': request.halfDayHours,
+        'full_day_hours': request.fullDayHours,
+        'cleaning_fee_paise': request.cleaningFeePaise,
+        'is_active': true,
+      },
+      <String, dynamic>{
+        'id': 'rc-$id-ind',
+        'venue_id': id,
+        'venue_name': trimmedName,
+        'renter_category': 'external_individual',
+        'hourly_paise': scaleIndividual(hourly),
+        'half_day_paise': scaleIndividual(halfDay),
+        'full_day_paise': scaleIndividual(fullDay),
+        'half_day_hours': request.halfDayHours,
+        'full_day_hours': request.fullDayHours,
+        'cleaning_fee_paise': request.cleaningFeePaise,
+        'is_active': true,
+      },
+    ];
+
+    final rawJson = <String, dynamic>{
+      'id': id,
+      'slug': slug,
+      'name': trimmedName,
+      'category': wireCat,
+      'description': request.description.trim(),
+      'capacity': request.capacity,
+      'location_text': request.locationText.trim(),
+      'booking_mode': request.bookingMode.wireValue,
+      'approval_policy_id': request.approvalPolicyId,
+      'status': effectiveStatus.wireValue,
+      'buffer_minutes': request.bufferMinutes,
+      'min_lead_hours': request.minLeadHours,
+      'max_advance_days': request.maxAdvanceDays,
+      'max_duration_hours': request.maxDurationHours,
+      'hours': request.hours ?? const <String, dynamic>{},
+      'tags': request.tags,
+      'rules_text': request.rulesText,
+      'cleaning_fee_paise': request.cleaningFeePaise,
+      'sort_order': request.sortOrder ?? seq,
+      'seating_layouts': request.seatingLayouts,
+      'video_url': request.videoUrl,
+      'tour_360_url': request.tour360Url,
+      'department_code': request.departmentCode,
+      'hod_name': request.hodName,
+      'hod_phone': request.hodPhone,
+      'hod_email': request.hodEmail,
+      'rate_cards': rawRateCards,
+      'facilities': [
+        for (final f in selectedFacilities)
+          {
+            'id': f.id,
+            'name': f.name,
+            'icon': f.iconKey,
+            'description': f.description,
+          },
+      ],
+      'addons': [
+        for (final a in selectedAddons)
+          {
+            'id': a.id,
+            'slug': a.slug,
+            'name': a.name,
+            'unit': a.unit.wireValue,
+            'price_paise': a.unitPricePaise,
+            'max_qty': a.maxQuantity,
+            'min_qty': a.minQty,
+            'icon': a.iconKey,
+          },
+      ],
+      'media': const <Map<String, dynamic>>[],
+      'published_version': 1,
+      'has_pending_draft': !request.publishImmediately,
+    };
+
+    return Result.ok(AdminVenueRecordDto(detail: detail, rawJson: rawJson));
+  }
+
+  /// Syncs fake venue edits/media from Staff Console fake stores back into [FakeApi].
+  void upsertFakeVenue(VenueDetailDto detail) {
+    final idx = _venues.indexWhere((v) => v.summary.id == detail.summary.id);
+    if (idx >= 0) {
+      _venues[idx] = detail;
+    } else {
+      _venues.add(detail);
+    }
+  }
+
+  /// Updates the cover image & gallery for a fake venue when media changes in fake mode.
+  void updateFakeVenueCoverMedia(
+    String venueId, {
+    required VenueMediaDto coverMedia,
+    List<VenueMediaDto>? mediaList,
+  }) {
+    final idx = _venues.indexWhere((v) => v.summary.id == venueId);
+    if (idx < 0) return;
+    final current = _venues[idx];
+    final nextSummary = VenueSummaryDto(
+      id: current.summary.id,
+      slug: current.summary.slug,
+      name: current.summary.name,
+      category: current.summary.category,
+      campusLocation: current.summary.campusLocation,
+      capacity: current.summary.capacity,
+      hourlyRatePaise: current.summary.hourlyRatePaise,
+      halfDayRatePaise: current.summary.halfDayRatePaise,
+      fullDayRatePaise: current.summary.fullDayRatePaise,
+      bookingMode: current.summary.bookingMode,
+      status: current.summary.status,
+      rating: current.summary.rating,
+      reviewCount: current.summary.reviewCount,
+      availableOnSelectedDate: current.summary.availableOnSelectedDate,
+      coverMedia: coverMedia,
+      tags: current.summary.tags,
+    );
+    _venues[idx] = VenueDetailDto(
+      summary: nextSummary,
+      description: current.description,
+      rules: current.rules,
+      operatingHoursLabel: current.operatingHoursLabel,
+      cleaningFeePaise: current.cleaningFeePaise,
+      weekendSurchargePercent: current.weekendSurchargePercent,
+      media: mediaList ?? current.media,
+      facilities: current.facilities,
+      addons: current.addons,
+      needsPrincipalAlways: current.needsPrincipalAlways,
+    );
+  }
+
+  String _nextUniqueFakeSlug(String name) {
+    var base = name
+        .trim()
+        .toLowerCase()
+        .replaceAll(RegExp('[^a-z0-9]+'), '-')
+        .replaceAll(RegExp(r'^-+|-+$'), '');
+    if (base.isEmpty) base = 'venue';
+    if (!_venues.any((v) => v.summary.slug == base)) return base;
+    var suffix = 2;
+    while (_venues.any((v) => v.summary.slug == '$base-$suffix')) {
+      suffix++;
+    }
+    return '$base-$suffix';
+  }
+
+  static String _displayCategoryForWire(String wire) => switch (wire) {
+        'auditorium' => 'Auditorium',
+        'seminar_hall' => 'Seminar hall',
+        'gallery' => 'Gallery',
+        'sports' => 'Sports',
+        'conference' => 'Conference',
+        'outdoor' => 'Outdoor',
+        _ => 'Seminar hall',
+      };
+
+  static int _resolveFakeHourlyRate(AdminVenueCreateDto request) {
+    if (request.hourlyPaise != null) return request.hourlyPaise!;
+    if (request.halfDayPaise != null) {
+      return request.halfDayPaise! == 0
+          ? 0
+          : (request.halfDayPaise! ~/ request.halfDayHours).clamp(100, 100000000);
+    }
+    if (request.fullDayPaise != null) {
+      return request.fullDayPaise! == 0
+          ? 0
+          : (request.fullDayPaise! ~/ request.fullDayHours).clamp(100, 100000000);
+    }
+    return 200000;
+  }
+
+  static String _fakeOperatingHoursLabel(Map<String, dynamic>? hours) {
+    if (hours == null || hours.isEmpty) {
+      return 'Mon–Sat · 08:00 am to 08:00 pm IST';
+    }
+    final mon = hours['mon'];
+    if (mon is Map && mon['closed'] != true) {
+      final open = (mon['open'] ?? '08:00').toString();
+      final close = (mon['close'] ?? '20:00').toString();
+      return 'Configured schedule · $open to $close IST';
+    }
+    return 'Configured weekly hours (IST)';
   }
 }

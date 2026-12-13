@@ -1103,5 +1103,78 @@ void main() {
         'https://sjb.example.com/public-media/ohr.webp',
       );
     });
+
+    test('HttpAdminApi.createVenue sends full payload and maps created venue',
+        () async {
+      final adapter = _RecordingAdapter((opts, body) {
+        return (
+          statusCode: 201,
+          body: <String, dynamic>{
+            'id': 'ven-ece-1',
+            'slug': 'ece-department-venue',
+            'name': body?['name'] ?? 'ECE Department Venue',
+            'category': body?['category'] ?? 'seminar_hall',
+            'description': body?['description'] ?? '',
+            'capacity': body?['capacity'] ?? 180,
+            'location_text': body?['location_text'] ?? 'ECE Block',
+            'booking_mode': body?['booking_mode'] ?? 'request',
+            'status': body?['status'] ?? 'active',
+            'department_code': body?['department_code'],
+            'hod_name': body?['hod_name'],
+            'rate_cards': const [
+              {
+                'id': 'rc-1',
+                'renter_category': 'external_organisation',
+                'hourly_paise': 220000,
+                'half_day_paise': 880000,
+                'full_day_paise': 1540000,
+                'is_active': true,
+              },
+            ],
+            'facilities': const <Map<String, dynamic>>[],
+            'addons': const <Map<String, dynamic>>[],
+            'media': const <Map<String, dynamic>>[],
+            'seating_layouts':
+                body?['seating_layouts'] ?? const <String, int>{},
+          },
+        );
+      });
+      final dio = DioFactory.create(
+        const ApiConfig(
+          baseUrl: 'http://localhost:8000',
+          useFakeApi: false,
+          enableDebugLogs: false,
+        ),
+      )..httpClientAdapter = adapter;
+
+      final adminApi = HttpAdminApi(dio);
+      final res = await adminApi.createVenue(
+        const AdminVenueCreateDto(
+          name: 'ECE Department Venue',
+          category: 'Seminar hall',
+          description: 'Dedicated seminar hall for ECE department events.',
+          capacity: 180,
+          locationText: 'ECE Block · 1st Floor',
+          hourlyPaise: 220000,
+          seatingLayouts: {'theatre': 180},
+          departmentCode: 'ECE',
+          hodName: 'Dr. Kavitha Rao',
+          facilityIds: ['fac-1'],
+          addonIds: ['add-1'],
+        ),
+      );
+      expect(res.isOk, isTrue);
+      final req = adapter.requests.single;
+      expect(req.method, 'POST');
+      expect(req.path, '/api/v1/admin/venues');
+      final sent = req.data as Map<String, dynamic>;
+      expect(sent['category'], 'seminar_hall');
+      expect(sent['hourly_paise'], 220000);
+      expect(sent['facility_ids'], ['fac-1']);
+      expect(sent['addon_ids'], ['add-1']);
+      expect(sent['department_code'], 'ECE');
+      expect(res.getOrNull!.detail.summary.slug, 'ece-department-venue');
+      expect(res.getOrNull!.rawJson['hod_name'], 'Dr. Kavitha Rao');
+    });
   });
 }

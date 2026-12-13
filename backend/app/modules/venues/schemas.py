@@ -92,7 +92,7 @@ class VenueCreate(BaseModel):
     tags: list[str] = Field(default_factory=list)
     rules_text: str | None = Field(default=None, max_length=20000)
     cleaning_fee_paise: int = Field(default=0, ge=0)
-    sort_order: int = Field(default=0, ge=0)
+    sort_order: int | None = Field(default=None, ge=0)
     seating_layouts: dict[str, int] = Field(default_factory=dict)
     video_url: str | None = Field(default=None, max_length=1000)
     tour_360_url: str | None = Field(default=None, max_length=1000)
@@ -102,7 +102,20 @@ class VenueCreate(BaseModel):
     hod_name: str | None = Field(default=None, max_length=120)
     hod_phone: str | None = Field(default=None, max_length=32)
     hod_email: str | None = Field(default=None, max_length=200)
+    facility_ids: list[uuid.UUID] = Field(default_factory=list)
+    addon_ids: list[uuid.UUID] = Field(default_factory=list)
+    hourly_paise: int | None = Field(default=None, ge=0)
+    half_day_paise: int | None = Field(default=None, ge=0)
+    full_day_paise: int | None = Field(default=None, ge=0)
+    half_day_hours: int = Field(default=5, ge=1, le=24)
+    full_day_hours: int = Field(default=10, ge=1, le=24)
     publish_immediately: bool = True
+
+    @model_validator(mode="after")
+    def validate_rate_hours(self) -> "VenueCreate":
+        if self.full_day_hours < self.half_day_hours:
+            raise ValueError("full_day_hours must be >= half_day_hours.")
+        return self
 
 
 class VenueUpdate(BaseModel):

@@ -275,6 +275,23 @@ class HttpStaffConsoleRepository implements StaffConsoleRepository {
   }
 
   @override
+  Future<Result<AdminVenueRecordDto, AppFailure>> createVenue(
+    AdminVenueCreateDto request,
+  ) async {
+    final res = await _ref.read(adminApiProvider).createVenue(request);
+    res.fold(
+      ok: (record) {
+        _emitLocalEvent(
+          StaffRealtimeEventType.calendarChanged,
+          'Added campus venue: ${record.detail.summary.name}',
+        );
+      },
+      err: (_) {},
+    );
+    return res;
+  }
+
+  @override
   Future<Result<StaffDashboardRichData, AppFailure>> getDashboard({
     required StaffMeDto? staffMe,
     bool refresh = false,

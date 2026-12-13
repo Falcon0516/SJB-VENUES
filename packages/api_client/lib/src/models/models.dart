@@ -875,3 +875,154 @@ class UploadedUserMediaDto {
   final String? mime;
   final int? byteSize;
 }
+
+@immutable
+class AdminVenueCreateDto {
+  const AdminVenueCreateDto({
+    required this.name,
+    required this.category,
+    required this.description,
+    required this.capacity,
+    required this.locationText,
+    this.slug,
+    this.bookingMode = BookingMode.request,
+    this.approvalPolicyId,
+    this.status = VenueStatus.active,
+    this.bufferMinutes = 30,
+    this.minLeadHours = 24,
+    this.maxAdvanceDays = 30,
+    this.maxDurationHours,
+    this.hours,
+    this.tags = const [],
+    this.rulesText,
+    this.cleaningFeePaise = 0,
+    this.sortOrder,
+    this.seatingLayouts = const <String, int>{},
+    this.videoUrl,
+    this.tour360Url,
+    this.departmentCode,
+    this.hodName,
+    this.hodPhone,
+    this.hodEmail,
+    this.facilityIds = const [],
+    this.addonIds = const [],
+    this.hourlyPaise,
+    this.halfDayPaise,
+    this.fullDayPaise,
+    this.halfDayHours = 5,
+    this.fullDayHours = 10,
+    this.publishImmediately = true,
+  });
+
+  final String name;
+  final String? slug;
+  final String category;
+  final String description;
+  final int capacity;
+  final String locationText;
+  final BookingMode bookingMode;
+  final String? approvalPolicyId;
+  final VenueStatus status;
+  final int bufferMinutes;
+  final int minLeadHours;
+  final int maxAdvanceDays;
+  final int? maxDurationHours;
+  final Map<String, dynamic>? hours;
+  final List<String> tags;
+  final String? rulesText;
+  final int cleaningFeePaise;
+  final int? sortOrder;
+  final Map<String, int> seatingLayouts;
+  final String? videoUrl;
+  final String? tour360Url;
+  final String? departmentCode;
+  final String? hodName;
+  final String? hodPhone;
+  final String? hodEmail;
+  final List<String> facilityIds;
+  final List<String> addonIds;
+  final int? hourlyPaise;
+  final int? halfDayPaise;
+  final int? fullDayPaise;
+  final int halfDayHours;
+  final int fullDayHours;
+  final bool publishImmediately;
+
+  static String normalizeWireCategory(String raw) {
+    final norm = raw.trim().toLowerCase().replaceAll('-', '_').replaceAll(RegExp(r'\s+'), '_');
+    return switch (norm) {
+      'seminar' || 'seminar_halls' => 'seminar_hall',
+      'boardroom' || 'conferences' => 'conference',
+      'auditoriums' => 'auditorium',
+      'galleries' => 'gallery',
+      'sport' => 'sports',
+      _ => norm,
+    };
+  }
+
+  Map<String, dynamic> toJson() {
+    final cleanSlug = slug?.trim();
+    final cleanDept = departmentCode?.trim();
+    final cleanHodName = hodName?.trim();
+    final cleanHodPhone = hodPhone?.trim();
+    final cleanHodEmail = hodEmail?.trim();
+    final cleanRules = rulesText?.trim();
+    final cleanVideo = videoUrl?.trim();
+    final cleanTour = tour360Url?.trim();
+    final cleanPolicy = approvalPolicyId?.trim();
+
+    return <String, dynamic>{
+      'name': name.trim(),
+      if (cleanSlug != null && cleanSlug.isNotEmpty) 'slug': cleanSlug,
+      'category': normalizeWireCategory(category),
+      'description': description.trim(),
+      'capacity': capacity,
+      'location_text': locationText.trim(),
+      'booking_mode': bookingMode.wireValue,
+      if (bookingMode == BookingMode.request &&
+          cleanPolicy != null &&
+          cleanPolicy.isNotEmpty)
+        'approval_policy_id': cleanPolicy,
+      'status': status.wireValue,
+      'buffer_minutes': bufferMinutes,
+      'min_lead_hours': minLeadHours,
+      'max_advance_days': maxAdvanceDays,
+      if (maxDurationHours != null) 'max_duration_hours': maxDurationHours,
+      if (hours != null && hours!.isNotEmpty) 'hours': hours,
+      'tags': tags,
+      if (cleanRules != null && cleanRules.isNotEmpty) 'rules_text': cleanRules,
+      'cleaning_fee_paise': cleaningFeePaise,
+      if (sortOrder != null) 'sort_order': sortOrder,
+      'seating_layouts': seatingLayouts,
+      if (cleanVideo != null && cleanVideo.isNotEmpty) 'video_url': cleanVideo,
+      if (cleanTour != null && cleanTour.isNotEmpty) 'tour_360_url': cleanTour,
+      if (cleanDept != null && cleanDept.isNotEmpty)
+        'department_code': cleanDept,
+      if (cleanHodName != null && cleanHodName.isNotEmpty)
+        'hod_name': cleanHodName,
+      if (cleanHodPhone != null && cleanHodPhone.isNotEmpty)
+        'hod_phone': cleanHodPhone,
+      if (cleanHodEmail != null && cleanHodEmail.isNotEmpty)
+        'hod_email': cleanHodEmail,
+      if (facilityIds.isNotEmpty) 'facility_ids': facilityIds,
+      if (addonIds.isNotEmpty) 'addon_ids': addonIds,
+      if (hourlyPaise != null) 'hourly_paise': hourlyPaise,
+      if (halfDayPaise != null) 'half_day_paise': halfDayPaise,
+      if (fullDayPaise != null) 'full_day_paise': fullDayPaise,
+      'half_day_hours': halfDayHours,
+      'full_day_hours': fullDayHours,
+      'publish_immediately': publishImmediately,
+    };
+  }
+}
+
+@immutable
+class AdminVenueRecordDto {
+  const AdminVenueRecordDto({
+    required this.detail,
+    required this.rawJson,
+  });
+
+  final VenueDetailDto detail;
+  final Map<String, dynamic> rawJson;
+}

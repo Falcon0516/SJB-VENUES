@@ -2,6 +2,7 @@ import 'package:api_client/api_client.dart';
 import 'package:core/core.dart';
 import 'package:design_system/design_system.dart';
 import 'package:flutter/foundation.dart';
+import 'package:venue_booking_app/features/venues/domain/venue_media_resolver.dart';
 
 enum ExplorePricingFilter {
   all('all', 'Any rate'),
@@ -93,6 +94,78 @@ const List<ExploreCategoryItem> kExploreCategories = [
     assetPath: 'assets/categories/outdoor@card.webp',
   ),
 ];
+
+/// Normalizes Explore category keys across backend and UI formats
+/// (e.g. `'Seminar hall'` <-> `'seminar_hall'`, `'boardroom'` -> `'conference'`).
+String normalizeExploreCategoryKey(String raw) {
+  final normalized = raw
+      .trim()
+      .toLowerCase()
+      .replaceAll('-', '_')
+      .replaceAll(RegExp(r'\s+'), '_');
+  return switch (normalized) {
+    'seminar' || 'seminar_halls' => 'seminar_hall',
+    'boardroom' => 'conference',
+    _ => normalized,
+  };
+}
+
+/// Resolves the live uploaded cover photo URL for [categoryKey] from active
+/// [venues], returning `null` when [useFakeApi] is `true` or no active venue
+/// in that category has a real uploaded cover photo.
+///
+/// Category keys are normalized via [normalizeExploreCategoryKey]. For `'all'`
+/// (`"All venues"`), picks the top/featured active venue that has a live
+/// uploaded cover photo.
+String? resolveCategoryCoverUrl({
+  required String categoryKey,
+  required List<VenueSummaryDto> venues,
+  bool useFakeApi = false,
+  String? originBaseUrl,
+}) {
+  if (useFakeApi) return null;
+  final targetKey = normalizeExploreCategoryKey(categoryKey);
+  if (targetKey.isEmpty) return null;
+
+  for (final venue in venues) {
+    if (venue.status != VenueStatus.active) continue;
+    if (targetKey != 'all' &&
+        normalizeExploreCategoryKey(venue.category) != targetKey) {
+      continue;
+    }
+    final url = VenueMediaResolver.resolveUploadedCoverUrl(
+      venue.coverMedia,
+      useFakeApi: useFakeApi,
+      originBaseUrl: originBaseUrl,
+    );
+    if (url != null) return url;
+  }
+  return null;
+}
+
+/// Resolves live uploaded cover photo URLs keyed by [ExploreCategoryItem.key]
+/// for each category in [categories] (defaulting to [kExploreCategories]).
+Map<String, String> resolveCategoryCoverUrls({
+  required List<VenueSummaryDto> venues,
+  List<ExploreCategoryItem> categories = kExploreCategories,
+  bool useFakeApi = false,
+  String? originBaseUrl,
+}) {
+  if (useFakeApi || venues.isEmpty) return const {};
+  final resolved = <String, String>{};
+  for (final category in categories) {
+    final url = resolveCategoryCoverUrl(
+      categoryKey: category.key,
+      venues: venues,
+      useFakeApi: useFakeApi,
+      originBaseUrl: originBaseUrl,
+    );
+    if (url != null) {
+      resolved[category.key] = url;
+    }
+  }
+  return Map<String, String>.unmodifiable(resolved);
+}
 
 @immutable
 class ExploreFacilityFilterItem {

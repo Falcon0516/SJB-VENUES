@@ -250,6 +250,56 @@ async def get_approval_policy(db: AsyncSession, policy_id: uuid.UUID) -> Approva
     return (await db.execute(stmt)).scalar_one_or_none()
 
 
+async def get_default_approval_policy(db: AsyncSession) -> ApprovalPolicy | None:
+    stmt = (
+        select(ApprovalPolicy)
+        .where(
+            ApprovalPolicy.archived_at.is_(None),
+            ApprovalPolicy.is_active.is_(True),
+        )
+        .order_by(ApprovalPolicy.is_default.desc(), ApprovalPolicy.created_at.asc())
+        .limit(1)
+    )
+    return (await db.execute(stmt)).scalar_one_or_none()
+
+
+async def find_matching_venue_slugs(db: AsyncSession, base_slug: str) -> set[str]:
+    stmt = select(Venue.slug).where(
+        or_(Venue.slug == base_slug, Venue.slug.like(f"{base_slug}-%"))
+    )
+    return set((await db.execute(stmt)).scalars().all())
+
+
+async def get_next_venue_sort_order(db: AsyncSession) -> int:
+    stmt = select(func.max(Venue.sort_order)).where(Venue.archived_at.is_(None))
+    current_max = (await db.execute(stmt)).scalar_one_or_none()
+    return int(current_max or 0) + 1
+
+
+async def find_valid_facility_ids(
+    db: AsyncSession, facility_ids: list[uuid.UUID]
+) -> set[uuid.UUID]:
+    if not facility_ids:
+        return set()
+    stmt = select(Facility.id).where(
+        Facility.id.in_(facility_ids),
+        Facility.archived_at.is_(None),
+    )
+    return set((await db.execute(stmt)).scalars().all())
+
+
+async def find_valid_addon_ids(
+    db: AsyncSession, addon_ids: list[uuid.UUID]
+) -> set[uuid.UUID]:
+    if not addon_ids:
+        return set()
+    stmt = select(Addon.id).where(
+        Addon.id.in_(addon_ids),
+        Addon.archived_at.is_(None),
+    )
+    return set((await db.execute(stmt)).scalars().all())
+
+
 async def get_venue_coordinators(db: AsyncSession, venue_id: uuid.UUID) -> list[uuid.UUID]:
     stmt = select(UserVenueAssignment.user_id).where(UserVenueAssignment.venue_id == venue_id)
     return list((await db.execute(stmt)).scalars().all())

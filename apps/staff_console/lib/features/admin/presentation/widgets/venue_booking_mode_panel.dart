@@ -17,12 +17,14 @@ class VenueBookingModePanel extends ConsumerWidget {
     required this.canEditVenue,
     required this.onModeChanged,
     required this.onCreatePolicy,
+    this.confirmModeChanges = true,
     super.key,
   });
 
   final AdminVenueItem venue;
   final List<ApprovalPolicySummary> policies;
   final bool canEditVenue;
+  final bool confirmModeChanges;
   final Future<void> Function({
     required BookingMode mode,
     String? approvalPolicyId,
@@ -40,13 +42,15 @@ class VenueBookingModePanel extends ConsumerWidget {
         canEditVenue && auth.hasPermission(PermissionCode.venuesBookingMode);
 
     final isInstant = venue.bookingMode == BookingMode.instant;
-    final activePolicy = policies.firstWhere(
-      (p) => p.id == venue.approvalPolicyId,
-      orElse: () => policies.firstWhere(
-        (p) => p.isDefault,
-        orElse: () => policies.first,
-      ),
-    );
+    final activePolicy = policies.isEmpty
+        ? null
+        : policies.firstWhere(
+            (p) => p.id == venue.approvalPolicyId,
+            orElse: () => policies.firstWhere(
+              (p) => p.isDefault,
+              orElse: () => policies.first,
+            ),
+          );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -64,6 +68,17 @@ class VenueBookingModePanel extends ConsumerWidget {
                 onChanged: (nextInstant) async {
                   final nextMode =
                       nextInstant ? BookingMode.instant : BookingMode.request;
+                  final displayName = venue.name.trim().isEmpty
+                      ? 'this venue'
+                      : venue.name.trim();
+                  if (!confirmModeChanges) {
+                    await onModeChanged(
+                      mode: nextMode,
+                      approvalPolicyId:
+                          nextInstant ? null : activePolicy?.id,
+                    );
+                    return;
+                  }
                   final inFlight = venue.inFlightRequestsCount;
                   final inFlightText = inFlight == 1
                       ? '1 request already in review will continue as before.'
@@ -71,8 +86,8 @@ class VenueBookingModePanel extends ConsumerWidget {
                   final confirmed = await ConfirmationSheet.show(
                     context,
                     title: nextInstant
-                        ? 'Switch ${venue.name} to Instant booking?'
-                        : 'Switch ${venue.name} to Request & approval mode?',
+                        ? 'Switch $displayName to Instant booking?'
+                        : 'Switch $displayName to Request & approval mode?',
                     consequenceText:
                         'This affects new bookings only. $inFlightText',
                     confirmLabel: nextInstant
@@ -83,7 +98,7 @@ class VenueBookingModePanel extends ConsumerWidget {
                     await onModeChanged(
                       mode: nextMode,
                       approvalPolicyId:
-                          nextInstant ? null : activePolicy.id,
+                          nextInstant ? null : activePolicy?.id,
                     );
                   }
                 },
@@ -126,7 +141,7 @@ class VenueBookingModePanel extends ConsumerWidget {
                 ),
                 SizedBox(height: s.md),
                 Text(
-                  'Requests for ${venue.name} skip staff review and confirm immediately once payment succeeds. Escalation rules do not apply; operating hours, capacity, and blackout dates are always enforced.',
+                  'Requests for ${venue.name.trim().isEmpty ? 'New venue' : venue.name.trim()} skip staff review and confirm immediately once payment succeeds. Escalation rules do not apply; operating hours, capacity, and blackout dates are always enforced.',
                   style: t.body.withColor(c.onNavyMuted),
                 ),
               ],
@@ -161,10 +176,17 @@ class VenueBookingModePanel extends ConsumerWidget {
                 for (final policy in policies)
                   _PolicyRadioCard(
                     policy: policy,
-                    selected: policy.id == activePolicy.id,
+                    selected: policy.id == activePolicy?.id,
                     enabled: canChangeMode,
                     onSelect: () async {
-                      if (policy.id == activePolicy.id) return;
+                      if (policy.id == activePolicy?.id) return;
+                      if (!confirmModeChanges) {
+                        await onModeChanged(
+                          mode: BookingMode.request,
+                          approvalPolicyId: policy.id,
+                        );
+                        return;
+                      }
                       final confirmed = await ConfirmationSheet.show(
                         context,
                         title: 'Change approval flow for ${venue.name}?',
@@ -180,57 +202,63 @@ class VenueBookingModePanel extends ConsumerWidget {
                       }
                     },
                   ),
-                SizedBox(height: s.md),
-                Divider(color: c.line, height: 1),
-                SizedBox(height: s.md),
-                ResponsiveGrid(
-                  children: [
-                    _DeadlineFact(
-                      icon: AppIcons.wallet,
-                      label: 'Payment deadline after approval',
-                      value: '${activePolicy.paymentDeadlineHours} hours',
-                    ),
-                    _DeadlineFact(
-                      icon: AppIcons.hourglass,
-                      label: 'Auto-expire if nobody responds',
-                      value: '${activePolicy.autoExpireHours} hours',
-                    ),
-                    _DeadlineFact(
-                      icon: AppIcons.clock,
-                      label: 'Staff review target',
-                      value: '${activePolicy.slaHours} hours',
-                    ),
-                  ],
-                ),
-                SizedBox(height: s.lg),
-                Text(
-                  'Visual flow preview',
-                  style: t.overline,
-                ),
-                SizedBox(height: s.sm),
-                _VisualFlowDiagram(steps: activePolicy.flowStepsDiagram),
-                SizedBox(height: s.md),
-                Container(
-                  padding: EdgeInsets.all(s.md),
-                  decoration: BoxDecoration(
-                    color: c.brass100,
-                    borderRadius: context.radii.smBorder,
-                    border: Border.all(color: c.brass500),
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                if (activePolicy != null) ...[
+                  SizedBox(height: s.md),
+                  Divider(color: c.line, height: 1),
+                  SizedBox(height: s.md),
+                  ResponsiveGrid(
                     children: [
-                      AppIcon(AppIcons.info, size: 18, color: c.ink),
-                      SizedBox(width: s.sm),
-                      Expanded(
-                        child: Text(
-                          activePolicy.plainSummaryForVenue(venue.name),
-                          style: t.body.semibold,
-                        ),
+                      _DeadlineFact(
+                        icon: AppIcons.wallet,
+                        label: 'Payment deadline after approval',
+                        value: '${activePolicy.paymentDeadlineHours} hours',
+                      ),
+                      _DeadlineFact(
+                        icon: AppIcons.hourglass,
+                        label: 'Auto-expire if nobody responds',
+                        value: '${activePolicy.autoExpireHours} hours',
+                      ),
+                      _DeadlineFact(
+                        icon: AppIcons.clock,
+                        label: 'Staff review target',
+                        value: '${activePolicy.slaHours} hours',
                       ),
                     ],
                   ),
-                ),
+                  SizedBox(height: s.lg),
+                  Text(
+                    'Visual flow preview',
+                    style: t.overline,
+                  ),
+                  SizedBox(height: s.sm),
+                  _VisualFlowDiagram(steps: activePolicy.flowStepsDiagram),
+                  SizedBox(height: s.md),
+                  Container(
+                    padding: EdgeInsets.all(s.md),
+                    decoration: BoxDecoration(
+                      color: c.brass100,
+                      borderRadius: context.radii.smBorder,
+                      border: Border.all(color: c.brass500),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        AppIcon(AppIcons.info, size: 18, color: c.ink),
+                        SizedBox(width: s.sm),
+                        Expanded(
+                          child: Text(
+                            activePolicy.plainSummaryForVenue(
+                              venue.name.trim().isEmpty
+                                  ? 'New venue'
+                                  : venue.name.trim(),
+                            ),
+                            style: t.body.semibold,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ],
             ),
           ),

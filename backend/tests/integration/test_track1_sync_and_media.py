@@ -2,6 +2,7 @@
 
 import io
 import uuid
+from datetime import UTC, datetime, timedelta
 
 from httpx import AsyncClient
 from PIL import Image
@@ -10,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.core.enums import ErrorCode
-from app.core.models.venues import Addon
+from app.core.models.venues import Addon, Facility
 from app.core.publishing import EntityPublishingService, entity_storage_key
 from app.modules.invoices.renderer import extract_pdf_text
 from app.modules.invoices.service import build_preview_sample_data, render_preview_raw
@@ -481,3 +482,146 @@ async def test_renter_profile_media_min_dimensions_and_renter_type_update(
     assert prof["organisation"] == "Akshay Robotics Lab"
     assert prof["profession"] == "Founder"
     assert prof["extra"]["website_url"] == "https://akshay.example.org"
+
+
+async def test_create_venue_initializes_pricing_catalogue_publishing_and_syncs_public(
+    api_client: AsyncClient,
+    seeded_db: AsyncSession,
+    fake_adapters: FakeAdapterBundle,
+    test_settings: Settings,
+) -> None:
+    await run_seed_catalog(seeded_db)
+    headers = await _staff_headers(api_client)
+
+    fac_row = (await seeded_db.execute(select(Facility).limit(1))).scalar_one()
+    addon_row = (await seeded_db.execute(select(Addon).limit(1))).scalar_one()
+
+    create_resp = await api_client.post(
+        "/api/v1/admin/venues",
+        json={
+            "name": "ECE Department Venue",
+            "category": "seminar_hall",
+            "description": "<p>Electronics and Communication flagship auditorium-grade hall.</p>",
+            "capacity": 220,
+            "location_text": "ECE Block, 1st Floor, SJBIT Campus",
+            "booking_mode": "instant",
+            "status": "active",
+            "buffer_minutes": 30,
+            "min_lead_hours": 12,
+            "max_advance_days": 60,
+            "max_duration_hours": 12,
+            "tags": ["ece", "seminar", "ac"],
+            "rules_text": "<p>Clean up whiteboards after use.</p>",
+            "cleaning_fee_paise": 40_000,
+            "seating_layouts": {"theatre": 220, "classroom": 130},
+            "department_code": "ECE",
+            "hod_name": "Dr. Kavitha Rao",
+            "hod_phone": "+91 98450 55566",
+            "hod_email": "hod.ece@sjbit.edu.in",
+            "facility_ids": [str(fac_row.id)],
+            "addon_ids": [str(addon_row.id)],
+            "hourly_paise": 250_000,
+            "half_day_paise": 900_000,
+            "full_day_paise": 1_600_000,
+            "publish_immediately": True,
+        },
+        headers=headers,
+    )
+    assert create_resp.status_code == 201, create_resp.text
+    created = create_resp.json()
+    venue_id = created["id"]
+    slug = created["slug"]
+    assert slug == "ece-department-venue"
+    assert created["department_code"] == "ECE"
+    assert created["hod_name"] == "Dr. Kavitha Rao"
+    assert len(created["facilities"]) == 1
+    assert len(created["addons"]) == 1
+    assert {rc["renter_category"] for rc in created["rate_cards"]} == {
+        "external_organisation",
+        "external_individual",
+        "internal",
+    }
+
+    # Upload live cover photo via multipart upload and mark as cover
+    up = await api_client.post(
+        "/api/v1/admin/media/upload",
+        data={"purpose": "venue_photo"},
+        files={"file": ("ece-hall.jpg", _make_jpeg_bytes(1200, 800), "image/jpeg")},
+        headers=headers,
+    )
+    assert up.status_code == 200, up.text
+    add_media = await api_client.post(
+        f"/api/v1/admin/venues/{venue_id}/media",
+        json={
+            "storage_key": up.json()["storage_key"],
+            "kind": "photo",
+            "is_cover": True,
+            "process_sync": True,
+        },
+        headers=headers,
+    )
+    assert add_media.status_code == 201, add_media.text
+    media_id = add_media.json()["id"]
+
+    # Immediate reflection in public list + detail + pricing quote + rate cards + customiser
+    pub_list = await api_client.get("/api/v1/venues?limit=100")
+    assert pub_list.status_code == 200
+    found_summary = next(
+        (v for v in pub_list.json()["items"] if v["id"] == venue_id), None
+    )
+    assert found_summary is not None
+    assert found_summary["cover_media"]["id"] == media_id
+    assert found_summary["starting_price_paise"] > 0
+
+    pub_detail = await api_client.get(f"/api/v1/venues/{slug}")
+    assert pub_detail.status_code == 200
+    assert pub_detail.json()["seating_layouts"] == {"theatre": 220, "classroom": 130}
+
+    rate_cards = await api_client.get("/api/v1/admin/pricing/rate-cards", headers=headers)
+    assert rate_cards.status_code == 200
+    assert any(rc["venue_id"] == venue_id for rc in rate_cards.json())
+
+    start_at = (datetime.now(UTC) + timedelta(days=10)).replace(
+        hour=4, minute=0, second=0, microsecond=0
+    )
+    quote_resp = await api_client.post(
+        "/api/v1/pricing/quote",
+        json={
+            "venue_id": venue_id,
+            "renter_category": "external_organisation",
+            "starts_at": start_at.isoformat(),
+            "ends_at": (start_at + timedelta(hours=3)).isoformat(),
+        },
+    )
+    assert quote_resp.status_code == 200, quote_resp.text
+    assert quote_resp.json()["total_paise"] > 0
+
+    rec_resp = await api_client.post(
+        "/api/v1/customiser/recommend",
+        json={
+            "answers": {
+                "attendees": 200,
+                "duration_hours": 3,
+                "event_type": "seminar",
+            }
+        },
+    )
+    assert rec_resp.status_code == 200, rec_resp.text
+    assert any(r["venue"]["id"] == venue_id for r in rec_resp.json()["results"])
+
+    # Auto-disambiguate slug when creating another hall with the same name and no explicit slug
+    second_resp = await api_client.post(
+        "/api/v1/admin/venues",
+        json={
+            "name": "ECE Department Venue",
+            "category": "seminar_hall",
+            "description": "<p>Second wing seminar room.</p>",
+            "capacity": 80,
+            "location_text": "ECE Block, 2nd Floor",
+            "booking_mode": "request",
+        },
+        headers=headers,
+    )
+    assert second_resp.status_code == 201, second_resp.text
+    assert second_resp.json()["slug"] == "ece-department-venue-2"
+    assert second_resp.json()["approval_policy_id"] is not None
