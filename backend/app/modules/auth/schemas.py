@@ -103,6 +103,13 @@ class PhoneOtpVerifyRequest(BaseModel):
 class PasswordSetRequest(BaseModel):
     new_password: str = Field(min_length=8, max_length=128)
 
+    @model_validator(mode="before")
+    @classmethod
+    def accept_password_alias(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "new_password" not in data and "password" in data:
+            return {**data, "new_password": data["password"]}
+        return data
+
 
 class RenterLoginRequest(BaseModel):
     identifier: str = Field(min_length=3, max_length=320)

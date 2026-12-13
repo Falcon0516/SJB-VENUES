@@ -219,6 +219,10 @@ def _venue_meta_snapshot(
         "tour_360_url": tour_360_url if tour_360_url is not None else meta.get("tour_360_url"),
         "cancellation_override": venue.cancellation_override,
         "deposit_override": venue.deposit_override,
+        "department_code": venue.department_code,
+        "hod_name": venue.hod_name,
+        "hod_phone": venue.hod_phone,
+        "hod_email": venue.hod_email,
     }
 
 
@@ -242,6 +246,10 @@ def _apply_venue_snapshot(venue: Venue, snap: dict[str, Any]) -> None:
         "sort_order",
         "cancellation_override",
         "deposit_override",
+        "department_code",
+        "hod_name",
+        "hod_phone",
+        "hod_email",
     )
     for f in simple_fields:
         if f in snap:

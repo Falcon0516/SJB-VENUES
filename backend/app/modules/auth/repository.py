@@ -32,9 +32,15 @@ async def get_user_by_phone(db: AsyncSession, phone: str) -> User | None:
 
 
 async def get_user_by_identifier(db: AsyncSession, identifier: str) -> User | None:
+    from app.modules.notifications.hod_resolver import normalize_e164_phone
+
     clean = identifier.strip()
+    phone_candidates = {clean}
+    norm = normalize_e164_phone(clean)
+    if norm:
+        phone_candidates.add(norm)
     stmt = select(User).where(
-        or_(User.email == clean.lower(), User.phone == clean),
+        or_(User.email == clean.lower(), User.phone.in_(phone_candidates)),
         User.archived_at.is_(None),
     )
     res = await db.execute(stmt)

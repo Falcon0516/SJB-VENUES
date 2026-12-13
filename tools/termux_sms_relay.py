@@ -10,6 +10,7 @@ no Tailscale or inbound port forwarding is needed on either the phone or VPS:
 from __future__ import annotations
 
 import base64
+import fcntl
 import hashlib
 import json
 import logging
@@ -133,6 +134,7 @@ class _SimpleWSClient:
         target = f"{target}{sep}device={device}"
 
         raw_sock = socket.create_connection((host, port), timeout=timeout)
+        raw_sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
         if parsed.scheme == "wss":
             ca_file = os.environ.get("SSL_CERT_FILE")
             ctx = (
@@ -145,7 +147,7 @@ class _SimpleWSClient:
             )
         else:
             sock = raw_sock
-        sock.settimeout(45.0)
+        sock.settimeout(30.0)
 
         sec_key = base64.b64encode(os.urandom(16)).decode("ascii")
         host_header = f"{host}:{port}" if parsed.port else host
@@ -306,6 +308,17 @@ def _dispatch_sms_async(client: _SimpleWSClient, job: dict[str, Any]) -> None:
 
 
 def run_forever() -> None:
+    lock_path = Path.home() / ".termux-sms-relay.lock"
+    lock_fd = open(lock_path, "w", encoding="utf-8")
+    try:
+        fcntl.flock(lock_fd.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        logger.info("Another termux_sms_relay instance already holds lock; exiting cleanly.")
+        return
+
+    lock_fd.write(str(os.getpid()))
+    lock_fd.flush()
+
     default_env = Path.home() / ".termux-sms.env"
     load_env_file(Path(os.environ.get("TERMUX_SMS_ENV_FILE", str(default_env))))
     ws_url = os.environ.get(

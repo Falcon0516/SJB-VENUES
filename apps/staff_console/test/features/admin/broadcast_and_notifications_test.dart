@@ -374,6 +374,79 @@ void main() {
         expect(queue.getOrNull!.items.single.recipientLabel, 'CSE HOD');
       },
     );
+
+    test(
+      'getHodDirectory and updateHodDirectory hit /staff/notifications/hod-directory and round-trip DTOs',
+      () async {
+        final adapter = _StubAdapter((options) {
+          if (options.path == '/staff/notifications/hod-directory' &&
+              options.method == 'GET') {
+            return (
+              status: 200,
+              body: <String, dynamic>{
+                'principal_phone': '+919845011100',
+                'admin_office_phone': '+918028612445',
+                'venues': [
+                  <String, dynamic>{
+                    'venue_id': 'ven-csc',
+                    'slug': 'csc-seminar-hall',
+                    'name': 'CSC Seminar Hall',
+                    'department_code': 'CSE',
+                    'hod_name': 'Dr. Kavitha S.',
+                    'hod_phone': '+919845011102',
+                    'hod_email': 'hod.cse@sjbit.edu.in',
+                  },
+                ],
+              },
+            );
+          }
+          if (options.path == '/staff/notifications/hod-directory' &&
+              options.method == 'PUT') {
+            final req = (options.data as Map).cast<String, dynamic>();
+            return (status: 200, body: req);
+          }
+          return (status: 200, body: const <String, dynamic>{});
+        });
+
+        final dio = Dio(BaseOptions(baseUrl: 'http://localhost:8000/api/v1'))
+          ..httpClientAdapter = adapter;
+
+        final container = ProviderContainer(
+          overrides: [
+            appEnvProvider.overrideWithValue(
+              const AppEnv(
+                environment: AppEnvMode.local,
+                authMode: AuthMode.dev,
+                apiBaseUrl: 'http://localhost:8000/api/v1',
+                useFakeApi: false,
+              ),
+            ),
+            dioProvider.overrideWithValue(dio),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        final repo = container.read(adminRepositoryProvider);
+        final getRes = await repo.getHodDirectory();
+        expect(getRes.isOk, isTrue);
+        final dir = getRes.getOrNull!;
+        expect(dir.principalPhone, '+919845011100');
+        expect(dir.adminOfficePhone, '+918028612445');
+        expect(dir.venues, hasLength(1));
+        expect(dir.venues.first.venueId, 'ven-csc');
+        expect(dir.venues.first.hodPhone, '+919845011102');
+
+        final updatedEntry = dir.venues.first.copyWith(hodPhone: '+919845099999');
+        final putRes = await repo.updateHodDirectory(
+          venues: [updatedEntry],
+          principalPhone: '+919845077777',
+          adminOfficePhone: '+918028612499',
+        );
+        expect(putRes.isOk, isTrue);
+        expect(putRes.getOrNull!.principalPhone, '+919845077777');
+        expect(putRes.getOrNull!.venues.first.hodPhone, '+919845099999');
+      },
+    );
   });
 
   group('Track 2D — Realtime SSE & UI Integration', () {
@@ -474,7 +547,101 @@ void main() {
     );
 
     testWidgets(
-      'VenuesAdminScreen Basics tab renders Department & HOD Contact fields',
+      'BroadcastSmsPanel always shows additional phones field, validates 10-digit & E.164, and sends customPhones alongside audience',
+      (tester) async {
+        await pumpStaffScreen(
+          tester,
+          authState: superAdminAuthState(),
+          child: const BroadcastSmsPanel(),
+        );
+
+        expect(
+          find.textContaining('Additional phone numbers (optional'),
+          findsOneWidget,
+        );
+
+        // Fill title, message, and malformed phone first
+        await tester.enterText(find.byType(TextField).at(0), 'Campus Alert');
+        await tester.enterText(
+          find.byType(TextField).at(1),
+          'Power check in CS Block at 3 PM.',
+        );
+        await tester.enterText(find.byType(TextField).at(2), 'bad-phone');
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining('Invalid number: bad-phone'), findsOneWidget);
+
+        // Enter valid 10-digit and +91 numbers
+        await tester.enterText(
+          find.byType(TextField).at(2),
+          '98450 12345, +919845099999',
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('+919845012345'), findsOneWidget);
+        expect(find.text('+919845099999'), findsOneWidget);
+
+        final mainScrollable = find.byType(Scrollable).first;
+        final sendBtn = find.text('Trigger Notification & Queue SMS');
+        await tester.scrollUntilVisible(
+          sendBtn,
+          200,
+          scrollable: mainScrollable,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(sendBtn);
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining('Sent in-app to'), findsWidgets);
+        expect(find.textContaining('+919845012345'), findsWidgets);
+      },
+    );
+
+    testWidgets(
+      'BroadcastSmsPanel with showHodDirectory renders HOD & Escalation directory and saves updates',
+      (tester) async {
+        await pumpStaffScreen(
+          tester,
+          authState: superAdminAuthState(),
+          child: const BroadcastSmsPanel(showHodDirectory: true),
+        );
+
+        final mainScrollable = find.byType(Scrollable).first;
+        final heading = find.text(
+          'HOD & Escalation SMS Routing Directory (Super Admin only)',
+        );
+        await tester.scrollUntilVisible(
+          heading,
+          250,
+          scrollable: mainScrollable,
+        );
+        await tester.pumpAndSettle();
+
+        expect(heading, findsOneWidget);
+        expect(find.text('Principal Phone'), findsOneWidget);
+        expect(find.text('Admin Office Phone'), findsOneWidget);
+        expect(find.text('Main Auditorium'), findsWidgets);
+        expect(find.text('CSC Seminar Hall'), findsWidgets);
+
+        final saveBtn = find.text('Save HOD Directory');
+        await tester.scrollUntilVisible(
+          saveBtn,
+          250,
+          scrollable: mainScrollable,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(saveBtn);
+        await tester.pumpAndSettle();
+
+        expect(
+          find.textContaining('Saved HOD & escalation SMS routing directory'),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'VenuesAdminScreen Basics tab gates HOD editing strictly to Super Admin',
       (tester) async {
         await pumpStaffScreen(
           tester,
@@ -490,6 +657,37 @@ void main() {
         expect(find.text('HOD name'), findsOneWidget);
         expect(find.text('HOD mobile (E.164)'), findsOneWidget);
         expect(find.text('HOD email'), findsOneWidget);
+        expect(
+          find.text(
+            'Read-only: Managed in Super Admin -> Setup -> Notification centre',
+          ),
+          findsOneWidget,
+        );
+
+        final hodPhoneField = tester.widget<AppTextField>(
+          find.widgetWithText(AppTextField, 'HOD mobile (E.164)'),
+        );
+        expect(hodPhoneField.enabled, isFalse);
+
+        // Super Admin can edit HOD fields
+        await pumpStaffScreen(
+          tester,
+          authState: superAdminAuthState(),
+          child: const VenuesAdminScreen(),
+        );
+        await tester.tap(find.text('Basics'));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text(
+            'Read-only: Managed in Super Admin -> Setup -> Notification centre',
+          ),
+          findsNothing,
+        );
+        final superHodPhoneField = tester.widget<AppTextField>(
+          find.widgetWithText(AppTextField, 'HOD mobile (E.164)'),
+        );
+        expect(superHodPhoneField.enabled, isTrue);
       },
     );
 

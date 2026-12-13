@@ -544,3 +544,43 @@ async def test_multi_app_session_boundaries_and_refresh_app_scope(
     )
     assert renter_ok.status_code == 200
     assert renter_ok.json()["user"]["role_type"] == "renter"
+
+
+async def test_phone_otp_password_set_alias_and_local_phone_login(
+    api_client: AsyncClient,
+    fake_adapters,
+) -> None:
+    req = await api_client.post(
+        "/api/v1/auth/phone/request-otp",
+        json={"phone": "+919822224444"},
+    )
+    assert req.status_code == 200
+    sms_body = fake_adapters.sms.sent_messages[-1]["message"]
+    assert sms_body is not None
+    match = re.search(r"(\d{6})", sms_body)
+    assert match is not None
+
+    verify = await api_client.post(
+        "/api/v1/auth/phone/verify-otp",
+        json={"phone": "+919822224444", "code": match.group(1), "name": "Ekta"},
+    )
+    assert verify.status_code == 200
+    access_token = verify.json()["access_token"]
+    assert verify.json()["needs_password_setup"] is True
+
+    # Accepts both legacy "password" alias and canonical "new_password"
+    set_alias = await api_client.post(
+        "/api/v1/auth/password/set",
+        json={"password": "Ek8u7468@"},
+        headers={"Authorization": f"Bearer {access_token}"},
+    )
+    assert set_alias.status_code == 200
+
+    # Login succeeds using both normalized 10-digit phone and E.164 phone
+    for ident in ("9822224444", "+919822224444"):
+        login_res = await api_client.post(
+            "/api/v1/auth/login",
+            json={"identifier": ident, "password": "Ek8u7468@"},
+        )
+        assert login_res.status_code == 200
+        assert login_res.json()["needs_password_setup"] is False

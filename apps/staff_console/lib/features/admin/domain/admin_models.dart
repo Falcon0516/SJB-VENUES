@@ -2104,3 +2104,155 @@ class SmsQueueStatusDto {
   final int pendingCount;
   final List<SmsQueueItemDto> items;
 }
+
+@immutable
+class HodVenueEntryDto {
+  const HodVenueEntryDto({
+    required this.venueId,
+    required this.slug,
+    required this.name,
+    this.departmentCode,
+    this.hodName,
+    this.hodPhone,
+    this.hodEmail,
+  });
+
+  factory HodVenueEntryDto.fromJson(Map<String, dynamic> json) {
+    return HodVenueEntryDto(
+      venueId: (json['venue_id'] ?? json['id'] ?? '').toString(),
+      slug: (json['slug'] ?? '').toString(),
+      name: (json['name'] ?? '').toString(),
+      departmentCode: json['department_code']?.toString(),
+      hodName: json['hod_name']?.toString(),
+      hodPhone: json['hod_phone']?.toString(),
+      hodEmail: json['hod_email']?.toString(),
+    );
+  }
+
+  final String venueId;
+  final String slug;
+  final String name;
+  final String? departmentCode;
+  final String? hodName;
+  final String? hodPhone;
+  final String? hodEmail;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'venue_id': venueId,
+        'slug': slug,
+        'name': name,
+        'department_code': _cleanNullable(departmentCode),
+        'hod_name': _cleanNullable(hodName),
+        'hod_phone': _cleanNullable(hodPhone),
+        'hod_email': _cleanNullable(hodEmail),
+      };
+
+  static String? _cleanNullable(String? value) {
+    final trimmed = value?.trim();
+    if (trimmed == null || trimmed.isEmpty) return null;
+    return trimmed;
+  }
+
+  HodVenueEntryDto copyWith({
+    String? venueId,
+    String? slug,
+    String? name,
+    String? departmentCode,
+    String? hodName,
+    String? hodPhone,
+    String? hodEmail,
+  }) {
+    return HodVenueEntryDto(
+      venueId: venueId ?? this.venueId,
+      slug: slug ?? this.slug,
+      name: name ?? this.name,
+      departmentCode: departmentCode ?? this.departmentCode,
+      hodName: hodName ?? this.hodName,
+      hodPhone: hodPhone ?? this.hodPhone,
+      hodEmail: hodEmail ?? this.hodEmail,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is HodVenueEntryDto &&
+          venueId == other.venueId &&
+          slug == other.slug &&
+          name == other.name &&
+          departmentCode == other.departmentCode &&
+          hodName == other.hodName &&
+          hodPhone == other.hodPhone &&
+          hodEmail == other.hodEmail;
+
+  @override
+  int get hashCode => Object.hash(
+        venueId,
+        slug,
+        name,
+        departmentCode,
+        hodName,
+        hodPhone,
+        hodEmail,
+      );
+}
+
+@immutable
+class HodDirectoryDto {
+  const HodDirectoryDto({
+    required this.venues,
+    this.principalPhone,
+    this.adminOfficePhone,
+  });
+
+  factory HodDirectoryDto.fromJson(Map<String, dynamic> json) {
+    final rawVenues =
+        (json['venues'] as List?) ?? (json['items'] as List?) ?? const [];
+    return HodDirectoryDto(
+      venues: [
+        for (final row in rawVenues)
+          if (row is Map)
+            HodVenueEntryDto.fromJson(row.cast<String, dynamic>()),
+      ],
+      principalPhone: json['principal_phone']?.toString(),
+      adminOfficePhone: json['admin_office_phone']?.toString(),
+    );
+  }
+
+  final List<HodVenueEntryDto> venues;
+  final String? principalPhone;
+  final String? adminOfficePhone;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'venues': [for (final v in venues) v.toJson()],
+        'principal_phone': HodVenueEntryDto._cleanNullable(principalPhone),
+        'admin_office_phone': HodVenueEntryDto._cleanNullable(adminOfficePhone),
+      };
+
+  HodDirectoryDto copyWith({
+    List<HodVenueEntryDto>? venues,
+    String? principalPhone,
+    String? adminOfficePhone,
+  }) {
+    return HodDirectoryDto(
+      venues: venues ?? this.venues,
+      principalPhone: principalPhone ?? this.principalPhone,
+      adminOfficePhone: adminOfficePhone ?? this.adminOfficePhone,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is HodDirectoryDto &&
+          listEquals(venues, other.venues) &&
+          principalPhone == other.principalPhone &&
+          adminOfficePhone == other.adminOfficePhone;
+
+  @override
+  int get hashCode => Object.hash(
+        Object.hashAll(venues),
+        principalPhone,
+        adminOfficePhone,
+      );
+}

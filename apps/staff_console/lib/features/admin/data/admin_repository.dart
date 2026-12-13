@@ -219,6 +219,14 @@ abstract interface class AdminRepository {
   Future<Result<List<BroadcastRecord>, AppFailure>> listBroadcasts();
 
   Future<Result<SmsQueueStatusDto, AppFailure>> getSmsQueueStatus();
+
+  Future<Result<HodDirectoryDto, AppFailure>> getHodDirectory();
+
+  Future<Result<HodDirectoryDto, AppFailure>> updateHodDirectory({
+    required List<HodVenueEntryDto> venues,
+    String? principalPhone,
+    String? adminOfficePhone,
+  });
 }
 
 class AdminApiRepository implements AdminRepository {
@@ -1919,6 +1927,50 @@ class AdminApiRepository implements AdminRepository {
     });
   }
 
+  @override
+  Future<Result<HodDirectoryDto, AppFailure>> getHodDirectory() async {
+    if (_useFakeApi) return Result.ok(_fake.getHodDirectory());
+    return _guard(() async {
+      final client = _ref.read(dioProvider);
+      final resp = await client.get<dynamic>(
+        _v1(client, '/staff/notifications/hod-directory'),
+      );
+      final data = (resp.data as Map?)?.cast<String, dynamic>() ?? const {};
+      return HodDirectoryDto.fromJson(data);
+    });
+  }
+
+  @override
+  Future<Result<HodDirectoryDto, AppFailure>> updateHodDirectory({
+    required List<HodVenueEntryDto> venues,
+    String? principalPhone,
+    String? adminOfficePhone,
+  }) async {
+    if (_useFakeApi) {
+      return Result.ok(
+        _fake.updateHodDirectory(
+          venues: venues,
+          principalPhone: principalPhone,
+          adminOfficePhone: adminOfficePhone,
+        ),
+      );
+    }
+    return _guard(() async {
+      final client = _ref.read(dioProvider);
+      final payload = HodDirectoryDto(
+        venues: venues,
+        principalPhone: principalPhone,
+        adminOfficePhone: adminOfficePhone,
+      ).toJson();
+      final resp = await client.put<dynamic>(
+        _v1(client, '/staff/notifications/hod-directory'),
+        data: payload,
+      );
+      final data = (resp.data as Map?)?.cast<String, dynamic>() ?? const {};
+      return HodDirectoryDto.fromJson(data);
+    });
+  }
+
   DynamicFormSchema _schemaFromJson(FormKey key, Map<String, dynamic> json) {
     final sectionsRaw = (json['sections'] as List?) ?? const [];
     return DynamicFormSchema(
@@ -1996,6 +2048,8 @@ class _FakeAdminStore {
   late List<BroadcastRecord> _broadcasts;
   late List<SmsQueueItemDto> _smsQueue;
   int _sentTodayCount = 4;
+  String? _principalPhone = '+919845011100';
+  String? _adminOfficePhone = '+918028612445';
 
   List<ApprovalPolicySummary> get policies => List.unmodifiable(_policies);
   List<AdminVenueItem> get venues => List.unmodifiable(_venues);
@@ -3529,6 +3583,15 @@ class _FakeAdminStore {
             ('Venue Coordinator', '+918028612448'),
           ]);
       }
+      if (audience != BroadcastAudience.customPhones && customPhones.isNotEmpty) {
+        final seen = targets.map((t) => t.$2).toSet();
+        for (var i = 0; i < customPhones.length; i++) {
+          final phone = customPhones[i];
+          if (seen.add(phone)) {
+            targets.add(('Custom #${i + 1}', phone));
+          }
+        }
+      }
       for (var i = 0; i < targets.length; i++) {
         final t = targets[i];
         _smsQueue = [
@@ -3599,5 +3662,86 @@ class _FakeAdminStore {
       pendingCount: pendingCount,
       items: List.unmodifiable(_smsQueue.take(20)),
     );
+  }
+
+  HodDirectoryDto getHodDirectory() {
+    return HodDirectoryDto(
+      venues: [
+        for (final v in _venues)
+          HodVenueEntryDto(
+            venueId: v.id,
+            slug: v.slug,
+            name: v.name,
+            departmentCode: v.departmentCode,
+            hodName: v.hodName,
+            hodPhone: v.hodPhone,
+            hodEmail: v.hodEmail,
+          ),
+      ],
+      principalPhone: _principalPhone,
+      adminOfficePhone: _adminOfficePhone,
+    );
+  }
+
+  HodDirectoryDto updateHodDirectory({
+    required List<HodVenueEntryDto> venues,
+    String? principalPhone,
+    String? adminOfficePhone,
+  }) {
+    String? normalizeOptional(String? raw) {
+      final trimmed = raw?.trim();
+      return (trimmed == null || trimmed.isEmpty) ? null : trimmed;
+    }
+
+    _principalPhone = normalizeOptional(principalPhone);
+    _adminOfficePhone = normalizeOptional(adminOfficePhone);
+
+    final byId = {for (final entry in venues) entry.venueId: entry};
+    _venues = [
+      for (final v in _venues)
+        if (byId.containsKey(v.id))
+          AdminVenueItem(
+            id: v.id,
+            slug: v.slug,
+            name: v.name,
+            category: v.category,
+            capacity: v.capacity,
+            locationText: v.locationText,
+            description: v.description,
+            rulesText: v.rulesText,
+            bookingMode: v.bookingMode,
+            approvalPolicyId: v.approvalPolicyId,
+            status: v.status,
+            bufferMinutes: v.bufferMinutes,
+            minLeadHours: v.minLeadHours,
+            maxAdvanceDays: v.maxAdvanceDays,
+            maxDurationHours: v.maxDurationHours,
+            cleaningFeePaise: v.cleaningFeePaise,
+            operatingDays: v.operatingDays,
+            facilityIds: v.facilityIds,
+            media: v.media,
+            addonOffers: v.addonOffers,
+            seatingLayoutsSummary: v.seatingLayoutsSummary,
+            inFlightRequestsCount: v.inFlightRequestsCount,
+            hourlyRatePaise: v.hourlyRatePaise,
+            halfDayRatePaise: v.halfDayRatePaise,
+            fullDayRatePaise: v.fullDayRatePaise,
+            publishedVersion: v.publishedVersion,
+            hasPendingDraft: v.hasPendingDraft,
+            lastChangedBy: v.lastChangedBy,
+            lastChangedRelative: v.lastChangedRelative,
+            tags: v.tags,
+            videoUrl: v.videoUrl,
+            tour360Url: v.tour360Url,
+            sortOrder: v.sortOrder,
+            departmentCode: normalizeOptional(byId[v.id]!.departmentCode),
+            hodName: normalizeOptional(byId[v.id]!.hodName),
+            hodPhone: normalizeOptional(byId[v.id]!.hodPhone),
+            hodEmail: normalizeOptional(byId[v.id]!.hodEmail),
+          )
+        else
+          v,
+    ];
+    return getHodDirectory();
   }
 }

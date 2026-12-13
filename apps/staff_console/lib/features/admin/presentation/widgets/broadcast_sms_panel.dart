@@ -10,10 +10,12 @@ import 'package:staff_console/features/admin/presentation/admin_providers.dart';
 /// Principal Custom Notification & Queued SMS Composer + Live Termux SMS Queue Monitor.
 class BroadcastSmsPanel extends ConsumerStatefulWidget {
   const BroadcastSmsPanel({
+    this.showHodDirectory = false,
     this.autoRefreshInterval = const Duration(seconds: 4),
     super.key,
   });
 
+  final bool showHodDirectory;
   final Duration autoRefreshInterval;
 
   @override
@@ -57,16 +59,39 @@ class _BroadcastSmsPanelState extends ConsumerState<BroadcastSmsPanel> {
     super.dispose();
   }
 
-  List<String> _parseCustomPhones(String raw) {
-    return raw
+  _ParsedPhoneList _parseAndValidatePhones(String raw) {
+    final tokens = raw
         .split(RegExp(r'[,\n;]+'))
         .map((s) => s.trim())
-        .where((s) => s.isNotEmpty)
-        .toList(growable: false);
+        .where((s) => s.isNotEmpty);
+    final normalized = <String>[];
+    final seen = <String>{};
+    final invalid = <String>[];
+    for (final token in tokens) {
+      final result = _normalizePhone(token);
+      if (result == null) {
+        invalid.add(token);
+      } else if (seen.add(result)) {
+        normalized.add(result);
+      }
+    }
+    return _ParsedPhoneList(
+      normalized: normalized,
+      invalidEntries: invalid,
+    );
   }
 
-  bool _isValidE164OrDigits(String phone) =>
-      RegExp(r'^\+?\d{10,15}$').hasMatch(phone);
+  static String? _normalizePhone(String raw) {
+    final cleaned = raw.trim().replaceAll(RegExp(r'[\s\-()]'), '');
+    if (cleaned.isEmpty) return null;
+    if (RegExp(r'^\d{10}$').hasMatch(cleaned)) {
+      return '+91$cleaned';
+    }
+    if (RegExp(r'^\+[1-9]\d{7,14}$').hasMatch(cleaned)) {
+      return cleaned;
+    }
+    return null;
+  }
 
   Future<void> _previewSms() async {
     final title = _titleCtrl.text.trim();
@@ -124,24 +149,21 @@ class _BroadcastSmsPanelState extends ConsumerState<BroadcastSmsPanel> {
         return;
       }
     }
-    final customPhones = _audience == BroadcastAudience.customPhones
-        ? _parseCustomPhones(_customPhonesCtrl.text)
-        : const <String>[];
-    if (_audience == BroadcastAudience.customPhones) {
-      if (customPhones.isEmpty) {
-        setState(() {
-          _validationError = 'Enter at least one E.164 phone number.';
-        });
-        return;
-      }
-      final invalid = customPhones.where((p) => !_isValidE164OrDigits(p)).toList();
-      if (invalid.isNotEmpty) {
-        setState(() {
-          _validationError =
-              'Invalid phone format: ${invalid.first}. Use E.164 like +919845011102.';
-        });
-        return;
-      }
+    final phoneParse = _parseAndValidatePhones(_customPhonesCtrl.text);
+    if (phoneParse.invalidEntries.isNotEmpty) {
+      setState(() {
+        _validationError =
+            'Invalid phone format: ${phoneParse.invalidEntries.first}. Use 10-digit (9845012345) or E.164 (+919845099999).';
+      });
+      return;
+    }
+    if (_audience == BroadcastAudience.customPhones &&
+        phoneParse.normalized.isEmpty) {
+      setState(() {
+        _validationError =
+            'Enter at least one 10-digit or E.164 phone number.';
+      });
+      return;
     }
 
     setState(() {
@@ -154,7 +176,7 @@ class _BroadcastSmsPanelState extends ConsumerState<BroadcastSmsPanel> {
           message: message,
           audience: _audience,
           venueId: venueId,
-          customPhones: customPhones,
+          customPhones: phoneParse.normalized,
           sendInApp: _sendInApp,
           sendSms: _sendSms,
           optimizeSmsWithAi: _optimizeWithAi,
@@ -233,6 +255,10 @@ class _BroadcastSmsPanelState extends ConsumerState<BroadcastSmsPanel> {
           SizedBox(height: s.lg),
           monitorColumn,
         ],
+        if (widget.showHodDirectory) ...[
+          SizedBox(height: s.lg),
+          const _HodDirectorySection(),
+        ],
       ],
     );
   }
@@ -245,7 +271,11 @@ class _BroadcastSmsPanelState extends ConsumerState<BroadcastSmsPanel> {
     final s = context.space;
     final t = context.text;
     final selectedVenue = _resolveSelectedVenue(venues);
-    final parsedPhones = _parseCustomPhones(_customPhonesCtrl.text);
+    final phoneParse = _parseAndValidatePhones(_customPhonesCtrl.text);
+    final isCustomPrimary = _audience == BroadcastAudience.customPhones;
+    final phoneInlineError = phoneParse.invalidEntries.isNotEmpty
+        ? 'Invalid number: ${phoneParse.invalidEntries.first}. Use 10-digit (9845012345) or E.164 (+919845099999).'
+        : null;
 
     return LinenCard(
       child: Column(
@@ -355,17 +385,35 @@ class _BroadcastSmsPanelState extends ConsumerState<BroadcastSmsPanel> {
                 onChanged: (val) => setState(() => _selectedVenueId = val),
               ),
           ],
-          if (_audience == BroadcastAudience.customPhones) ...[
-            SizedBox(height: s.sm),
-            AppTextArea(
-              controller: _customPhonesCtrl,
-              label: 'Custom E.164 phone numbers',
-              hintText: '+919845011102, +919880012345',
-              helperText:
-                  'Comma or newline separated (${parsedPhones.length} recipient${parsedPhones.length == 1 ? '' : 's'})',
-              minLines: 2,
-              maxLines: 4,
-              onChanged: (_) => setState(() => _validationError = null),
+          SizedBox(height: s.sm),
+          AppTextArea(
+            controller: _customPhonesCtrl,
+            label: isCustomPrimary
+                ? 'Custom phone numbers (10-digit or +91, comma or newline separated)'
+                : 'Additional phone numbers (optional — 10-digit or +91, comma or newline separated)',
+            hintText: '9845012345, +919845099999',
+            requiredField: isCustomPrimary,
+            errorText: phoneInlineError,
+            helperText: isCustomPrimary
+                ? 'Primary SMS recipients (${phoneParse.normalized.length} valid)'
+                : 'These numbers will also receive the SMS alongside ${_audience.label} (${phoneParse.normalized.length} additional)',
+            minLines: 2,
+            maxLines: 4,
+            onChanged: (_) => setState(() => _validationError = null),
+          ),
+          if (phoneParse.normalized.isNotEmpty) ...[
+            SizedBox(height: s.xs),
+            Wrap(
+              spacing: s.xs,
+              runSpacing: s.xs,
+              children: [
+                for (final phone in phoneParse.normalized)
+                  StatusPill(
+                    label: phone,
+                    tone: StatusTone.info,
+                    icon: AppIcons.phone,
+                  ),
+              ],
             ),
           ],
           SizedBox(height: s.md),
@@ -817,6 +865,377 @@ class _SmsQueueItemTile extends StatelessWidget {
               style: t.caption.withColor(c.dangerInk),
             ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+class _ParsedPhoneList {
+  const _ParsedPhoneList({
+    required this.normalized,
+    required this.invalidEntries,
+  });
+
+  final List<String> normalized;
+  final List<String> invalidEntries;
+}
+
+class _HodVenueControllers {
+  _HodVenueControllers({
+    required this.venue,
+    required this.deptCode,
+    required this.hodName,
+    required this.hodPhone,
+    required this.hodEmail,
+  });
+
+  final HodVenueEntryDto venue;
+  final TextEditingController deptCode;
+  final TextEditingController hodName;
+  final TextEditingController hodPhone;
+  final TextEditingController hodEmail;
+
+  void dispose() {
+    deptCode.dispose();
+    hodName.dispose();
+    hodPhone.dispose();
+    hodEmail.dispose();
+  }
+}
+
+class _HodDirectorySection extends ConsumerStatefulWidget {
+  const _HodDirectorySection();
+
+  @override
+  ConsumerState<_HodDirectorySection> createState() =>
+      _HodDirectorySectionState();
+}
+
+class _HodDirectorySectionState extends ConsumerState<_HodDirectorySection> {
+  final TextEditingController _principalPhoneCtrl = TextEditingController();
+  final TextEditingController _adminOfficePhoneCtrl = TextEditingController();
+  final List<_HodVenueControllers> _venueRows = [];
+  HodDirectoryDto? _syncedDirectory;
+  bool _isSaving = false;
+  String? _saveMessage;
+  String? _errorMessage;
+
+  @override
+  void dispose() {
+    _principalPhoneCtrl.dispose();
+    _adminOfficePhoneCtrl.dispose();
+    for (final row in _venueRows) {
+      row.dispose();
+    }
+    super.dispose();
+  }
+
+  void _syncFromDirectory(HodDirectoryDto dir) {
+    if (_syncedDirectory == dir) return;
+    _syncedDirectory = dir;
+    _principalPhoneCtrl.text = dir.principalPhone ?? '';
+    _adminOfficePhoneCtrl.text = dir.adminOfficePhone ?? '';
+    for (final row in _venueRows) {
+      row.dispose();
+    }
+    _venueRows
+      ..clear()
+      ..addAll([
+        for (final v in dir.venues)
+          _HodVenueControllers(
+            venue: v,
+            deptCode: TextEditingController(text: v.departmentCode ?? ''),
+            hodName: TextEditingController(text: v.hodName ?? ''),
+            hodPhone: TextEditingController(text: v.hodPhone ?? ''),
+            hodEmail: TextEditingController(text: v.hodEmail ?? ''),
+          ),
+      ]);
+  }
+
+  String? _optionalPhoneError(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return null;
+    if (_BroadcastSmsPanelState._normalizePhone(trimmed) == null) {
+      return 'Use 10-digit (9845012345) or E.164 (+919845099999)';
+    }
+    return null;
+  }
+
+  String? _normalizeOptionalPhone(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return null;
+    return _BroadcastSmsPanelState._normalizePhone(trimmed) ?? trimmed;
+  }
+
+  Future<void> _saveDirectory() async {
+    final principalErr = _optionalPhoneError(_principalPhoneCtrl.text);
+    final adminErr = _optionalPhoneError(_adminOfficePhoneCtrl.text);
+    if (principalErr != null) {
+      setState(() {
+        _errorMessage = 'Invalid Principal Phone: $principalErr';
+        _saveMessage = null;
+      });
+      return;
+    }
+    if (adminErr != null) {
+      setState(() {
+        _errorMessage = 'Invalid Admin Office Phone: $adminErr';
+        _saveMessage = null;
+      });
+      return;
+    }
+    for (final row in _venueRows) {
+      final err = _optionalPhoneError(row.hodPhone.text);
+      if (err != null) {
+        setState(() {
+          _errorMessage = 'Invalid HOD Phone for ${row.venue.name}: $err';
+          _saveMessage = null;
+        });
+        return;
+      }
+    }
+
+    setState(() {
+      _isSaving = true;
+      _errorMessage = null;
+      _saveMessage = null;
+    });
+
+    final updatedVenues = [
+      for (final row in _venueRows)
+        row.venue.copyWith(
+          departmentCode: row.deptCode.text.trim(),
+          hodName: row.hodName.text.trim(),
+          hodPhone: _normalizeOptionalPhone(row.hodPhone.text) ?? '',
+          hodEmail: row.hodEmail.text.trim(),
+        ),
+    ];
+
+    final res = await ref.read(adminRepositoryProvider).updateHodDirectory(
+          venues: updatedVenues,
+          principalPhone: _normalizeOptionalPhone(_principalPhoneCtrl.text),
+          adminOfficePhone:
+              _normalizeOptionalPhone(_adminOfficePhoneCtrl.text),
+        );
+    if (!mounted) return;
+    setState(() => _isSaving = false);
+
+    res.fold(
+      ok: (saved) {
+        setState(() {
+          _syncedDirectory = null;
+          _syncFromDirectory(saved);
+          _saveMessage =
+              'Saved HOD & escalation SMS routing directory (${saved.venues.length} venues).';
+        });
+        ref
+          ..invalidate(adminHodDirectoryProvider)
+          ..invalidate(adminVenuesProvider);
+        AppToast.show(
+          context,
+          message: 'HOD & escalation directory saved.',
+          tone: AppToastTone.success,
+        );
+      },
+      err: (f) {
+        setState(() => _errorMessage = f.message);
+        AppToast.show(
+          context,
+          message: f.message,
+          tone: AppToastTone.danger,
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final s = context.space;
+    final t = context.text;
+    final dirAsync = ref.watch(adminHodDirectoryProvider);
+
+    return LinenCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              AppIcon(AppIcons.shieldCheck, size: 18, color: c.brassInk),
+              SizedBox(width: s.xs),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'HOD & Escalation SMS Routing Directory (Super Admin only)',
+                      style: t.h3,
+                    ),
+                    Text(
+                      'Booking alerts, escalations, and HOD broadcasts route to these configured numbers.',
+                      style: t.caption.withColor(c.inkMuted),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: s.md),
+          dirAsync.when(
+            loading: () => const Column(
+              children: [
+                AppSkeletonLine(height: 22),
+                SizedBox(height: 10),
+                AppSkeletonLine(height: 56),
+              ],
+            ),
+            error: (err, _) => ErrorStateView(
+              failure: err is AppFailure ? err : null,
+              message: 'Unable to load HOD & escalation directory.',
+              onRetry: () => ref.invalidate(adminHodDirectoryProvider),
+            ),
+            data: (dir) {
+              _syncFromDirectory(dir);
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (_saveMessage != null) ...[
+                    _ConfirmationBanner(
+                      message: _saveMessage!,
+                      onDismiss: () => setState(() => _saveMessage = null),
+                    ),
+                    SizedBox(height: s.md),
+                  ],
+                  if (_errorMessage != null) ...[
+                    Container(
+                      padding: EdgeInsets.all(s.sm),
+                      decoration: BoxDecoration(
+                        color: c.dangerSoft,
+                        borderRadius: context.radii.smBorder,
+                        border: Border.all(color: c.dangerInk),
+                      ),
+                      child: Row(
+                        children: [
+                          AppIcon(AppIcons.alert, size: 16, color: c.dangerInk),
+                          SizedBox(width: s.xs),
+                          Expanded(
+                            child: Text(
+                              _errorMessage!,
+                              style: t.caption.semibold.withColor(c.dangerInk),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    SizedBox(height: s.md),
+                  ],
+                  ResponsiveGrid(
+                    expandedColumns: 2,
+                    children: [
+                      AppTextField(
+                        controller: _principalPhoneCtrl,
+                        label: 'Principal Phone',
+                        hintText: '9845011100 or +919845011100',
+                        prefixIcon: AppIcons.phone,
+                        keyboardType: TextInputType.phone,
+                        errorText:
+                            _optionalPhoneError(_principalPhoneCtrl.text),
+                        onChanged: (_) => setState(() => _errorMessage = null),
+                      ),
+                      AppTextField(
+                        controller: _adminOfficePhoneCtrl,
+                        label: 'Admin Office Phone',
+                        hintText: '8028612445 or +918028612445',
+                        prefixIcon: AppIcons.phone,
+                        keyboardType: TextInputType.phone,
+                        errorText:
+                            _optionalPhoneError(_adminOfficePhoneCtrl.text),
+                        onChanged: (_) => setState(() => _errorMessage = null),
+                      ),
+                    ],
+                  ),
+                  SizedBox(height: s.md),
+                  Divider(color: c.line, height: 1),
+                  SizedBox(height: s.md),
+                  for (final row in _venueRows) ...[
+                    Container(
+                      padding: EdgeInsets.all(s.md),
+                      decoration: BoxDecoration(
+                        color: c.ivory100,
+                        borderRadius: context.radii.mdBorder,
+                        border: Border.all(color: c.line),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  row.venue.name,
+                                  style: t.body.semibold,
+                                ),
+                              ),
+                              StatusPill(
+                                label: row.venue.slug,
+                                tone: StatusTone.neutral,
+                              ),
+                            ],
+                          ),
+                          SizedBox(height: s.sm),
+                          ResponsiveGrid(
+                            expandedColumns: 2,
+                            children: [
+                              AppTextField(
+                                controller: row.deptCode,
+                                label: 'Dept Code',
+                                hintText: 'e.g. CSE, ADMIN',
+                              ),
+                              AppTextField(
+                                controller: row.hodName,
+                                label: 'HOD Name',
+                                hintText: 'e.g. Dr. Kavitha S.',
+                              ),
+                              AppTextField(
+                                controller: row.hodPhone,
+                                label: 'HOD Phone (10-digit or +91)',
+                                hintText: '9845011102 or +919845011102',
+                                prefixIcon: AppIcons.phone,
+                                keyboardType: TextInputType.phone,
+                                errorText:
+                                    _optionalPhoneError(row.hodPhone.text),
+                                onChanged: (_) =>
+                                    setState(() => _errorMessage = null),
+                              ),
+                              AppTextField(
+                                controller: row.hodEmail,
+                                label: 'HOD Email',
+                                hintText: 'hod.cse@sjbit.edu.in',
+                                prefixIcon: AppIcons.mail,
+                                keyboardType: TextInputType.emailAddress,
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    SizedBox(height: s.sm),
+                  ],
+                  SizedBox(height: s.sm),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: AppPrimaryButton(
+                      label: 'Save HOD Directory',
+                      leadingIcon: AppIcons.checkCircle,
+                      isLoading: _isSaving,
+                      onPressed: _saveDirectory,
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
         ],
       ),
     );

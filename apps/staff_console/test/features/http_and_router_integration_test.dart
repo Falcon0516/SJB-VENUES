@@ -796,6 +796,15 @@ void main() {
       router.go('/setup');
       await tester.pumpAndSettle();
       expect(find.byType(SetupHubScreen), findsOneWidget);
+
+      router.go('/setup?tab=notification_centre');
+      await tester.pumpAndSettle();
+      expect(find.byType(SetupHubScreen), findsOneWidget);
+      expect(find.text('Broadcast & Termux SMS Queue'), findsOneWidget);
+
+      router.go('/setup?tab=hod');
+      await tester.pumpAndSettle();
+      expect(find.text('Broadcast & Termux SMS Queue'), findsOneWidget);
     });
   });
 }

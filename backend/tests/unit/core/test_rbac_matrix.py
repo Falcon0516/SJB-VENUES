@@ -424,6 +424,7 @@ async def test_protected_staff_routes_require_staff_and_permissions(
     renter_token = renter_login.json()["access_token"]
 
     super_token = await _staff_token(api_client, "super@sjbit.local", "SjbSuper@2026!")
+    admin_token = await _staff_token(api_client, "admin@sjbit.local", "SjbAdmin@2026!")
     finance_token = await _staff_token(api_client, "finance@sjbit.local", "SjbFinance@2026!")
 
     # Coordinator lacks finance, reports, priority, approval, override, and cancel permissions.
@@ -531,6 +532,8 @@ async def test_protected_staff_routes_require_staff_and_permissions(
         ("POST", "/api/v1/staff/notifications/broadcast", "/api/v1/staff/notifications/broadcast", {"title": "Alert", "message": "Notice text", "audience": "hods", "send_in_app": False, "send_sms": False}, super_token, coord_token),
         ("GET", "/api/v1/staff/notifications/broadcasts", "/api/v1/staff/notifications/broadcasts", None, super_token, coord_token),
         ("GET", "/api/v1/staff/notifications/sms-queue", "/api/v1/staff/notifications/sms-queue", None, super_token, coord_token),
+        ("GET", "/api/v1/staff/notifications/hod-directory", "/api/v1/staff/notifications/hod-directory", None, super_token, admin_token),
+        ("PUT", "/api/v1/staff/notifications/hod-directory", "/api/v1/staff/notifications/hod-directory", {"venues": []}, super_token, admin_token),
         # Any authenticated staff routes (no granular permission beyond staff identity)
         ("GET", "/api/v1/staff/notifications", "/api/v1/staff/notifications", None, coord_token, None),
         ("GET", "/api/v1/staff/notifications/unread-count", "/api/v1/staff/notifications/unread-count", None, coord_token, None),
@@ -573,3 +576,16 @@ async def test_protected_staff_routes_require_staff_and_permissions(
         )
         assert allowed_resp.status_code not in {401, 403}, (method, path, allowed_resp.text)
         assert allowed_resp.status_code < 500, (method, path, allowed_resp.status_code, allowed_resp.text)
+
+    for denied_tok in (admin_token, coord_token, finance_token):
+        r_get = await api_client.get(
+            "/api/v1/staff/notifications/hod-directory",
+            headers={"Authorization": f"Bearer {denied_tok}"},
+        )
+        assert r_get.status_code == 403, r_get.text
+        r_put = await api_client.put(
+            "/api/v1/staff/notifications/hod-directory",
+            json={"venues": []},
+            headers={"Authorization": f"Bearer {denied_tok}"},
+        )
+        assert r_put.status_code == 403, r_put.text
