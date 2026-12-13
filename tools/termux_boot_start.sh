@@ -1,17 +1,20 @@
 #!/data/data/com.termux/files/usr/bin/bash
 set -euo pipefail
 
-# Idempotent Termux startup / Termux:Boot script for SJB Venue Hub SMS gateway.
-# Ensures wake lock is acquired and gateway is listening on port 8080.
+# Idempotent Termux startup / Termux:Boot script for SJB Venue Hub SMS relay.
+# Keeps wake-lock active, ensures sshd runs on :8022, and runs outbound WebSocket relay.
 
 GATEWAY_DIR="${GATEWAY_DIR:-$HOME/sjb-sms-gateway}"
 ENV_FILE="${ENV_FILE:-$HOME/.termux-sms.env}"
 LOG_FILE="${LOG_FILE:-$HOME/termux-sms-gateway.log}"
 PID_FILE="${PID_FILE:-$HOME/.termux-sms-gateway.pid}"
-PORT="${TERMUX_SMS_PORT:-8080}"
 
 if command -v termux-wake-lock >/dev/null 2>&1; then
   termux-wake-lock || true
+fi
+
+if command -v sshd >/dev/null 2>&1 && ! pgrep -x sshd >/dev/null 2>&1; then
+  sshd || true
 fi
 
 if [[ -f "$ENV_FILE" ]]; then
@@ -33,10 +36,11 @@ if [[ -f "$PID_FILE" ]]; then
   fi
 fi
 
-if command -v curl >/dev/null 2>&1 && curl -sf "http://127.0.0.1:${PORT}/healthz" >/dev/null 2>&1; then
-  exit 0
+TARGET_SCRIPT="termux_sms_relay.py"
+if [[ "${TERMUX_MODE:-ws_relay}" == "http" ]]; then
+  TARGET_SCRIPT="termux_sms_gateway.py"
 fi
 
 cd "$GATEWAY_DIR"
-nohup python termux_sms_gateway.py >>"$LOG_FILE" 2>&1 </dev/null &
+nohup python "$TARGET_SCRIPT" >>"$LOG_FILE" 2>&1 </dev/null &
 echo $! >"$PID_FILE"

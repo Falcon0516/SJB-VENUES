@@ -25,6 +25,7 @@ class SMSProviderType(StrEnum):
     TWILIO = "twilio"
     WEBHOOK = "webhook"
     TERMUX = "termux"
+    WS_RELAY = "ws_relay"
 
 
 class EmailProviderType(StrEnum):

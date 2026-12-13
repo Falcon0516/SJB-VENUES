@@ -33,6 +33,9 @@ SMS_FIFO_QUEUE_KEY = "sms:fifo_queue"
 SMS_DRAIN_LOCK_KEY = "sms:drain:lock"
 SMS_LAST_SENT_AT_KEY = "sms:last_sent_at"
 SMS_PROCESSING_KEY = "sms:processing"
+SMS_WAKEUP_CHANNEL = "sms:wakeup"
+SMS_WS_ONLINE_KEY = "sms:ws_gateway:online"
+SMS_OTP_RESULT_PREFIX = "sms:otp_result:"
 
 _LOCK_TTL_SECONDS = 60
 _MAX_SMS_ATTEMPTS = 3
@@ -62,6 +65,7 @@ async def enqueue_sms_delivery(
     recipient_label: str | None = None,
     priority: bool = False,
     attempt: int = 1,
+    result_key: str | None = None,
 ) -> int:
     """Push a formatted SMS delivery item onto the priority OTP or standard FIFO queue."""
     queue_key = SMS_OTP_QUEUE_KEY if priority else SMS_FIFO_QUEUE_KEY
@@ -73,17 +77,27 @@ async def enqueue_sms_delivery(
             "recipient_label": recipient_label,
             "priority": priority,
             "attempt": int(attempt),
+            "result_key": result_key,
             "enqueued_at": utc_now().isoformat(),
         },
         separators=(",", ":"),
     )
     depth = await cast(Awaitable[int], redis.rpush(queue_key, payload))
+    with suppress(Exception):
+        await redis.publish(SMS_WAKEUP_CHANNEL, "1")
     return int(depth)
 
 
 async def trigger_sms_drain(settings: Settings | None = None) -> None:
-    """Best-effort enqueue of ARQ `drain_sms_queue_job` without blocking API callers."""
+    """Best-effort wake up WS relay or enqueue ARQ `drain_sms_queue_job`."""
     cfg = settings or get_settings()
+    if cfg.sms_provider == SMSProviderType.WS_RELAY:
+        try:
+            r = get_redis_client()
+            await r.publish(SMS_WAKEUP_CHANNEL, "1")
+        except Exception:
+            logger.debug("sms_ws_wakeup_skipped")
+        return
     try:
         from arq import create_pool
         from arq.connections import RedisSettings
@@ -142,6 +156,10 @@ async def drain_sms_queue_job(
     t0 = time.monotonic()
     target_settings = settings or get_settings()
     target_redis = redis or get_redis_client()
+    if target_settings.sms_provider == SMSProviderType.WS_RELAY and adapters is None:
+        with suppress(Exception):
+            await target_redis.publish(SMS_WAKEUP_CHANNEL, "1")
+        return {"sent": 0, "failed": 0, "requeued": 0, "skipped": 0}
     target_adapters = adapters or get_adapters()
 
     lock_token = secrets.token_hex(12)
@@ -413,10 +431,16 @@ async def sweep_queued_sms_job(
     return recovered
 
 
-async def _probe_gateway_health(settings: Settings) -> tuple[bool, str]:
+async def _probe_gateway_health(settings: Settings, redis: Redis | None = None) -> tuple[bool, str]:
     provider = settings.sms_provider
     if provider == SMSProviderType.CONSOLE:
         return True, "console_dev"
+    if provider == SMSProviderType.WS_RELAY:
+        if not settings.sms_provider_api_key.strip():
+            return False, "unconfigured"
+        if redis is not None and await redis.get(SMS_WS_ONLINE_KEY):
+            return True, "ws_connected"
+        return False, "ws_disconnected"
     if provider in {SMSProviderType.MSG91, SMSProviderType.TWILIO}:
         configured = bool(settings.sms_provider_api_key.strip())
         return configured, "configured" if configured else "unconfigured"
@@ -456,7 +480,7 @@ async def get_sms_queue_status(
     else:
         gateway_configured = bool(settings.sms_provider_api_key.strip())
 
-    gateway_healthy, gateway_status = await _probe_gateway_health(settings)
+    gateway_healthy, gateway_status = await _probe_gateway_health(settings, redis)
     otp_depth = int(await cast(Awaitable[int], redis.llen(SMS_OTP_QUEUE_KEY)))
     fifo_depth = int(await cast(Awaitable[int], redis.llen(SMS_FIFO_QUEUE_KEY)))
     daily_sent_count = int(await redis.get(sms_daily_count_key()) or 0)

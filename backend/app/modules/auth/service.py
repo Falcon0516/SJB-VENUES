@@ -2,8 +2,9 @@
 
 import json
 import uuid
+from collections.abc import Awaitable
 from datetime import timedelta
-from typing import Literal
+from typing import Any, Literal, cast
 
 from fastapi import status
 from redis.asyncio import Redis
@@ -26,6 +27,7 @@ from app.core.enums import (
     NotificationChannel,
     NotificationDeliveryStatus,
     RenterType,
+    SMSProviderType,
     UserRoleType,
 )
 from app.core.errors import AppError
@@ -73,7 +75,12 @@ from app.modules.invoices.tax import INDIAN_STATE_CODES
 from app.modules.media.processor import ALLOWED_IMAGE_MIMES, process_image_to_storage
 from app.modules.media.schemas import MediaPresignResponse
 from app.modules.notifications.hod_resolver import normalize_e164_phone
-from app.workers.jobs.sms_queue import SMS_LAST_SENT_AT_KEY, sms_daily_count_key
+from app.workers.jobs.sms_queue import (
+    SMS_LAST_SENT_AT_KEY,
+    SMS_OTP_RESULT_PREFIX,
+    enqueue_sms_delivery,
+    sms_daily_count_key,
+)
 
 OTP_TTL_SECONDS = 5 * 60
 OTP_RESEND_COOLDOWN_SECONDS = 30
@@ -455,8 +462,12 @@ async def request_phone_otp(
     db: AsyncSession | None = None,
     settings: Settings | None = None,
 ) -> None:
+    import json
     import time
 
+    from app.modules.notifications.sms_gateway_ws import is_ws_gateway_online
+
+    cfg = settings or get_settings()
     clean_phone = normalize_e164_phone(phone) or phone.strip()
     code = await _store_and_limit_otp(
         redis, channel="phone", subject=clean_phone, client_ip=client_ip
@@ -475,7 +486,72 @@ async def request_phone_otp(
             status=NotificationDeliveryStatus.QUEUED.value,
         )
         db.add(log_row)
-        await db.flush()
+        await db.commit()
+
+    if cfg.sms_provider == SMSProviderType.WS_RELAY:
+        online, _meta = await is_ws_gateway_online(redis)
+        if not online:
+            if cfg.app_env == AppEnv.LOCAL and clean_phone in SEEDED_DEMO_PHONES:
+                if log_row is not None and db is not None:
+                    log_row.status = NotificationDeliveryStatus.SKIPPED.value
+                    log_row.error_message = "WS SMS relay offline (seeded demo OTP bypass active)."
+                    await db.commit()
+                return
+            if log_row is not None and db is not None:
+                log_row.status = NotificationDeliveryStatus.FAILED.value
+                log_row.error_message = "Phone SMS relay is offline."
+                await db.commit()
+            raise AppError(
+                ErrorCode.VALIDATION_ERROR,
+                "Phone SMS gateway is offline. Open Termux on the gateway phone and retry.",
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
+        log_id_str = str(log_row.id) if log_row is not None else uuid.uuid4().hex
+        result_key = f"{SMS_OTP_RESULT_PREFIX}{log_id_str}"
+        await enqueue_sms_delivery(
+            redis,
+            log_id=log_id_str,
+            phone=clean_phone,
+            message=f"Your SJB Venue Hub OTP is {code}. Valid for 5 minutes.",
+            recipient_label="Phone Login OTP",
+            priority=True,
+            attempt=1,
+            result_key=result_key,
+        )
+        popped = await cast(
+            Awaitable[list[Any] | None],
+            redis.blpop([result_key], timeout=12),
+        )
+        if not popped:
+            if log_row is not None and db is not None:
+                log_row.status = NotificationDeliveryStatus.FAILED.value
+                log_row.error_message = "Timed out waiting for phone SMS gateway."
+                await db.commit()
+            raise AppError(
+                ErrorCode.VALIDATION_ERROR,
+                "Timed out waiting for phone SMS gateway. Please try again.",
+                status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            )
+        raw_res = popped[1]
+        parsed_res = json.loads(raw_res) if isinstance(raw_res, str) else {}
+        if not parsed_res.get("ok"):
+            err = str(parsed_res.get("error") or "Phone SMS gateway failed.")
+            if log_row is not None and db is not None:
+                log_row.status = NotificationDeliveryStatus.FAILED.value
+                log_row.error_message = err[:500]
+                await db.commit()
+            raise AppError(
+                ErrorCode.VALIDATION_ERROR,
+                f"Could not send OTP SMS: {err}",
+                status_code=status.HTTP_502_BAD_GATEWAY,
+            )
+        if log_row is not None and db is not None:
+            log_row.status = NotificationDeliveryStatus.SENT.value
+            log_row.provider_message_id = str(parsed_res.get("message_id") or "")
+            log_row.sent_at = utc_now()
+            await db.commit()
+        return
 
     try:
         sms_res = await adapters.sms.send_sms(

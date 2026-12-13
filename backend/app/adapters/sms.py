@@ -1,15 +1,19 @@
 """SMS provider adapter: Console (dev), Webhook/Termux HTTP gateway, or MSG91/Twilio."""
 
+import json
 import secrets
 from abc import ABC, abstractmethod
 from collections import deque
+from collections.abc import Awaitable
 from dataclasses import dataclass
+from typing import Any, cast
 
 import httpx
 
 from app.core.config import Settings
 from app.core.enums import SMSProviderType
 from app.core.logging import get_logger
+from app.core.redis import get_redis_client
 
 logger = get_logger("app.adapters.sms")
 
@@ -166,9 +170,62 @@ class WebhookSMSAdapter(SMSAdapter):
             return SMSResult(message_id=msg_id, provider=self.provider_name, status="sent")
 
 
+class WSRelaySMSAdapter(SMSAdapter):
+    """Outbound WebSocket SMS relay adapter pushing urgent SMS onto Redis for live Termux WS."""
+
+    def __init__(self, *, max_chars: int = 160, timeout_seconds: float = 12.0) -> None:
+        self.max_chars = max(20, max_chars)
+        self.timeout_seconds = timeout_seconds
+
+    async def send_sms(
+        self,
+        phone: str,
+        message: str,
+        *,
+        dlt_template_id: str | None = None,
+    ) -> SMSResult:
+        _ = dlt_template_id
+        redis = get_redis_client()
+        online = await redis.get("sms:ws_gateway:online")
+        if not online:
+            raise RuntimeError("Phone SMS WebSocket relay is offline.")
+        job_id = secrets.token_hex(10)
+        result_key = f"sms:otp_result:{job_id}"
+        payload = json.dumps(
+            {
+                "log_id": "",
+                "phone": phone,
+                "message": message[: self.max_chars],
+                "priority": True,
+                "attempt": 1,
+                "result_key": result_key,
+            },
+            separators=(",", ":"),
+        )
+        await cast(Awaitable[int], redis.rpush("sms:otp_queue", payload))
+        await redis.publish("sms:wakeup", "1")
+        popped = await cast(
+            Awaitable[list[Any] | None],
+            redis.blpop([result_key], timeout=int(self.timeout_seconds)),
+        )
+        if not popped:
+            raise TimeoutError("Timed out waiting for Android phone SMS WebSocket relay.")
+        raw_res = popped[1]
+        parsed = json.loads(raw_res) if isinstance(raw_res, str) else {}
+        if not parsed.get("ok"):
+            raise RuntimeError(str(parsed.get("error") or "Phone SMS relay failed."))
+        return SMSResult(
+            message_id=str(parsed.get("message_id") or f"ws_{job_id}"),
+            provider=SMSProviderType.WS_RELAY.value,
+            status="sent",
+        )
+
+
 def build_sms_adapter(settings: Settings) -> SMSAdapter:
     if settings.sms_provider == SMSProviderType.CONSOLE:
         return ConsoleSMSAdapter()
+    if settings.sms_provider == SMSProviderType.WS_RELAY:
+        return WSRelaySMSAdapter(max_chars=settings.sms_max_chars)
     if settings.sms_provider in {SMSProviderType.WEBHOOK, SMSProviderType.TERMUX}:
         return WebhookSMSAdapter(
             settings.sms_webhook_url,

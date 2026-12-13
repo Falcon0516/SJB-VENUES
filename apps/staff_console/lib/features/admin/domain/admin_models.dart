@@ -2056,6 +2056,7 @@ class SmsQueueStatusDto {
         (json['gateway_connected'] as bool?) ??
         (json['connected'] as bool?) ??
         (rawStatus == 'connected' ||
+            rawStatus == 'ws_connected' ||
             rawStatus == 'healthy' ||
             rawStatus == 'console_dev' ||
             rawStatus == 'configured' ||

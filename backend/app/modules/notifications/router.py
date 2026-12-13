@@ -3,7 +3,7 @@
 import uuid
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, Query, Request, Response, status
+from fastapi import APIRouter, Depends, Query, Request, Response, WebSocket, status
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -37,6 +37,7 @@ from app.modules.notifications.schemas import (
     NotificationUnreadCountResponse,
     SMSQueueStatusResponse,
 )
+from app.modules.notifications.sms_gateway_ws import handle_sms_gateway_ws
 from app.modules.rbac.deps import (
     StaffContext,
     get_staff_context,
@@ -74,6 +75,16 @@ async def get_email_asset(filename: str) -> Response:
         media_type="image/webp",
         headers={"Cache-Control": "public, max-age=86400"},
     )
+
+
+@public_assets_router.websocket("/sms-gateway/ws")
+async def sms_gateway_websocket(
+    websocket: WebSocket,
+    redis: Redis = Depends(get_redis),
+    settings: Settings = Depends(get_settings),
+) -> None:
+    """Outbound WebSocket relay endpoint for Android Termux SMS gateway."""
+    await handle_sms_gateway_ws(websocket, redis=redis, settings=settings)
 
 
 @me_router.get("/notifications", response_model=CursorPage[NotificationLogRead])

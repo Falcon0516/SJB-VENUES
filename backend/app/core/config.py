@@ -209,6 +209,10 @@ class Settings(BaseSettings):
                     raise ValueError(
                         "SMS_PROVIDER_API_KEY must be set when SMS_PROVIDER is webhook or termux in production."
                     )
+            if self.sms_provider == SMSProviderType.WS_RELAY and not self.sms_provider_api_key.strip():
+                raise ValueError(
+                    "SMS_PROVIDER_API_KEY must be set when SMS_PROVIDER is ws_relay in production."
+                )
             if self.storage_provider == StorageProviderType.MINIO:
                 raise ValueError("STORAGE_PROVIDER=minio is forbidden in production.")
             if self.push_provider == "log":
