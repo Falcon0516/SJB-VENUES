@@ -17,7 +17,7 @@ from app.core.errors import AppError
 from app.core.models.auth import User
 from app.core.pagination import CursorPage, PaginationParams
 from app.core.redis import get_redis
-from app.modules.auth.deps import get_current_user
+from app.modules.auth.deps import get_renter_user
 from app.modules.payments import reconcile, repository, service
 from app.modules.payments.deposits import DepositService
 from app.modules.payments.refunds import RefundService
@@ -53,7 +53,7 @@ async def create_payment_order(
     payload: CreateOrderRequest,
     request: Request,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_renter_user),
     db: AsyncSession = Depends(get_db),
     redis: Redis = Depends(get_redis),
     settings: Settings = Depends(get_settings),
@@ -76,7 +76,7 @@ async def create_payment_order(
 @router.post("/verify", response_model=VerifyPaymentResponse)
 async def verify_client_payment(
     payload: VerifyPaymentRequest,
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_renter_user),
     db: AsyncSession = Depends(get_db),
     redis: Redis = Depends(get_redis),
     settings: Settings = Depends(get_settings),
@@ -98,7 +98,7 @@ async def verify_client_payment(
 @router.get("/{payment_id}", response_model=PaymentRead)
 async def get_payment(
     payment_id: uuid.UUID,
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_renter_user),
     db: AsyncSession = Depends(get_db),
 ) -> PaymentRead:
     return await service.get_payment_detail(
@@ -109,7 +109,7 @@ async def get_payment(
 @me_router.get("", response_model=CursorPage[MePaymentHistoryItem])
 async def list_my_payments(
     pagination: PaginationParams = Depends(),
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_renter_user),
     db: AsyncSession = Depends(get_db),
 ) -> CursorPage[MePaymentHistoryItem]:
     """List authenticated renter's payments, refunds, and deposit status."""

@@ -5,6 +5,7 @@ import 'package:core/core.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:media_kit/media_kit.dart';
 import 'package:staff_console/features/admin/domain/admin_models.dart';
 import 'package:staff_console/features/shell/presentation/staff_ui_helpers.dart';
 import 'package:staff_console/features/super_admin/domain/super_admin_models.dart';
@@ -128,6 +129,8 @@ class SuperAdminApiRepository implements SuperAdminRepository {
       return Result.ok(await action());
     } on AppFailure catch (err) {
       return Result.err(err);
+    } on DioException catch (err) {
+      return Result.err(DioFactory.mapDioError(err));
     } on Exception catch (err) {
       final msg = err.toString();
       if (msg.contains('403')) {
@@ -659,11 +662,36 @@ class SuperAdminApiRepository implements SuperAdminRepository {
     }
     return _guard(() async {
       final uploader = _ref.read(presignedUploadServiceProvider);
+      final mediaRepo = _ref.read(mediaRepositoryProvider);
       final uploaded = await uploader.uploadBytes(
         fileName: fileName,
         contentType: mimeType,
         bytes: bytes,
         purpose: 'signature',
+        multipartFallback: ({
+          required String fileName,
+          required String contentType,
+          required Uint8List bytes,
+          String? purpose,
+          void Function(double)? onProgress,
+        }) async {
+          final res = await mediaRepo.uploadAdminMediaMultipart(
+            bytes: bytes,
+            fileName: fileName,
+            contentType: contentType,
+            purpose: purpose ?? 'signature',
+            onProgress: onProgress,
+          );
+          return res.map(
+            (dto) => UploadedMediaItem(
+              id: dto.storageKey,
+              fileName: fileName,
+              contentType: dto.mime ?? contentType,
+              publicUrl: dto.publicUrl,
+              previewBytes: bytes,
+            ),
+          );
+        },
       );
       final item = uploaded.fold(ok: (v) => v, err: (f) => throw f);
       final client = _ref.read(dioProvider);
@@ -738,7 +766,23 @@ class SuperAdminApiRepository implements SuperAdminRepository {
   @override
   Future<Result<InvoiceTemplateDefinitionModel, AppFailure>>
       resetInvoiceTemplateToDefault() async {
-    return Result.ok(_fake.defaultInvoiceTemplate());
+    final seedDefault = _fake.defaultInvoiceTemplate();
+    if (_useFakeApi) {
+      return Result.ok(_fake.saveInvoiceDraft(seedDefault));
+    }
+    return _guard(() async {
+      final client = _ref.read(dioProvider);
+      final resp = await client.post<dynamic>(
+        '/admin/invoice-templates',
+        data: <String, dynamic>{
+          'key': seedDefault.key,
+          'definition': seedDefault.toDefinitionJson(),
+        },
+      );
+      return InvoiceTemplateDefinitionModel.fromApi(
+        (resp.data as Map).cast<String, dynamic>(),
+      );
+    });
   }
 
   @override

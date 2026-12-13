@@ -107,3 +107,19 @@ class VenueMediaUpdateRequest(BaseModel):
 
 class VenueMediaReorderRequest(BaseModel):
     media_ids: list[uuid.UUID] = Field(min_length=1, max_length=100)
+
+
+class AdminMediaUploadResponse(BaseModel):
+    id: uuid.UUID
+    public_url: str
+    url: str
+    storage_key: str
+    purpose: str
+    mime: str | None = None
+    size_bytes: int | None = None
+    width: int | None = None
+    height: int | None = None
+    blurhash: str | None = None
+    dominant_color: str | None = None
+    url_variants: dict[str, Any] = Field(default_factory=dict)
+    venue_media: VenueMediaRead | None = None

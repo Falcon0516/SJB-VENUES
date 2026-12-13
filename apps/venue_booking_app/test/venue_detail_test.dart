@@ -1,6 +1,8 @@
+import 'package:core/core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:venue_booking_app/features/venues/presentation/venue_detail_providers.dart';
 
 import 'test_helpers.dart';
 
@@ -23,6 +25,11 @@ void main() {
       buildTestRouterApp(
         prefs: prefs,
         initialLocation: '/venues/main-auditorium',
+        extraOverrides: [
+          venueDetailClockProvider.overrideWithValue(
+            FixedAppClock(DateTime.utc(2026, 12, 11, 7, 29)),
+          ),
+        ],
       ),
     );
     await tester.pumpAndSettle();
@@ -116,6 +123,11 @@ void main() {
       buildTestRouterApp(
         prefs: prefs,
         initialLocation: '/venues/main-auditorium',
+        extraOverrides: [
+          venueDetailClockProvider.overrideWithValue(
+            FixedAppClock(DateTime.utc(2026, 12, 11, 7, 29)),
+          ),
+        ],
       ),
     );
     await tester.pumpAndSettle();

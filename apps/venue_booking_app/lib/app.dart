@@ -17,11 +17,19 @@ class VenueBookingApp extends ConsumerWidget {
     final motionPrefs = ref.watch(motionPreferencesProvider);
     final settings = ref.watch(publicSettingsProvider).valueOrNull;
     final isDesktop = context.isExpanded;
+    final branding = settings?.branding;
+    final shortName = branding?.shortName?.trim();
+    final instName = branding?.institutionName?.trim();
+    final appTitle = (shortName != null && shortName.isNotEmpty)
+        ? shortName
+        : ((instName != null && instName.isNotEmpty)
+            ? instName
+            : 'SJB Venue Hub');
 
     return MotionPreferencesScope(
       preferences: motionPrefs,
       child: MaterialApp.router(
-        title: 'SJB Venue Hub',
+        title: appTitle,
         debugShowCheckedModeBanner: false,
         theme: AppTheme.light(isDesktop: isDesktop),
         darkTheme: AppTheme.dark(isDesktop: isDesktop),

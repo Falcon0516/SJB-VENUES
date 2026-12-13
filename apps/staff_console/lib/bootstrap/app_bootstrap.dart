@@ -19,6 +19,20 @@ final staffSharedPreferencesProvider = Provider<SharedPreferences>(
   (ref) => throw UnimplementedError('Must be overridden in bootstrap'),
 );
 
+/// Prefix all Staff Console SharedPreferences keys with `sjb.staff.*` so web
+/// localStorage never collides with the Renter app.
+String staffPrefKey(String key) =>
+    key.startsWith('sjb.staff.') ? key : 'sjb.staff.$key';
+
+/// Provider overrides guaranteeing strict Staff Console session isolation.
+List<Override> buildStaffSessionIsolationOverrides() => [
+      tokenStorageProvider.overrideWithValue(
+        SecureTokenStorage(namespace: 'staff'),
+      ),
+      expectedRoleTypeProvider.overrideWithValue(UserRoleType.staff),
+      authAppScopeProvider.overrideWithValue('staff'),
+    ];
+
 /// Shared Staff Console bootstrapper: zone error handling, env, auth restoration,
 /// and FakeApi/live API container initialization.
 Future<void> runStaffConsoleBootstrap({
@@ -49,6 +63,7 @@ Future<void> runStaffConsoleBootstrap({
 
       final container = ProviderContainer(
         overrides: [
+          ...buildStaffSessionIsolationOverrides(),
           appEnvProvider.overrideWithValue(env),
           staffSharedPreferencesProvider.overrideWithValue(prefs),
           dioProvider.overrideWith((ref) {
@@ -61,7 +76,10 @@ Future<void> runStaffConsoleBootstrap({
                 onRefreshToken: (refreshToken) async {
                   final res = await ref
                       .read(authRepositoryProvider)
-                      .refreshSession(refreshToken);
+                      .refreshSession(
+                        refreshToken,
+                        appScope: ref.read(authAppScopeProvider),
+                      );
                   return res.fold(
                     ok: (session) => StoredTokens(
                       accessToken: session.accessToken,

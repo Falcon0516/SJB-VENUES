@@ -310,7 +310,19 @@ void main() {
                 'phones': ['+91-80-28612445'],
                 'email': 'venues@sjbit.edu.in',
               },
-              'branding': {'institution_name': 'SJB Institute of Technology'},
+              'branding': {
+                'institution_name': 'SJB Institute of Technology',
+                'short_name': 'SJBIT',
+                'address': 'BGS Health & Education City, Kengeri',
+                'logo_url': '/api/v1/media/logo.webp',
+                'accent_colour': '#B88B3A',
+                'gst_header': 'GSTIN 29AAAAA0000A1Z5',
+                'invoice_footer': 'Thank you for booking with SJBIT.',
+              },
+              'cancellation.tiers': [
+                {'hours_before': 168, 'refund_percent': 100},
+                {'hours_before': 48, 'refund_percent': 50},
+              ],
               'flags.ai_customiser_enabled': true,
               'flags.instant_booking_enabled': true,
               'flags.maintenance_mode': false,
@@ -369,8 +381,33 @@ void main() {
               ],
               'media': <Object>[],
               'facilities': [
-                {'id': 'f-1', 'name': 'Central AC', 'icon': 'air_conditioning'},
+                {
+                  'id': 'f-1',
+                  'name': 'Central AC',
+                  'icon': 'air_conditioning',
+                  'description': 'Chilled 120-ton plant',
+                },
+                {
+                  'id': 'f-2',
+                  'name': 'Green Room',
+                  'icon': 'green_room',
+                  'notes': 'Twin backstage suites',
+                },
               ],
+              'hours': {
+                'mon': {'open': '08:00', 'close': '20:00'},
+                'tue': {'open': '08:00', 'close': '20:00'},
+                'wed': {'open': '08:00', 'close': '20:00'},
+                'thu': {'open': '08:00', 'close': '20:00'},
+                'fri': {'open': '08:00', 'close': '20:00'},
+                'sat': {
+                  'closed': false,
+                  'ranges': [
+                    {'start': '09:00', 'end': '14:00'},
+                  ],
+                },
+                'sun': {'closed': true},
+              },
               'addons': [
                 {
                   'id': 'a-1',
@@ -615,6 +652,38 @@ void main() {
             body: {'booking_id': 'bk-live-1', 'status': 'approved', 'version': 3},
           );
         }
+        if (path.endsWith('/auth/refresh')) {
+          return (
+            statusCode: 200,
+            body: {
+              'access_token': 'acc-refreshed',
+              'refresh_token': 'ref-refreshed',
+              'expires_at': '2026-12-10T12:00:00Z',
+              'user': {
+                'id': 'u-1',
+                'name': 'Dr. Kavita Rao',
+                'email': 'renter.org@example.com',
+                'role_type': 'renter',
+                'is_verified': true,
+                'locale': 'en',
+              },
+            },
+          );
+        }
+        if (path.endsWith('/admin/media/upload')) {
+          return (
+            statusCode: 201,
+            body: {
+              'storage_key': 'venues/hero.webp',
+              'purpose': 'venue_photo',
+              'mime': 'image/webp',
+              'size_bytes': 4,
+              'url_variants': {
+                'card': 'http://localhost:9000/public-media/venues/hero.webp',
+              },
+            },
+          );
+        }
         if (path.endsWith('/admin/media/presign')) {
           return (
             statusCode: 200,
@@ -751,6 +820,16 @@ void main() {
         adapter.requests.last.headers['Authorization'],
         'Bearer acc-staff-jwt',
       );
+
+      final refreshed = await authRepo.refreshSession(
+        'ref-renter-1',
+        appScope: 'renter',
+      );
+      expect(refreshed.isOk, isTrue);
+      expect(
+        adapter.requests.last.data,
+        {'refresh_token': 'ref-renter-1', 'app_scope': 'renter'},
+      );
     });
 
     test('remaining 9 HTTP repositories decode live FastAPI schemas accurately',
@@ -759,6 +838,14 @@ void main() {
           (await HttpSettingsRepository(dio).getPublicSettings()).getOrNull!;
       expect(settings.advanceWindowDays, 45);
       expect(settings.contactPhone, '+91-80-28612445');
+      expect(settings.branding?.shortName, 'SJBIT');
+      expect(settings.branding?.accentColor, '#B88B3A');
+      expect(
+        settings.branding?.logoUrl,
+        'http://localhost:8000/api/v1/media/logo.webp',
+      );
+      expect(settings.branding?.gstHeader, 'GSTIN 29AAAAA0000A1Z5');
+      expect(settings.cancellationTiers.length, 2);
 
       final venuesRepo = HttpVenuesRepository(dio);
       final list = (await venuesRepo.listVenues()).getOrNull!;
@@ -768,6 +855,12 @@ void main() {
       expect(detail.summary.halfDayRatePaise, 3000000);
       expect(detail.weekendSurchargePercent, 15);
       expect(detail.rules, ['Rule 1', 'Rule 2']);
+      expect(detail.facilities.first.description, 'Chilled 120-ton plant');
+      expect(detail.facilities.last.description, 'Twin backstage suites');
+      expect(
+        detail.operatingHoursLabel,
+        'Mon–Fri · 08:00 to 20:00 · Sat · 09:00 to 14:00 IST · Sun closed',
+      );
 
       final avail = (await HttpAvailabilityRepository(dio).getAvailability(
         venueId: 'ven-1',
@@ -960,6 +1053,19 @@ void main() {
       expect(extDetails['billing_gstin'], '29AAACB1234F1Z5');
       expect(extDetails['billing_state_code'], '29');
       expect(extDetails['organiser_notes'], 'Stage check at 8am');
+
+      final adminMultipart = (await HttpMediaRepository(tailscaleDio)
+              .uploadAdminMediaMultipart(
+        bytes: Uint8List.fromList([1, 2, 3, 4]),
+        fileName: 'hero.webp',
+        contentType: 'image/webp',
+      ))
+          .getOrNull!;
+      expect(adminMultipart.storageKey, 'venues/hero.webp');
+      expect(
+        adminMultipart.publicUrl,
+        'http://100.91.58.36:9000/public-media/venues/hero.webp',
+      );
     });
   });
 }

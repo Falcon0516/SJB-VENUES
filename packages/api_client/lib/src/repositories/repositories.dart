@@ -59,7 +59,10 @@ abstract interface class AuthRepository {
     required String code,
   });
 
-  Future<Result<TokenSessionDto, AppFailure>> refreshSession(String refreshToken);
+  Future<Result<TokenSessionDto, AppFailure>> refreshSession(
+    String refreshToken, {
+    String? appScope,
+  });
 
   Future<Result<void, AppFailure>> logout({String? refreshToken});
 
@@ -165,6 +168,14 @@ abstract interface class MediaRepository {
     required int byteSize,
     required bool isPrivateDocument,
     String? purpose,
+  });
+
+  Future<Result<UploadedUserMediaDto, AppFailure>> uploadAdminMediaMultipart({
+    required Uint8List bytes,
+    required String fileName,
+    required String contentType,
+    String purpose = 'venue_photo',
+    void Function(double progress)? onProgress,
   });
 }
 

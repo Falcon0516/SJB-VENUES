@@ -191,6 +191,31 @@ class VenueOperatingDayConfig {
       closeTime: closeTime ?? this.closeTime,
     );
   }
+
+  Map<String, dynamic> toHoursJson() => <String, dynamic>{
+        'closed': !isOpen,
+        'open': openTime,
+        'close': closeTime,
+        'ranges': isOpen
+            ? <Map<String, dynamic>>[
+                {'open': openTime, 'close': closeTime},
+              ]
+            : const <Map<String, dynamic>>[],
+      };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is VenueOperatingDayConfig &&
+          dayKey == other.dayKey &&
+          dayLabel == other.dayLabel &&
+          isOpen == other.isOpen &&
+          openTime == other.openTime &&
+          closeTime == other.closeTime;
+
+  @override
+  int get hashCode =>
+      Object.hash(dayKey, dayLabel, isOpen, openTime, closeTime);
 }
 
 @immutable
@@ -211,9 +236,14 @@ class AdminVenueMediaItem {
   });
 
   factory AdminVenueMediaItem.fromJson(Map<String, dynamic> json) {
-    final variants = (json['variants'] as Map?)?.cast<String, dynamic>();
-    final thumb = (variants?['thumb'] ?? json['thumb_url'] ?? json['url'] ?? '')
-        .toString();
+    final variants =
+        ((json['url_variants'] ?? json['variants']) as Map?)
+            ?.cast<String, dynamic>();
+    final fallbackUrl =
+        (json['url'] ?? json['external_url'] ?? json['public_url'] ?? '')
+            .toString();
+    final thumb =
+        (variants?['thumb'] ?? json['thumb_url'] ?? fallbackUrl).toString();
     final card = (variants?['card'] ?? json['card_url'] ?? thumb).toString();
     final hero = (variants?['hero'] ?? json['hero_url'] ?? card).toString();
     final full = (variants?['full'] ?? json['full_url'] ?? hero).toString();
@@ -228,7 +258,8 @@ class AdminVenueMediaItem {
       altText: (json['alt_text'] as String?) ?? '',
       sortOrder: (json['sort_order'] as num?)?.toInt() ?? 0,
       isCover: (json['is_cover'] as bool?) ?? false,
-      variantStatus: (json['processing_status'] as String?) ?? 'ready',
+      variantStatus:
+          (json['status'] ?? json['processing_status'] ?? 'ready').toString(),
     );
   }
 
@@ -269,6 +300,39 @@ class AdminVenueMediaItem {
       uploadProgress: uploadProgress ?? this.uploadProgress,
     );
   }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AdminVenueMediaItem &&
+          id == other.id &&
+          kind == other.kind &&
+          thumbUrl == other.thumbUrl &&
+          cardUrl == other.cardUrl &&
+          heroUrl == other.heroUrl &&
+          fullUrl == other.fullUrl &&
+          caption == other.caption &&
+          altText == other.altText &&
+          sortOrder == other.sortOrder &&
+          isCover == other.isCover &&
+          variantStatus == other.variantStatus &&
+          uploadProgress == other.uploadProgress;
+
+  @override
+  int get hashCode => Object.hash(
+        id,
+        kind,
+        thumbUrl,
+        cardUrl,
+        heroUrl,
+        fullUrl,
+        caption,
+        altText,
+        sortOrder,
+        isCover,
+        variantStatus,
+        uploadProgress,
+      );
 }
 
 @immutable
@@ -281,6 +345,20 @@ class VenueAddonOffer {
     required this.enabled,
     this.overridePricePaise,
   });
+
+  factory VenueAddonOffer.fromJson(Map<String, dynamic> json) {
+    return VenueAddonOffer(
+      addonId: (json['addon_id'] ?? json['id'] ?? '').toString(),
+      name: (json['name'] as String?) ?? '',
+      unit: AddonUnit.fromWire((json['unit'] as String?) ?? 'piece'),
+      defaultPricePaise:
+          (json['base_price_paise'] as num?)?.toInt() ??
+              (json['price_paise'] as num?)?.toInt() ??
+              0,
+      enabled: (json['enabled'] as bool?) ?? true,
+      overridePricePaise: (json['price_override_paise'] as num?)?.toInt(),
+    );
+  }
 
   final String addonId;
   final String name;
@@ -306,6 +384,27 @@ class VenueAddonOffer {
           clearOverride ? null : (overridePricePaise ?? this.overridePricePaise),
     );
   }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is VenueAddonOffer &&
+          addonId == other.addonId &&
+          name == other.name &&
+          unit == other.unit &&
+          defaultPricePaise == other.defaultPricePaise &&
+          enabled == other.enabled &&
+          overridePricePaise == other.overridePricePaise;
+
+  @override
+  int get hashCode => Object.hash(
+        addonId,
+        name,
+        unit,
+        defaultPricePaise,
+        enabled,
+        overridePricePaise,
+      );
 }
 
 @immutable
@@ -340,12 +439,27 @@ class AdminVenueItem {
     this.hasPendingDraft = false,
     this.lastChangedBy = 'Priya Nair',
     this.lastChangedRelative = '2 hours ago',
+    this.tags = const [],
+    this.videoUrl,
+    this.tour360Url,
+    this.sortOrder = 0,
   });
 
   factory AdminVenueItem.fromJson(Map<String, dynamic> json) {
+    final hasPendingDraft = (json['has_pending_draft'] as bool?) ?? false;
+    final pendingDraft = json['pending_draft_content'];
+    final effective = hasPendingDraft && pendingDraft is Map
+        ? <String, dynamic>{
+            ...json,
+            ...pendingDraft.cast<String, dynamic>(),
+          }
+        : json;
+
     final mediaList = (json['media'] as List?) ?? const [];
     final facList = (json['facilities'] as List?) ?? const [];
-    final rawHours = (json['hours'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final addonList = (json['addons'] as List?) ?? const [];
+    final rawHours =
+        (effective['hours'] as Map?)?.cast<String, dynamic>() ?? const {};
     const dayOrder = [
       ('mon', 'Monday'),
       ('tue', 'Tuesday'),
@@ -373,30 +487,34 @@ class AdminVenueItem {
       }
     }
 
-    final layouts = (json['seating_layouts'] as Map?)?.cast<String, dynamic>();
+    final layouts =
+        (effective['seating_layouts'] as Map?)?.cast<String, dynamic>();
+    final capacity = (effective['capacity'] as num?)?.toInt() ?? 100;
     final layoutLabel = layouts == null || layouts.isEmpty
-        ? 'Theatre ${(json['capacity'] as num?)?.toInt() ?? 100}'
+        ? 'Theatre $capacity'
         : layouts.entries.map((e) => '${e.key}: ${e.value}').join(' · ');
 
     return AdminVenueItem(
       id: (json['id'] ?? '').toString(),
-      slug: (json['slug'] as String?) ?? '',
-      name: (json['name'] as String?) ?? '',
-      category: (json['category'] as String?) ?? 'auditorium',
-      capacity: (json['capacity'] as num?)?.toInt() ?? 100,
-      locationText: (json['location_text'] as String?) ?? '',
-      description: (json['description'] as String?) ?? '',
-      rulesText: (json['rules_text'] as String?) ?? '',
+      slug: (effective['slug'] as String?) ?? '',
+      name: (effective['name'] as String?) ?? '',
+      category: (effective['category'] as String?) ?? 'auditorium',
+      capacity: capacity,
+      locationText: (effective['location_text'] as String?) ?? '',
+      description: (effective['description'] as String?) ?? '',
+      rulesText: (effective['rules_text'] as String?) ?? '',
       bookingMode: BookingMode.fromWire(
         (json['booking_mode'] as String?) ?? 'request',
       ),
       approvalPolicyId: json['approval_policy_id']?.toString(),
-      status: VenueStatus.fromWire((json['status'] as String?) ?? 'active'),
-      bufferMinutes: (json['buffer_minutes'] as num?)?.toInt() ?? 30,
-      minLeadHours: (json['min_lead_hours'] as num?)?.toInt() ?? 24,
-      maxAdvanceDays: (json['max_advance_days'] as num?)?.toInt() ?? 30,
-      maxDurationHours: (json['max_duration_hours'] as num?)?.toInt() ?? 72,
-      cleaningFeePaise: (json['cleaning_fee_paise'] as num?)?.toInt() ?? 200000,
+      status:
+          VenueStatus.fromWire((effective['status'] as String?) ?? 'active'),
+      bufferMinutes: (effective['buffer_minutes'] as num?)?.toInt() ?? 30,
+      minLeadHours: (effective['min_lead_hours'] as num?)?.toInt() ?? 24,
+      maxAdvanceDays: (effective['max_advance_days'] as num?)?.toInt() ?? 30,
+      maxDurationHours: (effective['max_duration_hours'] as num?)?.toInt() ?? 72,
+      cleaningFeePaise:
+          (effective['cleaning_fee_paise'] as num?)?.toInt() ?? 200000,
       operatingDays: days,
       facilityIds: [
         for (final f in facList)
@@ -406,13 +524,22 @@ class AdminVenueItem {
         for (final m in mediaList)
           if (m is Map) AdminVenueMediaItem.fromJson(m.cast<String, dynamic>()),
       ],
-      addonOffers: const [],
+      addonOffers: [
+        for (final a in addonList)
+          if (a is Map) VenueAddonOffer.fromJson(a.cast<String, dynamic>()),
+      ],
       seatingLayoutsSummary: layoutLabel,
       hourlyRatePaise: hourly,
       halfDayRatePaise: halfDay,
       fullDayRatePaise: fullDay,
       publishedVersion: (json['published_version'] as num?)?.toInt() ?? 1,
-      hasPendingDraft: (json['has_pending_draft'] as bool?) ?? false,
+      hasPendingDraft: hasPendingDraft,
+      tags: [
+        for (final t in (effective['tags'] as List?) ?? const []) t.toString(),
+      ],
+      videoUrl: effective['video_url']?.toString(),
+      tour360Url: effective['tour_360_url']?.toString(),
+      sortOrder: (effective['sort_order'] as num?)?.toInt() ?? 0,
     );
   }
 
@@ -430,16 +557,20 @@ class AdminVenueItem {
           dayKey: key,
           dayLabel: label,
           isOpen: true,
-          openTime: (first['start'] as String?) ?? '08:00',
-          closeTime: (first['end'] as String?) ?? '20:00',
+          openTime: (first['open'] ?? first['start'] ?? raw['open'])
+                  ?.toString() ??
+              '08:00',
+          closeTime: (first['close'] ?? first['end'] ?? raw['close'])
+                  ?.toString() ??
+              '20:00',
         );
       }
       return VenueOperatingDayConfig(
         dayKey: key,
         dayLabel: label,
-        isOpen: !closed && key != 'sun',
-        openTime: '08:00',
-        closeTime: '20:00',
+        isOpen: !closed,
+        openTime: (raw['open'] ?? raw['start'])?.toString() ?? '08:00',
+        closeTime: (raw['close'] ?? raw['end'])?.toString() ?? '20:00',
       );
     }
     return VenueOperatingDayConfig(
@@ -480,6 +611,48 @@ class AdminVenueItem {
   final bool hasPendingDraft;
   final String lastChangedBy;
   final String lastChangedRelative;
+  final List<String> tags;
+  final String? videoUrl;
+  final String? tour360Url;
+  final int sortOrder;
+
+  Map<String, dynamic> hoursToJson() => <String, dynamic>{
+        for (final day in operatingDays) day.dayKey: day.toHoursJson(),
+      };
+
+  Map<String, int> get seatingLayoutsMap {
+    final trimmed = seatingLayoutsSummary.trim();
+    if (trimmed.isEmpty) return const {};
+    final result = <String, int>{};
+    for (final part in trimmed.split(RegExp(r'[·,\n]+'))) {
+      final segment = part.trim();
+      if (segment.isEmpty) continue;
+      final colonIdx = segment.indexOf(':');
+      if (colonIdx > 0) {
+        final name = segment.substring(0, colonIdx).trim();
+        final digits =
+            segment.substring(colonIdx + 1).replaceAll(RegExp('[^0-9]'), '');
+        final count = int.tryParse(digits);
+        if (name.isNotEmpty && count != null && count > 0) {
+          result[name] = count;
+        }
+      } else {
+        final match = RegExp(r'^(.+?)\s+(\d[\d,]*)$').firstMatch(segment);
+        if (match != null) {
+          final name = match.group(1)!.trim();
+          final count =
+              int.tryParse(match.group(2)!.replaceAll(',', ''));
+          if (name.isNotEmpty && count != null && count > 0) {
+            result[name] = count;
+          }
+        }
+      }
+    }
+    if (result.isEmpty) {
+      result['Theatre'] = capacity;
+    }
+    return result;
+  }
 
   AdminVenueItem copyWith({
     String? slug,
@@ -511,6 +684,10 @@ class AdminVenueItem {
     bool? hasPendingDraft,
     String? lastChangedBy,
     String? lastChangedRelative,
+    List<String>? tags,
+    String? videoUrl,
+    String? tour360Url,
+    int? sortOrder,
   }) {
     return AdminVenueItem(
       id: id,
@@ -546,8 +723,83 @@ class AdminVenueItem {
       hasPendingDraft: hasPendingDraft ?? this.hasPendingDraft,
       lastChangedBy: lastChangedBy ?? this.lastChangedBy,
       lastChangedRelative: lastChangedRelative ?? this.lastChangedRelative,
+      tags: tags ?? this.tags,
+      videoUrl: videoUrl ?? this.videoUrl,
+      tour360Url: tour360Url ?? this.tour360Url,
+      sortOrder: sortOrder ?? this.sortOrder,
     );
   }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AdminVenueItem &&
+          id == other.id &&
+          slug == other.slug &&
+          name == other.name &&
+          category == other.category &&
+          capacity == other.capacity &&
+          locationText == other.locationText &&
+          description == other.description &&
+          rulesText == other.rulesText &&
+          bookingMode == other.bookingMode &&
+          approvalPolicyId == other.approvalPolicyId &&
+          status == other.status &&
+          bufferMinutes == other.bufferMinutes &&
+          minLeadHours == other.minLeadHours &&
+          maxAdvanceDays == other.maxAdvanceDays &&
+          maxDurationHours == other.maxDurationHours &&
+          cleaningFeePaise == other.cleaningFeePaise &&
+          listEquals(operatingDays, other.operatingDays) &&
+          listEquals(facilityIds, other.facilityIds) &&
+          listEquals(media, other.media) &&
+          listEquals(addonOffers, other.addonOffers) &&
+          seatingLayoutsSummary == other.seatingLayoutsSummary &&
+          inFlightRequestsCount == other.inFlightRequestsCount &&
+          hourlyRatePaise == other.hourlyRatePaise &&
+          halfDayRatePaise == other.halfDayRatePaise &&
+          fullDayRatePaise == other.fullDayRatePaise &&
+          publishedVersion == other.publishedVersion &&
+          hasPendingDraft == other.hasPendingDraft &&
+          listEquals(tags, other.tags) &&
+          videoUrl == other.videoUrl &&
+          tour360Url == other.tour360Url &&
+          sortOrder == other.sortOrder;
+
+  @override
+  int get hashCode => Object.hashAll([
+        id,
+        slug,
+        name,
+        category,
+        capacity,
+        locationText,
+        description,
+        rulesText,
+        bookingMode,
+        approvalPolicyId,
+        status,
+        bufferMinutes,
+        minLeadHours,
+        maxAdvanceDays,
+        maxDurationHours,
+        cleaningFeePaise,
+        Object.hashAll(operatingDays),
+        Object.hashAll(facilityIds),
+        Object.hashAll(media),
+        Object.hashAll(addonOffers),
+        seatingLayoutsSummary,
+        inFlightRequestsCount,
+        hourlyRatePaise,
+        halfDayRatePaise,
+        fullDayRatePaise,
+        publishedVersion,
+        hasPendingDraft,
+        Object.hashAll(tags),
+        videoUrl,
+        tour360Url,
+        sortOrder,
+      ]);
 }
 
 @immutable
@@ -567,13 +819,15 @@ class AdminFacilityItem {
       AdminFacilityItem(
         id: (json['id'] ?? '').toString(),
         name: (json['name'] as String?) ?? '',
-        iconKey: (json['icon_key'] as String?) ?? 'check_circle',
+        iconKey: (json['icon'] ?? json['icon_key'] ?? 'check_circle').toString(),
         description: (json['description'] as String?) ?? '',
         sortOrder: (json['sort_order'] as num?)?.toInt() ?? 0,
         assignedVenueIds: [
           for (final id in (json['venue_ids'] as List?) ?? const [])
             id.toString(),
         ],
+        isArchived:
+            json['archived_at'] != null || ((json['is_archived'] as bool?) ?? false),
       );
 
   final String id;
@@ -638,11 +892,15 @@ class AdminAddonItem {
         maxQuantity: (json['max_qty'] as num?)?.toInt() ?? 100,
         stock: (json['stock'] as num?)?.toInt() ?? 50,
         active: (json['is_active'] as bool?) ?? true,
-        iconKey: (json['icon_key'] as String?) ?? 'chair',
-        imageUrl: json['image_url']?.toString(),
+        iconKey: (json['icon'] ?? json['icon_key'] ?? 'chair').toString(),
+        imageUrl: (json['photo_url'] ?? json['image_url'])?.toString(),
         defaultTags: [
           for (final t in (json['default_tags'] as List?) ?? const [])
             t.toString(),
+        ],
+        assignedVenueIds: [
+          for (final id in (json['venue_ids'] as List?) ?? const [])
+            id.toString(),
         ],
       );
 
@@ -957,7 +1215,133 @@ class AdminCmsBlockItem {
     required this.lastChangedRelative,
     this.faqs = const [],
     this.banners = const [],
+    this.onboardingSteps = const [],
+    this.emptyStates = const {},
+    this.note = '',
+    this.rawContent = const {},
   });
+
+  factory AdminCmsBlockItem.fromApi(
+    Map<String, dynamic> json, {
+    Map<String, dynamic>? overrideContent,
+  }) {
+    final key = (json['key'] ?? '').toString();
+    final hasDraft =
+        (json['has_pending_draft'] as bool?) ?? (json['has_draft'] as bool?) ?? false;
+    final draftMap = (json['draft_content'] as Map?)?.cast<String, dynamic>();
+    final contentMap = (json['content'] as Map?)?.cast<String, dynamic>();
+    final effective = overrideContent ??
+        (hasDraft && draftMap != null && draftMap.isNotEmpty
+            ? draftMap
+            : (contentMap ?? const <String, dynamic>{}));
+
+    final category = switch (key) {
+      'banners' || 'landing' => 'Discovery',
+      'faqs' || 'onboarding' || 'empty_states' => 'Help',
+      'cancellation_policy' || 'terms' || 'privacy' => 'Policies',
+      _ => 'Content',
+    };
+
+    final defaultTitle = switch (key) {
+      'banners' => 'Explore Hero Banners',
+      'faqs' => 'Frequently Asked Questions',
+      'onboarding' => 'Renter Onboarding Steps',
+      'empty_states' => 'Empty State Messages',
+      'cancellation_policy' => 'Cancellation & Refund Policy',
+      'terms' => 'Terms of Venue Use',
+      'privacy' => 'Privacy Policy',
+      'landing' => 'Landing Page Copy',
+      _ => key.isEmpty ? 'Content' : key,
+    };
+
+    final faqs = <({String question, String answer, String group})>[];
+    final groupsRaw = (effective['groups'] as List?) ?? const [];
+    for (final grp in groupsRaw) {
+      if (grp is Map) {
+        final grpTitle = (grp['title'] ?? 'General').toString();
+        for (final item in (grp['items'] as List?) ?? const []) {
+          if (item is Map) {
+            faqs.add((
+              group: grpTitle,
+              question: (item['q'] ?? item['question'] ?? '').toString(),
+              answer: (item['a'] ?? item['answer'] ?? '').toString(),
+            ),);
+          }
+        }
+      }
+    }
+
+    final banners = <({
+      String id,
+      String title,
+      String subtitle,
+      String linkUrl,
+      String? imageUrl,
+      bool active,
+    })>[];
+    final bannerItems = (effective['items'] as List?) ?? const [];
+    for (var i = 0; i < bannerItems.length; i++) {
+      final item = bannerItems[i];
+      if (item is Map) {
+        final rawSlug = item['link_slug']?.toString();
+        final rawUrl = item['link_url']?.toString();
+        final linkUrl = (rawUrl != null && rawUrl.isNotEmpty)
+            ? rawUrl
+            : (rawSlug != null && rawSlug.isNotEmpty ? '/venues/$rawSlug' : '');
+        banners.add((
+          id: (item['id'] ?? 'banner-${i + 1}').toString(),
+          title: (item['title'] ?? '').toString(),
+          subtitle: (item['subtitle'] ?? '').toString(),
+          linkUrl: linkUrl,
+          imageUrl: item['image_url']?.toString(),
+          active: (item['active'] as bool?) ?? true,
+        ),);
+      }
+    }
+
+    final onboardingSteps = <({String numeral, String title, String line})>[];
+    final stepsRaw = (effective['steps'] as List?) ?? const [];
+    for (var i = 0; i < stepsRaw.length; i++) {
+      final st = stepsRaw[i];
+      if (st is Map) {
+        onboardingSteps.add((
+          numeral: (st['numeral'] ?? '${i + 1}'.padLeft(2, '0')).toString(),
+          title: (st['title'] ?? '').toString(),
+          line: (st['line'] ?? st['description'] ?? '').toString(),
+        ),);
+      }
+    }
+
+    final emptyStates = <String, String>{};
+    if (key == 'empty_states') {
+      for (final entry in effective.entries) {
+        if (entry.key != 'title' &&
+            entry.key != 'body_html' &&
+            entry.value is String) {
+          emptyStates[entry.key] = entry.value as String;
+        }
+      }
+    }
+
+    return AdminCmsBlockItem(
+      key: key,
+      title: (effective['title'] ?? json['title'] ?? defaultTitle).toString(),
+      category: category,
+      bodyHtml:
+          (effective['body_html'] ?? json['body_html'] ?? '').toString(),
+      publishedVersion: (json['published_version'] as num?)?.toInt() ?? 1,
+      hasDraft: hasDraft,
+      lastChangedBy: (json['last_changed_by'] as String?) ?? 'Administration',
+      lastChangedRelative:
+          (json['updated_at'] as String?) ?? 'Recently',
+      faqs: faqs,
+      banners: banners,
+      onboardingSteps: onboardingSteps,
+      emptyStates: emptyStates,
+      note: (effective['note'] ?? '').toString(),
+      rawContent: Map<String, dynamic>.from(effective),
+    );
+  }
 
   final String key;
   final String title;
@@ -968,8 +1352,102 @@ class AdminCmsBlockItem {
   final String lastChangedBy;
   final String lastChangedRelative;
   final List<({String question, String answer, String group})> faqs;
-  final List<({String title, String subtitle, String linkUrl, bool active})>
-      banners;
+  final List<({
+    String id,
+    String title,
+    String subtitle,
+    String linkUrl,
+    String? imageUrl,
+    bool active,
+  })> banners;
+  final List<({String numeral, String title, String line})> onboardingSteps;
+  final Map<String, String> emptyStates;
+  final String note;
+  final Map<String, dynamic> rawContent;
+
+  /// Serializes this block back to backend CMS JSONB while preserving unknown keys.
+  Map<String, dynamic> toContentJson() {
+    final out = Map<String, dynamic>.from(rawContent);
+    if (title.isNotEmpty ||
+        rawContent.containsKey('title') ||
+        key == 'terms' ||
+        key == 'privacy' ||
+        key == 'cancellation_policy' ||
+        key == 'landing') {
+      out['title'] = title;
+    }
+    if (bodyHtml.isNotEmpty ||
+        rawContent.containsKey('body_html') ||
+        key == 'terms' ||
+        key == 'privacy' ||
+        key == 'cancellation_policy' ||
+        key == 'landing') {
+      out['body_html'] = bodyHtml;
+    }
+    if (key == 'cancellation_policy' ||
+        note.isNotEmpty ||
+        rawContent.containsKey('note')) {
+      out['note'] = note;
+    }
+    if (key == 'faqs' || faqs.isNotEmpty || rawContent.containsKey('groups')) {
+      final grouped = <String, List<Map<String, String>>>{};
+      for (final f in faqs) {
+        final grp = f.group.trim().isEmpty ? 'General' : f.group.trim();
+        grouped.putIfAbsent(grp, () => <Map<String, String>>[]).add({
+          'q': f.question,
+          'a': f.answer,
+        });
+      }
+      out['groups'] = [
+        for (final entry in grouped.entries)
+          <String, dynamic>{
+            'title': entry.key,
+            'items': entry.value,
+          },
+      ];
+    }
+    if (key == 'banners' ||
+        banners.isNotEmpty ||
+        rawContent.containsKey('items')) {
+      out['items'] = [
+        for (var i = 0; i < banners.length; i++)
+          <String, dynamic>{
+            'id': banners[i].id.isEmpty ? 'banner-${i + 1}' : banners[i].id,
+            'title': banners[i].title,
+            'subtitle': banners[i].subtitle,
+            if (banners[i].linkUrl.startsWith('/venues/'))
+              'link_slug': banners[i].linkUrl.replaceFirst('/venues/', '')
+            else if (!banners[i].linkUrl.contains('/'))
+              'link_slug': banners[i].linkUrl,
+            'link_url': banners[i].linkUrl,
+            if (banners[i].imageUrl != null && banners[i].imageUrl!.isNotEmpty)
+              'image_url': banners[i].imageUrl,
+            'order': i + 1,
+            'active': banners[i].active,
+          },
+      ];
+    }
+    if (key == 'onboarding' ||
+        onboardingSteps.isNotEmpty ||
+        rawContent.containsKey('steps')) {
+      out['steps'] = [
+        for (var i = 0; i < onboardingSteps.length; i++)
+          <String, dynamic>{
+            'numeral': onboardingSteps[i].numeral.isEmpty
+                ? '${i + 1}'.padLeft(2, '0')
+                : onboardingSteps[i].numeral,
+            'title': onboardingSteps[i].title,
+            'line': onboardingSteps[i].line,
+          },
+      ];
+    }
+    if (key == 'empty_states' || emptyStates.isNotEmpty) {
+      for (final entry in emptyStates.entries) {
+        out[entry.key] = entry.value;
+      }
+    }
+    return out;
+  }
 
   AdminCmsBlockItem copyWith({
     String? title,
@@ -979,8 +1457,18 @@ class AdminCmsBlockItem {
     String? lastChangedBy,
     String? lastChangedRelative,
     List<({String question, String answer, String group})>? faqs,
-    List<({String title, String subtitle, String linkUrl, bool active})>?
-        banners,
+    List<({
+      String id,
+      String title,
+      String subtitle,
+      String linkUrl,
+      String? imageUrl,
+      bool active,
+    })>? banners,
+    List<({String numeral, String title, String line})>? onboardingSteps,
+    Map<String, String>? emptyStates,
+    String? note,
+    Map<String, dynamic>? rawContent,
   }) {
     return AdminCmsBlockItem(
       key: key,
@@ -993,8 +1481,43 @@ class AdminCmsBlockItem {
       lastChangedRelative: lastChangedRelative ?? this.lastChangedRelative,
       faqs: faqs ?? this.faqs,
       banners: banners ?? this.banners,
+      onboardingSteps: onboardingSteps ?? this.onboardingSteps,
+      emptyStates: emptyStates ?? this.emptyStates,
+      note: note ?? this.note,
+      rawContent: rawContent ?? this.rawContent,
     );
   }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AdminCmsBlockItem &&
+          key == other.key &&
+          title == other.title &&
+          category == other.category &&
+          bodyHtml == other.bodyHtml &&
+          publishedVersion == other.publishedVersion &&
+          hasDraft == other.hasDraft &&
+          listEquals(faqs, other.faqs) &&
+          listEquals(banners, other.banners) &&
+          listEquals(onboardingSteps, other.onboardingSteps) &&
+          mapEquals(emptyStates, other.emptyStates) &&
+          note == other.note;
+
+  @override
+  int get hashCode => Object.hashAll([
+        key,
+        title,
+        category,
+        bodyHtml,
+        publishedVersion,
+        hasDraft,
+        Object.hashAll(faqs),
+        Object.hashAll(banners),
+        Object.hashAll(onboardingSteps),
+        Object.hashAll(emptyStates.entries),
+        note,
+      ]);
 }
 
 @immutable
@@ -1006,7 +1529,24 @@ class MeetingSlotItem {
     required this.endTime,
     required this.capacity,
     required this.isActive,
+    this.slotMinutes,
   });
+
+  static String dayLabelFromValue(dynamic raw) {
+    if (raw is num) {
+      return switch (raw.toInt()) {
+        0 => 'Monday',
+        1 => 'Tuesday',
+        2 => 'Wednesday',
+        3 => 'Thursday',
+        4 => 'Friday',
+        5 => 'Saturday',
+        6 => 'Sunday',
+        _ => 'Monday',
+      };
+    }
+    return (raw as String?) ?? 'Monday';
+  }
 
   final String id;
   final String dayOfWeek;
@@ -1014,6 +1554,7 @@ class MeetingSlotItem {
   final String endTime;
   final int capacity;
   final bool isActive;
+  final int? slotMinutes;
 }
 
 @immutable

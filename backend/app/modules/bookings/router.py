@@ -15,7 +15,7 @@ from app.core.errors import AppError
 from app.core.models.auth import User
 from app.core.pagination import CursorPage, PaginationParams
 from app.core.redis import get_redis
-from app.modules.auth.deps import get_current_user
+from app.modules.auth.deps import get_renter_user
 from app.modules.bookings import service
 from app.modules.bookings.schemas import (
     BookingCancelRequest,
@@ -54,7 +54,7 @@ async def create_booking(
     payload: BookingCreateRequest,
     request: Request,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_renter_user),
     db: AsyncSession = Depends(get_db),
     redis: Redis = Depends(get_redis),
     adapters: AdapterRegistry = Depends(get_adapters),
@@ -85,7 +85,7 @@ async def list_my_bookings(
     tab: str | None = Query(default=None, pattern="^(upcoming|pending|past|cancelled)$"),
     status_filter: str | None = Query(default=None, alias="status"),
     pagination: PaginationParams = Depends(),
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_renter_user),
     db: AsyncSession = Depends(get_db),
 ) -> CursorPage[RenterBookingSummaryRead]:
     """List current renter's bookings across tabs with cursor pagination."""
@@ -102,7 +102,7 @@ async def list_my_bookings(
 @router.get("/{booking_id}", response_model=RenterBookingDetailRead)
 async def get_booking_detail(
     booking_id: uuid.UUID,
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_renter_user),
     db: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> RenterBookingDetailRead:
@@ -116,7 +116,7 @@ async def update_booking(
     booking_id: uuid.UUID,
     payload: BookingUpdateRequest,
     request: Request,
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_renter_user),
     db: AsyncSession = Depends(get_db),
     redis: Redis = Depends(get_redis),
 ) -> RenterBookingDetailRead:
@@ -136,7 +136,7 @@ async def submit_booking(
     booking_id: uuid.UUID,
     request: Request,
     payload: BookingSubmitRequest | None = None,
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_renter_user),
     db: AsyncSession = Depends(get_db),
     redis: Redis = Depends(get_redis),
     adapters: AdapterRegistry = Depends(get_adapters),
@@ -156,7 +156,7 @@ async def submit_booking(
 @router.get("/{booking_id}/cancel-preview", response_model=CancelPreviewResponse)
 async def preview_cancellation(
     booking_id: uuid.UUID,
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_renter_user),
     db: AsyncSession = Depends(get_db),
     redis: Redis = Depends(get_redis),
 ) -> CancelPreviewResponse:
@@ -170,7 +170,7 @@ async def cancel_booking(
     booking_id: uuid.UUID,
     request: Request,
     payload: BookingCancelRequest | None = None,
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_renter_user),
     db: AsyncSession = Depends(get_db),
     redis: Redis = Depends(get_redis),
     adapters: AdapterRegistry = Depends(get_adapters),
@@ -193,7 +193,7 @@ async def reschedule_booking(
     booking_id: uuid.UUID,
     payload: BookingRescheduleRequest,
     request: Request,
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_renter_user),
     db: AsyncSession = Depends(get_db),
     redis: Redis = Depends(get_redis),
     adapters: AdapterRegistry = Depends(get_adapters),
@@ -213,7 +213,7 @@ async def reschedule_booking(
 @router.post("/{booking_id}/acknowledge-conditions", response_model=RenterBookingDetailRead)
 async def acknowledge_conditions(
     booking_id: uuid.UUID,
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_renter_user),
     db: AsyncSession = Depends(get_db),
 ) -> RenterBookingDetailRead:
     return await service.acknowledge_conditions(db, user=user, booking_id=booking_id)
@@ -227,7 +227,7 @@ async def acknowledge_conditions(
 async def create_callback_request(
     booking_id: uuid.UUID,
     payload: CallbackRequestCreate,
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_renter_user),
     db: AsyncSession = Depends(get_db),
     redis: Redis = Depends(get_redis),
     adapters: AdapterRegistry = Depends(get_adapters),
@@ -240,7 +240,7 @@ async def create_callback_request(
 @router.get("/{booking_id}/pass", response_model=BookingPassRead)
 async def get_booking_pass(
     booking_id: uuid.UUID,
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_renter_user),
     db: AsyncSession = Depends(get_db),
 ) -> BookingPassRead:
     return await service.get_booking_pass(db, user=user, booking_id=booking_id)

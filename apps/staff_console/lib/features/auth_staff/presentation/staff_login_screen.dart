@@ -480,8 +480,16 @@ class _StaffLoginScreenState extends ConsumerState<StaffLoginScreen> {
             AppIconButton(
               icon: AppIcons.back,
               tooltip: 'Back to email & password',
-              onPressed: () =>
-                  ref.read(authControllerProvider.notifier).logout(),
+              onPressed: () {
+                setState(() {
+                  _twoFactorError = null;
+                  _useRecoveryCode = false;
+                  _emailCodeSent = false;
+                });
+                ref
+                    .read(authControllerProvider.notifier)
+                    .resetToSignedOutLocally();
+              },
             ),
             SizedBox(width: s.xs),
             Expanded(

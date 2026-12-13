@@ -5,6 +5,8 @@ import 'package:core/core.dart';
 import 'package:design_system/design_system.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:venue_booking_app/bootstrap/app_bootstrap.dart';
+import 'package:venue_booking_app/core/cms_text_utils.dart';
 import 'package:venue_booking_app/features/booking_flow/controllers/booking_draft_controller.dart';
 import 'package:venue_booking_app/features/booking_flow/data/booking_flow_service.dart';
 import 'package:venue_booking_app/features/booking_flow/models/booking_draft.dart';
@@ -82,6 +84,11 @@ class _ReviewStepViewState extends ConsumerState<ReviewStepView> {
     final s = context.space;
     final r = context.radii;
     final quote = state.quote;
+    final settingsTiers = (state.settings?.cancellationTiers.isNotEmpty ?? false)
+        ? state.settings!.cancellationTiers
+        : (ref.watch(publicSettingsProvider).valueOrNull?.cancellationTiers ??
+            const <Map<String, dynamic>>[]);
+    final tierRows = formatCancellationTierRows(settingsTiers);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -188,22 +195,33 @@ class _ReviewStepViewState extends ConsumerState<ReviewStepView> {
             ),
             child: Column(
               children: [
-                const _PolicyTierRow(
-                  window: 'More than 7 days before start',
-                  refund: '100% refund',
-                  isTop: true,
-                ),
-                Divider(color: c.line, height: 1),
-                const _PolicyTierRow(
-                  window: '48 hours to 7 days before start',
-                  refund: '50% refund',
-                ),
-                Divider(color: c.line, height: 1),
-                const _PolicyTierRow(
-                  window: 'Under 48 hours before start',
-                  refund: 'No rental refund',
-                ),
-                Divider(color: c.line, height: 1),
+                if (tierRows.isNotEmpty) ...[
+                  for (var i = 0; i < tierRows.length; i++) ...[
+                    _PolicyTierRow(
+                      window: tierRows[i].window,
+                      refund: tierRows[i].refund,
+                      isTop: i == 0,
+                    ),
+                    Divider(color: c.line, height: 1),
+                  ],
+                ] else ...[
+                  const _PolicyTierRow(
+                    window: 'More than 7 days before start',
+                    refund: '100% refund',
+                    isTop: true,
+                  ),
+                  Divider(color: c.line, height: 1),
+                  const _PolicyTierRow(
+                    window: '48 hours to 7 days before start',
+                    refund: '50% refund',
+                  ),
+                  Divider(color: c.line, height: 1),
+                  const _PolicyTierRow(
+                    window: 'Under 48 hours before start',
+                    refund: 'No rental refund',
+                  ),
+                  Divider(color: c.line, height: 1),
+                ],
                 const _PolicyTierRow(
                   window: 'Security deposit',
                   refund: '100% refundable after event',

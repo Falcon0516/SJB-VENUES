@@ -17,7 +17,10 @@ class HttpSettingsRepository implements SettingsRepository {
         final res = await _dio.get<dynamic>(
           resolveV1Path(_dio, '/settings/public'),
         );
-        return mapPublicSettings(asJsonMap(res.data));
+        return mapPublicSettings(
+          asJsonMap(res.data),
+          originBaseUrl: originBaseUrlFromDio(_dio),
+        );
       });
 }
 
@@ -475,6 +478,48 @@ class HttpMediaRepository implements MediaRepository {
           originBaseUrl: originBaseUrlFromDio(_dio),
         );
       });
+
+  @override
+  Future<Result<UploadedUserMediaDto, AppFailure>> uploadAdminMediaMultipart({
+    required Uint8List bytes,
+    required String fileName,
+    required String contentType,
+    String purpose = 'venue_photo',
+    void Function(double progress)? onProgress,
+  }) =>
+      guardHttpCall(() async {
+        final form = FormData.fromMap({
+          'purpose': purpose,
+          'file': MultipartFile.fromBytes(
+            bytes,
+            filename: fileName,
+            contentType: _safeMediaType(contentType),
+          ),
+        });
+        final res = await _dio.post<dynamic>(
+          resolveV1Path(_dio, '/admin/media/upload'),
+          data: form,
+          options: Options(contentType: Headers.multipartFormDataContentType),
+          onSendProgress: (sent, total) {
+            if (total > 0) {
+              onProgress?.call((sent / total).clamp(0.0, 1.0));
+            }
+          },
+        );
+        return mapUploadedUserMedia(
+          asJsonMap(res.data),
+          fallbackPurpose: purpose,
+          originBaseUrl: originBaseUrlFromDio(_dio),
+        );
+      });
+}
+
+DioMediaType _safeMediaType(String contentType) {
+  try {
+    return DioMediaType.parse(contentType);
+  } on FormatException {
+    return DioMediaType('application', 'octet-stream');
+  }
 }
 
 class HttpProfileRepository implements ProfileRepository {
@@ -692,12 +737,4 @@ class HttpProfileRepository implements ProfileRepository {
         }
         throw const FormatException('Expected binary response.');
       });
-
-  static DioMediaType _safeMediaType(String contentType) {
-    try {
-      return DioMediaType.parse(contentType);
-    } on FormatException {
-      return DioMediaType('application', 'octet-stream');
-    }
-  }
 }

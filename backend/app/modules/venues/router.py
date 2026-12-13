@@ -14,7 +14,7 @@ from app.core.models.auth import User
 from app.core.pagination import CursorPage, PaginationParams
 from app.core.publishing import ArchiveOrDeleteResult, PublishReceipt, VersionHistoryItem
 from app.core.redis import get_redis
-from app.modules.auth.deps import get_current_user
+from app.modules.auth.deps import get_renter_user
 from app.modules.rbac.deps import StaffContext, require_permission
 from app.modules.venues import service
 from app.modules.venues.schemas import (
@@ -108,7 +108,7 @@ async def get_venue_reviews(
 async def create_booking_review(
     booking_id: uuid.UUID,
     payload: ReviewCreate,
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_renter_user),
     db: AsyncSession = Depends(get_db),
     redis: Redis = Depends(get_redis),
 ) -> ReviewRead:
@@ -119,7 +119,7 @@ async def create_booking_review(
 
 @public_router.get("/me/favourites", response_model=list[VenueSummaryRead])
 async def list_my_favourites(
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_renter_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[VenueSummaryRead]:
     return await service.list_favourites(db, user=user)
@@ -128,7 +128,7 @@ async def list_my_favourites(
 @public_router.post("/me/favourites/{venue_id}")
 async def add_my_favourite(
     venue_id: uuid.UUID,
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_renter_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     return await service.add_favourite(db, user=user, venue_id=venue_id)
@@ -137,7 +137,7 @@ async def add_my_favourite(
 @public_router.delete("/me/favourites/{venue_id}")
 async def remove_my_favourite(
     venue_id: uuid.UUID,
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_renter_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     return await service.remove_favourite(db, user=user, venue_id=venue_id)

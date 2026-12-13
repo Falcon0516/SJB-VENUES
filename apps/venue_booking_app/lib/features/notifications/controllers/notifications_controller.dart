@@ -1,3 +1,4 @@
+import 'package:auth/auth.dart';
 import 'package:core/core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:venue_booking_app/features/notifications/data/notifications_service.dart';
@@ -18,6 +19,7 @@ class NotificationsController extends Notifier<NotificationsState> {
 
   @override
   NotificationsState build() {
+    ref.watch(authControllerProvider);
     Future.microtask(loadAll);
     return NotificationsState(
       isLoading: true,

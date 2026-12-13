@@ -37,6 +37,7 @@ class _VenueMediaManagerPanelState
   final TextEditingController _linkUrlCtrl = TextEditingController();
   MediaKind _newLinkKind = MediaKind.video;
   bool _uploading = false;
+  String? _errorBanner;
 
   @override
   void dispose() {
@@ -48,17 +49,22 @@ class _VenueMediaManagerPanelState
     List<({String name, String mime, Uint8List bytes})> files,
   ) async {
     if (files.isEmpty) return;
-    setState(() => _uploading = true);
+    setState(() {
+      _uploading = true;
+      _errorBanner = null;
+    });
     final repo = ref.read(adminRepositoryProvider);
     final added = <AdminVenueMediaItem>[];
 
     for (var i = 0; i < files.length; i++) {
       final f = files[i];
       if (f.bytes.length > 15 * 1024 * 1024) {
+        final msg = '${f.name} exceeds the 15 MB upload limit.';
         if (mounted) {
+          setState(() => _errorBanner = msg);
           AppToast.show(
             context,
-            message: '${f.name} exceeds the 15 MB upload limit.',
+            message: msg,
             tone: AppToastTone.danger,
           );
         }
@@ -84,11 +90,14 @@ class _VenueMediaManagerPanelState
         if (!mounted) return;
         res.fold(
           ok: added.add,
-          err: (err) => AppToast.show(
-            context,
-            message: err.message,
-            tone: AppToastTone.danger,
-          ),
+          err: (err) {
+            setState(() => _errorBanner = err.message);
+            AppToast.show(
+              context,
+              message: err.message,
+              tone: AppToastTone.danger,
+            );
+          },
         );
       } else {
         final bundled = 'asset://${staffVenueCardAsset(widget.venueId, venueName: widget.venueName)}';
@@ -122,16 +131,61 @@ class _VenueMediaManagerPanelState
     }
   }
 
-  void _addExternalMediaLink() {
+  Future<void> _addExternalMediaLink() async {
     final url = _linkUrlCtrl.text.trim();
     if (url.isEmpty || (!url.startsWith('http://') && !url.startsWith('https://'))) {
+      const msg = 'Enter a valid http/https link for the video or 360 tour.';
+      setState(() => _errorBanner = msg);
       AppToast.show(
         context,
-        message: 'Enter a valid http/https link for the video or 360 tour.',
+        message: msg,
         tone: AppToastTone.warning,
       );
       return;
     }
+    setState(() {
+      _uploading = true;
+      _errorBanner = null;
+    });
+    final defaultCaption = _newLinkKind == MediaKind.tour360
+        ? '360° virtual walkthrough'
+        : 'Venue walkthrough video';
+    const defaultAlt = 'Venue walkthrough media link';
+    final sortOrder = widget.media.length + 1;
+
+    if (widget.venueId != null && widget.venueId!.isNotEmpty) {
+      final res = await ref.read(adminRepositoryProvider).addVenueExternalMedia(
+            venueId: widget.venueId!,
+            externalUrl: url,
+            kind: _newLinkKind,
+            caption: defaultCaption,
+            altText: defaultAlt,
+            sortOrder: sortOrder,
+          );
+      if (!mounted) return;
+      setState(() => _uploading = false);
+      res.fold(
+        ok: (created) {
+          _linkUrlCtrl.clear();
+          widget.onChanged([...widget.media, created]);
+          AppToast.show(
+            context,
+            message: 'Attached external media link.',
+            tone: AppToastTone.success,
+          );
+        },
+        err: (err) {
+          setState(() => _errorBanner = err.message);
+          AppToast.show(
+            context,
+            message: err.message,
+            tone: AppToastTone.danger,
+          );
+        },
+      );
+      return;
+    }
+
     final next = AdminVenueMediaItem(
       id: 'med-link-${DateTime.now().microsecondsSinceEpoch}',
       kind: _newLinkKind,
@@ -139,15 +193,14 @@ class _VenueMediaManagerPanelState
       cardUrl: url,
       heroUrl: url,
       fullUrl: url,
-      caption: _newLinkKind == MediaKind.tour360
-          ? '360° virtual walkthrough'
-          : 'Venue walkthrough video',
-      altText: 'Venue walkthrough media link',
-      sortOrder: widget.media.length + 1,
+      caption: defaultCaption,
+      altText: defaultAlt,
+      sortOrder: sortOrder,
       isCover: false,
       variantStatus: 'External link verified',
     );
     _linkUrlCtrl.clear();
+    setState(() => _uploading = false);
     widget.onChanged([...widget.media, next]);
   }
 
@@ -160,8 +213,10 @@ class _VenueMediaManagerPanelState
       context,
       title: 'Edit media details',
       icon: AppIcons.image,
-      body: StatefulBuilder(
-        builder: (ctx, setModalState) {
+      body: DialogControllersScope(
+        controllers: [captionCtrl, altCtrl],
+        builder: (_) => StatefulBuilder(
+          builder: (ctx, setModalState) {
           final s = ctx.space;
           return Column(
             mainAxisSize: MainAxisSize.min,
@@ -197,6 +252,7 @@ class _VenueMediaManagerPanelState
           );
         },
       ),
+      ),
       actions: [
         AppSecondaryButton(
           label: 'Cancel',
@@ -215,12 +271,39 @@ class _VenueMediaManagerPanelState
       ],
     );
 
-    if (saved != null) {
-      widget.onChanged([
-        for (final m in widget.media)
-          if (m.id == saved.id) saved else m,
-      ]);
+    if (saved == null || !mounted) return;
+    if (widget.venueId != null && widget.venueId!.isNotEmpty) {
+      final res = await ref.read(adminRepositoryProvider).updateVenueMediaMeta(
+            venueId: widget.venueId!,
+            mediaId: saved.id,
+            caption: saved.caption,
+            altText: saved.altText,
+            kind: saved.kind,
+          );
+      if (!mounted) return;
+      res.fold(
+        ok: (updated) {
+          widget.onChanged([
+            for (final m in widget.media)
+              if (m.id == updated.id) updated else m,
+          ]);
+        },
+        err: (err) {
+          setState(() => _errorBanner = err.message);
+          AppToast.show(
+            context,
+            message: err.message,
+            tone: AppToastTone.danger,
+          );
+        },
+      );
+      return;
     }
+
+    widget.onChanged([
+      for (final m in widget.media)
+        if (m.id == saved.id) saved else m,
+    ]);
   }
 
   @override
@@ -233,6 +316,33 @@ class _VenueMediaManagerPanelState
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (widget.canEdit) ...[
+          if (_errorBanner != null)
+            Container(
+              margin: EdgeInsets.only(bottom: s.sm),
+              padding: EdgeInsets.all(s.sm),
+              decoration: BoxDecoration(
+                color: c.dangerSoft,
+                borderRadius: context.radii.smBorder,
+                border: Border.all(color: c.danger),
+              ),
+              child: Row(
+                children: [
+                  AppIcon(AppIcons.alert, size: 18, color: c.dangerInk),
+                  SizedBox(width: s.sm),
+                  Expanded(
+                    child: Text(
+                      _errorBanner!,
+                      style: t.caption.withColor(c.dangerInk),
+                    ),
+                  ),
+                  AppIconButton(
+                    icon: AppIcons.close,
+                    tooltip: 'Dismiss',
+                    onPressed: () => setState(() => _errorBanner = null),
+                  ),
+                ],
+              ),
+            ),
           if (_uploading)
             Padding(
               padding: EdgeInsets.only(bottom: s.sm),
@@ -245,7 +355,8 @@ class _VenueMediaManagerPanelState
           MediaUploadPicker(
             label: 'Add venue photographs or floor plans',
             subtitle:
-                'Pick multiple WebP, PNG, or JPEG images (min 1200 px wide, up to 15 MB).',
+                'Minimum 1200 px wide (long edge), WebP/PNG/JPEG up to 15 MB. Variants (320/640/1280/2400) are generated automatically.',
+            onPickError: (msg) => setState(() => _errorBanner = msg),
             onFilesPicked: _handlePickedFiles,
           ),
           SizedBox(height: s.md),

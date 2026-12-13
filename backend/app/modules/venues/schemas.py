@@ -238,6 +238,7 @@ class AdminVenueRead(VenueDetailRead):
     assigned_coordinator_ids: list[uuid.UUID] = Field(default_factory=list)
     published_version: int = 1
     has_pending_draft: bool = False
+    pending_draft_content: dict[str, Any] | None = None
     archived_at: datetime | None = None
 
 

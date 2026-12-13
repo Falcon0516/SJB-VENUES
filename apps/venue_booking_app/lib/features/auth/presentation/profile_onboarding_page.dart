@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:api_client/api_client.dart';
 import 'package:auth/auth.dart';
@@ -11,6 +12,7 @@ import 'package:go_router/go_router.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:venue_booking_app/features/auth/data/renter_auth_repository.dart';
 import 'package:venue_booking_app/features/auth/domain/auth_models.dart';
+import 'package:venue_booking_app/features/profile/controllers/profile_controller.dart';
 import 'package:venue_booking_app/features/profile/data/profile_service.dart';
 
 final profileFormDefinitionProvider =
@@ -95,16 +97,24 @@ class _ProfileOnboardingPageState extends ConsumerState<ProfileOnboardingPage> {
       return;
     }
 
+    String? nonEmpty(Object? raw) {
+      final s = raw?.toString().trim();
+      return (s == null || s.isEmpty) ? null : s;
+    }
+
     final draft = RenterProfileDraft(
       name: _nameController.text.trim(),
       renterType: _renterType,
-      organisationName: _orgController.text.trim().isEmpty
-          ? null
-          : _orgController.text.trim(),
-      profession: _professionController.text.trim().isEmpty
-          ? null
-          : _professionController.text.trim(),
-      gstin: rawGstin?.trim().isEmpty ?? true ? null : rawGstin!.trim(),
+      organisationName: nonEmpty(_orgController.text) ??
+          nonEmpty(_dynamicAnswers['organisation']) ??
+          nonEmpty(_dynamicAnswers['organisation_name']),
+      profession: nonEmpty(_professionController.text) ??
+          nonEmpty(_dynamicAnswers['profession']),
+      organisationDescription: nonEmpty(_dynamicAnswers['org_description']),
+      gstin: nonEmpty(rawGstin),
+      billingAddress: nonEmpty(_dynamicAnswers['billing_address']),
+      photoUrl: nonEmpty(_dynamicAnswers['photo_url']),
+      bannerUrl: nonEmpty(_dynamicAnswers['banner_url']),
       extraAnswers: _dynamicAnswers,
     );
 
@@ -114,10 +124,71 @@ class _ProfileOnboardingPageState extends ConsumerState<ProfileOnboardingPage> {
     if (!mounted) return;
     if (ok) {
       context.go(sanitizeAuthReturnRoute(widget.fromLocation));
+    } else {
+      final errMsg = ref.read(renterAuthControllerProvider).errorMessage;
+      if (errMsg != null && errMsg.isNotEmpty) {
+        AppToast.show(context, message: errMsg, tone: AppToastTone.danger);
+      }
     }
   }
 
+  Future<String?> _pickImage(DynamicFormField field) async {
+    final picked = await AppBottomSheet.show<
+        ({String name, String mime, Uint8List bytes})?>(
+      context,
+      title: field.label,
+      subtitle: 'Take a photo or choose an image from your device.',
+      child: Builder(
+        builder: (sheetCtx) => MediaUploadPicker(
+          label: 'Select image',
+          onFilesPicked: (files) {
+            Navigator.of(sheetCtx).pop(files.isEmpty ? null : files.first);
+          },
+        ),
+      ),
+    );
+    if (picked == null || !mounted) return null;
+
+    final isBanner = field.key.contains('banner');
+    final purpose = isBanner ? 'institution_banner' : 'profile_photo';
+    final res = await ref.read(profileServiceProvider).uploadProfileImage(
+          fileName: picked.name,
+          contentType: picked.mime,
+          bytes: picked.bytes,
+          purpose: purpose,
+        );
+    if (!mounted) return null;
+
+    return res.fold<Future<String?>>(
+      ok: (url) async {
+        await ref
+            .read(profileControllerProvider.notifier)
+            .setUploadedMediaPreview(
+              isBanner: isBanner,
+              bytes: picked.bytes,
+              url: url,
+            );
+        return url;
+      },
+      err: (failure) async {
+        if (mounted) {
+          AppToast.show(
+            context,
+            message: failure.message,
+            tone: AppToastTone.danger,
+          );
+        }
+        return null;
+      },
+    );
+  }
+
   DynamicFormSchema _convertDynamicSchema(FormDefinitionDto dto) {
+    const hardcodedKeys = <String>{
+      'organisation_name',
+      'organisation',
+      'profession',
+    };
     return DynamicFormSchema(
       key: dto.key,
       version: dto.version,
@@ -130,7 +201,7 @@ class _ProfileOnboardingPageState extends ConsumerState<ProfileOnboardingPage> {
             description: sec.description,
             fields: [
               for (final f in sec.fields)
-                if (f.key != 'organisation_name')
+                if (!hardcodedKeys.contains(f.key))
                   DynamicFieldSchema(
                     key: f.key,
                     type: DynamicFieldType.fromWire(f.type),
@@ -270,47 +341,7 @@ class _ProfileOnboardingPageState extends ConsumerState<ProfileOnboardingPage> {
                               child: DynamicFormRenderer(
                                 schema: schema,
                                 answers: _dynamicAnswers,
-                                onPickImageAsync: (field) async {
-                                  final completer = Completer<String?>();
-                                  await AppBottomSheet.show<void>(
-                                    context,
-                                    title: field.label,
-                                    onClose: () {
-                                      if (!completer.isCompleted) {
-                                        completer.complete(null);
-                                      }
-                                      Navigator.of(context).maybePop();
-                                    },
-                                    child: MediaUploadPicker(
-                                      label: 'Select image',
-                                      onFilesPicked: (files) async {
-                                        Navigator.of(context).pop();
-                                        if (files.isEmpty) {
-                                          if (!completer.isCompleted) {
-                                            completer.complete(null);
-                                          }
-                                          return;
-                                        }
-                                        final f = files.first;
-                                        final res = await ref
-                                            .read(profileServiceProvider)
-                                            .uploadProfileImage(
-                                              fileName: f.name,
-                                              contentType: f.mime,
-                                              bytes: f.bytes,
-                                              purpose: 'onboarding_${field.key}',
-                                            );
-                                        if (!completer.isCompleted) {
-                                          completer.complete(res.getOrNull);
-                                        }
-                                      },
-                                    ),
-                                  );
-                                  if (!completer.isCompleted) {
-                                    completer.complete(null);
-                                  }
-                                  return completer.future;
-                                },
+                                onPickImageAsync: _pickImage,
                                 onChanged: (next) =>
                                     setState(() => _dynamicAnswers = next),
                               ),

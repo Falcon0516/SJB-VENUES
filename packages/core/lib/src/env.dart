@@ -50,12 +50,43 @@ String normalizeRemoteUrl(
 
   final rawHost = uri.host.toLowerCase();
   final targetHost = originUri.host.toLowerCase();
-  if (!_loopbackOrContainerHosts.contains(rawHost) || rawHost == targetHost) {
+  final isOriginHttps = originUri.scheme.toLowerCase() == 'https';
+  final isSameHost = rawHost == targetHost;
+  final isLoopback = _loopbackOrContainerHosts.contains(rawHost);
+
+  if (!isLoopback && !isSameHost) {
     return trimmed;
   }
 
-  // Keep distinct service ports (such as MinIO :9000) while rewriting the host,
-  // and mirror the origin scheme/port when pointing at the API origin (:8000/default).
+  // Upgrade http:// same-host or loopback-mapped URLs to https:// on HTTPS origins
+  // and strip raw backend/MinIO ports (:80, :8000, :9000) so reverse-proxied VPS
+  // origins never trigger browser Mixed Content errors.
+  if (isOriginHttps &&
+      uri.scheme.toLowerCase() == 'http' &&
+      (isSameHost || isLoopback)) {
+    final strippedPort = (!uri.hasPort ||
+            uri.port == 80 ||
+            uri.port == 8000 ||
+            uri.port == 9000)
+        ? (originUri.hasPort ? originUri.port : null)
+        : uri.port;
+    return Uri(
+      scheme: 'https',
+      userInfo: uri.userInfo.isEmpty ? null : uri.userInfo,
+      host: originUri.host,
+      port: strippedPort,
+      path: uri.path,
+      query: uri.hasQuery ? uri.query : null,
+      fragment: uri.hasFragment ? uri.fragment : null,
+    ).toString();
+  }
+
+  if (isSameHost) {
+    return trimmed;
+  }
+
+  // Keep distinct service ports (such as MinIO :9000) on HTTP origins while
+  // rewriting the host, and mirror the origin scheme/port for :8000/default.
   final isDistinctServicePort =
       uri.hasPort && uri.port != 8000 && uri.port != originUri.port;
   if (isDistinctServicePort) {
@@ -64,7 +95,7 @@ String normalizeRemoteUrl(
 
   return Uri(
     scheme: originUri.scheme,
-    userInfo: uri.userInfo,
+    userInfo: uri.userInfo.isEmpty ? null : uri.userInfo,
     host: originUri.host,
     port: originUri.hasPort ? originUri.port : null,
     path: uri.path,

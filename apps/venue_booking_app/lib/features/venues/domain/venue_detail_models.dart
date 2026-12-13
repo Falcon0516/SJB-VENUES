@@ -42,6 +42,7 @@ class VenueDetailExtras {
     this.tour360Url,
     this.floorplanUrl,
     this.floorplanCaption,
+    this.cancellationOverrideTiers = const <Map<String, dynamic>>[],
   });
 
   final Map<String, int> seatingLayouts;
@@ -49,6 +50,7 @@ class VenueDetailExtras {
   final String? tour360Url;
   final String? floorplanUrl;
   final String? floorplanCaption;
+  final List<Map<String, dynamic>> cancellationOverrideTiers;
 }
 
 @immutable

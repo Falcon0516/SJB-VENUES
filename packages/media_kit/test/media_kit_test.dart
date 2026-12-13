@@ -12,6 +12,7 @@ class _PutSpyAdapter implements HttpClientAdapter {
   String? lastUrl;
   int? contentLength;
   Map<String, dynamic>? lastHeaders;
+  Object? lastData;
   Uint8List? responseBytes;
 
   @override
@@ -23,7 +24,11 @@ class _PutSpyAdapter implements HttpClientAdapter {
     lastMethod = options.method;
     lastUrl = options.uri.toString();
     lastHeaders = Map<String, dynamic>.from(options.headers);
-    contentLength = options.headers[Headers.contentLengthHeader] as int?;
+    lastData = options.data;
+    final rawLength = options.headers[Headers.contentLengthHeader];
+    contentLength = rawLength is int
+        ? rawLength
+        : int.tryParse(rawLength?.toString() ?? '');
     if (requestStream != null) {
       await requestStream.drain<void>();
     }
@@ -129,15 +134,135 @@ void main() {
     expect(spy.lastHeaders?['authorization'], isNull);
   });
 
-  test('detectMimeTypeFromFileName resolves standard image and document extensions', () {
+  test('detectMimeTypeFromFileName resolves standard image, video, and document extensions', () {
     expect(detectMimeTypeFromFileName('photo.PNG'), 'image/png');
     expect(detectMimeTypeFromFileName('hall.jpeg'), 'image/jpeg');
     expect(detectMimeTypeFromFileName('hero.webp'), 'image/webp');
+    expect(detectMimeTypeFromFileName('hero.avif'), 'image/avif');
+    expect(detectMimeTypeFromFileName('seal.svg'), 'image/svg+xml');
+    expect(detectMimeTypeFromFileName('tour.mp4'), 'video/mp4');
+    expect(detectMimeTypeFromFileName('tour.webm'), 'video/webm');
+    expect(detectMimeTypeFromFileName('tour.mov'), 'video/quicktime');
     expect(detectMimeTypeFromFileName('permit.pdf'), 'application/pdf');
+    expect(detectMimeTypeFromFileName('letter.doc'), 'application/msword');
     expect(
       detectMimeTypeFromFileName('letter.docx'),
       'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     );
+  });
+
+  test('PresignedUploadService omits Content-Length on Web and falls back to multipart on PUT failure',
+      () async {
+    final dio = Dio();
+    final spy = _PutSpyAdapter();
+    dio.httpClientAdapter = spy;
+    final repo = _PurposeSpyMediaRepo();
+
+    final webService = PresignedUploadService(
+      mediaRepository: repo,
+      dio: dio,
+      isWebOverride: true,
+    );
+    final payload = Uint8List.fromList([10, 20, 30, 40]);
+    final webRes = await webService.uploadBytes(
+      fileName: 'banner.avif',
+      contentType: 'image/avif',
+      bytes: payload,
+      purpose: 'banner',
+    );
+
+    expect(webRes.isOk, isTrue);
+    expect(spy.lastData, isA<Uint8List>());
+    expect(spy.lastHeaders?.containsKey('Content-Length'), isFalse);
+
+    // Simulate PUT 403/connection failure -> triggers multipartFallback.
+    final failingDio = Dio()..httpClientAdapter = _FailingPutAdapter(statusCode: 403);
+    final fallbackService = PresignedUploadService(
+      mediaRepository: repo,
+      dio: failingDio,
+      isWebOverride: true,
+    );
+    var fallbackCalls = 0;
+    final fallbackRes = await fallbackService.uploadBytes(
+      fileName: 'logo.svg',
+      contentType: 'image/svg+xml',
+      bytes: payload,
+      purpose: 'logo',
+      multipartFallback: ({
+        required fileName,
+        required contentType,
+        required bytes,
+        purpose,
+        onProgress,
+      }) async {
+        fallbackCalls += 1;
+        return Result.ok(
+          UploadedMediaItem(
+            id: 'multipart-1',
+            fileName: fileName,
+            contentType: contentType,
+            publicUrl: 'https://venues.sjbit.edu.in/public-media/$fileName',
+          ),
+        );
+      },
+    );
+
+    expect(fallbackCalls, 1);
+    expect(fallbackRes.isOk, isTrue);
+    expect(fallbackRes.getOrNull?.id, 'multipart-1');
+
+    // Simulate ticket creation NetworkFailure -> also triggers multipartFallback.
+    final offlineService = PresignedUploadService(
+      mediaRepository: _NetworkErrorMediaRepo(),
+      dio: dio,
+      isWebOverride: true,
+    );
+    var offlineFallbackCalls = 0;
+    final offlineRes = await offlineService.uploadBytes(
+      fileName: 'clip.mp4',
+      contentType: 'video/mp4',
+      bytes: payload,
+      purpose: 'venue_video',
+      multipartFallback: ({
+        required fileName,
+        required contentType,
+        required bytes,
+        purpose,
+        onProgress,
+      }) async {
+        offlineFallbackCalls += 1;
+        return Result.ok(
+          UploadedMediaItem(
+            id: 'multipart-2',
+            fileName: fileName,
+            contentType: contentType,
+            publicUrl: 'https://venues.sjbit.edu.in/public-media/$fileName',
+          ),
+        );
+      },
+    );
+    expect(offlineFallbackCalls, 1);
+    expect(offlineRes.isOk, isTrue);
+    expect(offlineRes.getOrNull?.id, 'multipart-2');
+  });
+
+  testWidgets('SjbNetworkImage renders fallback tile when url is empty without throwing',
+      (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: const Scaffold(
+          body: SizedBox(
+            width: 100,
+            height: 100,
+            child: SjbNetworkImage(url: '   '),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(SjbNetworkImage), findsOneWidget);
+    expect(find.byType(Image), findsNothing);
   });
 
   testWidgets('MediaUploadPicker exposes Camera, Gallery, and Choose File / PDF options',
@@ -301,4 +426,34 @@ void main() {
     expect(asset.assetName, 'assets/splash/frames_landscape/frame_006.webp');
     expect(asset.package, 'design_system');
   });
+}
+
+class _FailingPutAdapter implements HttpClientAdapter {
+  _FailingPutAdapter({required this.statusCode});
+  final int statusCode;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<List<int>>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    return ResponseBody.fromString('Forbidden', statusCode);
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+class _NetworkErrorMediaRepo extends FakeApi {
+  @override
+  Future<Result<MediaUploadTicketDto, AppFailure>> createUploadTicket({
+    required String fileName,
+    required String contentType,
+    required int byteSize,
+    required bool isPrivateDocument,
+    String? purpose,
+  }) async {
+    return const Result.err(NetworkFailure());
+  }
 }

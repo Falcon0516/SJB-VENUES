@@ -31,6 +31,10 @@ class CmsBlockAdminSummary(BaseModel):
     has_pending_draft: bool
     published_at: datetime | None = None
     updated_at: datetime | None = None
+    content: dict[str, Any] = Field(default_factory=dict)
+    draft_content: dict[str, Any] | None = None
+    title: str | None = None
+    body_html: str | None = None
 
 
 class CmsBlockPreviewResponse(BaseModel):

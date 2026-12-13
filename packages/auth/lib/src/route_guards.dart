@@ -15,6 +15,22 @@ abstract final class AuthRouteGuards {
     return null;
   }
 
+  static String? requiresRenter(
+    AuthState auth,
+    GoRouterState state, {
+    String loginPath = '/login',
+    bool isLoginRequired = false,
+  }) {
+    if (auth.isSignedIn && !auth.isRenter) {
+      return loginPath;
+    }
+    if (isLoginRequired && !auth.isSignedIn) {
+      final from = Uri.encodeComponent(state.uri.toString());
+      return '$loginPath?from=$from';
+    }
+    return null;
+  }
+
   static String? requiresStaff(
     AuthState auth,
     GoRouterState state, {

@@ -72,6 +72,30 @@ class _FacilitiesSection extends ConsumerStatefulWidget {
 class _FacilitiesSectionState extends ConsumerState<_FacilitiesSection> {
   String? _selectedId;
   AdminFacilityItem? _draft;
+  final TextEditingController _nameCtrl = TextEditingController();
+  final TextEditingController _descCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _descCtrl.dispose();
+    super.dispose();
+  }
+
+  void _selectFacility(AdminFacilityItem facility) {
+    _selectedId = facility.id;
+    _draft = facility;
+    _nameCtrl.text = facility.name;
+    _descCtrl.text = facility.description;
+  }
+
+  void _mutateDraft(
+    AdminFacilityItem Function(AdminFacilityItem current) transform,
+  ) {
+    final current = _draft;
+    if (current == null) return;
+    setState(() => _draft = transform(current));
+  }
 
   static const List<AppIcons> _facilityIconChoices = [
     AppIcons.airConditioning,
@@ -99,8 +123,7 @@ class _FacilitiesSectionState extends ConsumerState<_FacilitiesSection> {
       onRetry: () => ref.invalidate(adminFacilitiesProvider),
       data: (items) {
         if (_draft == null && items.isNotEmpty) {
-          _selectedId = items.first.id;
-          _draft = items.first;
+          _selectFacility(items.first);
         }
         final s = context.space;
         final c = context.colors;
@@ -118,14 +141,15 @@ class _FacilitiesSectionState extends ConsumerState<_FacilitiesSection> {
                       label: 'Add facility',
                       leadingIcon: AppIcons.plus,
                       onPressed: () => setState(() {
-                        _draft = AdminFacilityItem(
-                          id: 'new-${DateTime.now().microsecondsSinceEpoch}',
-                          name: 'New campus facility',
-                          iconKey: 'check_circle',
-                          description: '',
-                          sortOrder: items.length + 1,
+                        _selectFacility(
+                          AdminFacilityItem(
+                            id: 'new-${DateTime.now().microsecondsSinceEpoch}',
+                            name: 'New campus facility',
+                            iconKey: 'check_circle',
+                            description: '',
+                            sortOrder: items.length + 1,
+                          ),
                         );
-                        _selectedId = _draft!.id;
                       }),
                     ),
                   ),
@@ -133,10 +157,7 @@ class _FacilitiesSectionState extends ConsumerState<_FacilitiesSection> {
                   Padding(
                     padding: EdgeInsets.only(bottom: s.xs),
                     child: InkWell(
-                      onTap: () => setState(() {
-                        _selectedId = f.id;
-                        _draft = f;
-                      }),
+                      onTap: () => setState(() => _selectFacility(f)),
                       borderRadius: context.radii.mdBorder,
                       child: Container(
                         padding: EdgeInsets.all(s.md),
@@ -203,17 +224,17 @@ class _FacilitiesSectionState extends ConsumerState<_FacilitiesSection> {
                         AppTextField(
                           label: 'Facility name',
                           enabled: widget.canEdit,
-                          controller: TextEditingController(text: _draft!.name),
-                          onChanged: (v) => _draft = _draft!.copyWith(name: v),
+                          controller: _nameCtrl,
+                          onChanged: (v) =>
+                              _mutateDraft((d) => d.copyWith(name: v)),
                         ),
                         SizedBox(height: s.md),
                         AppTextArea(
                           label: 'Description',
                           enabled: widget.canEdit,
-                          controller:
-                              TextEditingController(text: _draft!.description),
+                          controller: _descCtrl,
                           onChanged: (v) =>
-                              _draft = _draft!.copyWith(description: v),
+                              _mutateDraft((d) => d.copyWith(description: v)),
                         ),
                         SizedBox(height: s.md),
                         Text('Icon', style: context.text.caption.semibold),
@@ -285,10 +306,7 @@ class _FacilitiesSectionState extends ConsumerState<_FacilitiesSection> {
                                   if (!context.mounted) return;
                                   res.fold(
                                     ok: (saved) {
-                                      setState(() {
-                                        _draft = saved;
-                                        _selectedId = saved.id;
-                                      });
+                                      setState(() => _selectFacility(saved));
                                       ref.invalidate(adminFacilitiesProvider);
                                       AppToast.show(
                                         context,
@@ -359,6 +377,30 @@ class _AddonsSection extends ConsumerStatefulWidget {
 
 class _AddonsSectionState extends ConsumerState<_AddonsSection> {
   AdminAddonItem? _draft;
+  final TextEditingController _nameCtrl = TextEditingController();
+  final TextEditingController _stockCtrl = TextEditingController();
+  final TextEditingController _descCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _stockCtrl.dispose();
+    _descCtrl.dispose();
+    super.dispose();
+  }
+
+  void _selectAddon(AdminAddonItem addon) {
+    _draft = addon;
+    _nameCtrl.text = addon.name;
+    _stockCtrl.text = addon.stock.toString();
+    _descCtrl.text = addon.description;
+  }
+
+  void _mutateDraft(AdminAddonItem Function(AdminAddonItem current) transform) {
+    final current = _draft;
+    if (current == null) return;
+    setState(() => _draft = transform(current));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -370,7 +412,9 @@ class _AddonsSectionState extends ConsumerState<_AddonsSection> {
       loading: const KpiTileSkeleton(),
       onRetry: () => ref.invalidate(adminAddonsProvider),
       data: (items) {
-        _draft ??= items.isNotEmpty ? items.first : null;
+        if (_draft == null && items.isNotEmpty) {
+          _selectAddon(items.first);
+        }
         final s = context.space;
         final c = context.colors;
 
@@ -387,17 +431,19 @@ class _AddonsSectionState extends ConsumerState<_AddonsSection> {
                       label: 'Add equipment or service',
                       leadingIcon: AppIcons.plus,
                       onPressed: () => setState(() {
-                        _draft = AdminAddonItem(
-                          id: 'new-${DateTime.now().microsecondsSinceEpoch}',
-                          name: 'New add-on',
-                          description: '',
-                          unit: AddonUnit.piece,
-                          unitPricePaise: 50000,
-                          minQuantity: 1,
-                          maxQuantity: 20,
-                          stock: 20,
-                          active: true,
-                          iconKey: 'chair',
+                        _selectAddon(
+                          AdminAddonItem(
+                            id: 'new-${DateTime.now().microsecondsSinceEpoch}',
+                            name: 'New add-on',
+                            description: '',
+                            unit: AddonUnit.piece,
+                            unitPricePaise: 50000,
+                            minQuantity: 1,
+                            maxQuantity: 20,
+                            stock: 20,
+                            active: true,
+                            iconKey: 'chair',
+                          ),
                         );
                       }),
                     ),
@@ -406,7 +452,7 @@ class _AddonsSectionState extends ConsumerState<_AddonsSection> {
                   Padding(
                     padding: EdgeInsets.only(bottom: s.xs),
                     child: InkWell(
-                      onTap: () => setState(() => _draft = a),
+                      onTap: () => setState(() => _selectAddon(a)),
                       borderRadius: context.radii.mdBorder,
                       child: Container(
                         padding: EdgeInsets.all(s.md),
@@ -537,10 +583,7 @@ class _AddonsSectionState extends ConsumerState<_AddonsSection> {
                               if (!context.mounted) return;
                               res.fold(
                                 ok: (url) {
-                                  setState(
-                                    () => _draft =
-                                        _draft!.copyWith(imageUrl: url),
-                                  );
+                                  _mutateDraft((d) => d.copyWith(imageUrl: url));
                                   ref.invalidate(adminAddonsProvider);
                                   AppToast.show(
                                     context,
@@ -564,10 +607,9 @@ class _AddonsSectionState extends ConsumerState<_AddonsSection> {
                             AppTextField(
                               label: 'Add-on name',
                               enabled: widget.canEdit,
-                              controller:
-                                  TextEditingController(text: _draft!.name),
+                              controller: _nameCtrl,
                               onChanged: (v) =>
-                                  _draft = _draft!.copyWith(name: v),
+                                  _mutateDraft((d) => d.copyWith(name: v)),
                             ),
                             AppDropdown<AddonUnit>(
                               label: 'Billing unit',
@@ -581,28 +623,28 @@ class _AddonsSectionState extends ConsumerState<_AddonsSection> {
                               },
                               onChanged: (u) {
                                 if (u != null) {
-                                  setState(() => _draft = _draft!.copyWith(unit: u));
+                                  _mutateDraft((d) => d.copyWith(unit: u));
                                 }
                               },
                             ),
                             AppCurrencyField(
+                              key: ValueKey(_draft!.id),
                               label: 'Unit price',
                               initialPaise: _draft!.unitPricePaise,
                               enabled: widget.canEdit,
-                              onChangedPaise: (p) =>
-                                  _draft = _draft!.copyWith(unitPricePaise: p),
+                              onChangedPaise: (p) => _mutateDraft(
+                                (d) => d.copyWith(unitPricePaise: p),
+                              ),
                             ),
                             AppTextField(
                               label: 'Available stock',
                               keyboardType: TextInputType.number,
                               enabled: widget.canEdit,
-                              controller: TextEditingController(
-                                text: _draft!.stock.toString(),
-                              ),
+                              controller: _stockCtrl,
                               onChanged: (v) {
                                 final parsed = int.tryParse(v);
                                 if (parsed != null && parsed >= 0) {
-                                  _draft = _draft!.copyWith(stock: parsed);
+                                  _mutateDraft((d) => d.copyWith(stock: parsed));
                                 }
                               },
                             ),
@@ -612,10 +654,9 @@ class _AddonsSectionState extends ConsumerState<_AddonsSection> {
                         AppTextArea(
                           label: 'Description shown to renters',
                           enabled: widget.canEdit,
-                          controller:
-                              TextEditingController(text: _draft!.description),
+                          controller: _descCtrl,
                           onChanged: (v) =>
-                              _draft = _draft!.copyWith(description: v),
+                              _mutateDraft((d) => d.copyWith(description: v)),
                         ),
                         SizedBox(height: s.md),
                         ToggleWithDescription(
@@ -675,7 +716,7 @@ class _AddonsSectionState extends ConsumerState<_AddonsSection> {
                                   if (!context.mounted) return;
                                   res.fold(
                                     ok: (saved) {
-                                      setState(() => _draft = saved);
+                                      setState(() => _selectAddon(saved));
                                       ref.invalidate(adminAddonsProvider);
                                       AppToast.show(
                                         context,

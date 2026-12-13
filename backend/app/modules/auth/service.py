@@ -3,6 +3,7 @@
 import json
 import uuid
 from datetime import timedelta
+from typing import Literal
 
 from fastapi import status
 from redis.asyncio import Redis
@@ -574,6 +575,7 @@ async def refresh_session(
     settings: Settings,
     *,
     raw_refresh_token: str,
+    app_scope: Literal["renter", "staff"] | None = None,
     user_agent: str | None,
     client_ip: str | None,
     request_id: str | None,
@@ -622,6 +624,19 @@ async def refresh_session(
             status_code=status.HTTP_401_UNAUTHORIZED,
         )
     _ensure_not_blocked(user)
+
+    if app_scope == "renter" and user.role_type != UserRoleType.RENTER.value:
+        raise AppError(
+            ErrorCode.FORBIDDEN,
+            "Staff sessions cannot be refreshed in the renter app.",
+            status_code=status.HTTP_403_FORBIDDEN,
+        )
+    if app_scope == "staff" and user.role_type != UserRoleType.STAFF.value:
+        raise AppError(
+            ErrorCode.FORBIDDEN,
+            "Renter sessions cannot be refreshed in the staff console.",
+            status_code=status.HTTP_403_FORBIDDEN,
+        )
 
     token_row.used_at = utc_now()
     new_session = await _issue_session(

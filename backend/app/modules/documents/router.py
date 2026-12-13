@@ -12,7 +12,7 @@ from app.core.database import get_db
 from app.core.enums import DocumentKind, PermissionCode
 from app.core.models.auth import User
 from app.core.redis import get_redis
-from app.modules.auth.deps import get_current_user
+from app.modules.auth.deps import get_renter_user
 from app.modules.documents import service
 from app.modules.documents.schemas import (
     DocumentDeleteResponse,
@@ -31,7 +31,7 @@ staff_router = APIRouter(prefix="/staff/documents", tags=["Staff Documents"])
 @me_router.post("/presign", response_model=MediaPresignResponse)
 async def presign_my_document(
     payload: DocumentPresignRequest,
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_renter_user),
     adapters: AdapterRegistry = Depends(get_adapters),
     settings: Settings = Depends(get_settings),
 ) -> MediaPresignResponse:
@@ -44,7 +44,7 @@ async def presign_my_document(
 @me_router.post("", response_model=DocumentRead, status_code=status.HTTP_201_CREATED)
 async def register_my_document(
     payload: DocumentRegisterRequest,
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_renter_user),
     db: AsyncSession = Depends(get_db),
     adapters: AdapterRegistry = Depends(get_adapters),
     settings: Settings = Depends(get_settings),
@@ -60,7 +60,7 @@ async def upload_my_document_direct(
     file: UploadFile = File(...),
     kind: DocumentKind = Form(DocumentKind.OTHER),
     booking_id: uuid.UUID | None = Form(None),
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_renter_user),
     db: AsyncSession = Depends(get_db),
     adapters: AdapterRegistry = Depends(get_adapters),
     settings: Settings = Depends(get_settings),
@@ -82,7 +82,7 @@ async def upload_my_document_direct(
 
 @me_router.get("", response_model=list[DocumentRead])
 async def list_my_documents(
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_renter_user),
     db: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> list[DocumentRead]:
@@ -93,7 +93,7 @@ async def list_my_documents(
 @me_router.get("/{document_id}/download")
 async def download_my_document(
     document_id: uuid.UUID,
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_renter_user),
     db: AsyncSession = Depends(get_db),
     redis: Redis = Depends(get_redis),
     adapters: AdapterRegistry = Depends(get_adapters),
@@ -121,7 +121,7 @@ async def download_my_document(
 @me_router.delete("/{document_id}", response_model=DocumentDeleteResponse)
 async def delete_my_document(
     document_id: uuid.UUID,
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_renter_user),
     db: AsyncSession = Depends(get_db),
     adapters: AdapterRegistry = Depends(get_adapters),
     settings: Settings = Depends(get_settings),

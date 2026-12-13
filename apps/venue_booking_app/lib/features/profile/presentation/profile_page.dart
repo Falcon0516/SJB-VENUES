@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:api_client/api_client.dart';
 import 'package:core/core.dart';
@@ -35,39 +36,51 @@ class ProfilePage extends ConsumerWidget {
   final VoidCallback onSignedOut;
 
   Future<void> _pickAvatar(BuildContext context, WidgetRef ref) async {
-    await AppBottomSheet.show<void>(
+    final picked = await AppBottomSheet.show<
+        ({String name, String mime, Uint8List bytes})?>(
       context,
       title: 'Update profile photo',
-      child: MediaUploadPicker(
-        label: 'Choose photo',
-        onFilesPicked: (files) async {
-          Navigator.of(context).pop();
-          for (final f in files.take(1)) {
-            await ref
-                .read(profileControllerProvider.notifier)
-                .uploadAvatarBytes(f.name, f.mime, f.bytes);
-          }
-        },
+      child: Builder(
+        builder: (sheetCtx) => MediaUploadPicker(
+          label: 'Choose photo',
+          onFilesPicked: (files) {
+            Navigator.of(sheetCtx).pop(files.isEmpty ? null : files.first);
+          },
+        ),
       ),
     );
+    if (picked == null) return;
+    await ref
+        .read(profileControllerProvider.notifier)
+        .uploadAvatarBytes(picked.name, picked.mime, picked.bytes);
+    final err = ref.read(profileControllerProvider).error;
+    if (err != null && context.mounted) {
+      AppToast.show(context, message: err.message, tone: AppToastTone.danger);
+    }
   }
 
   Future<void> _pickBanner(BuildContext context, WidgetRef ref) async {
-    await AppBottomSheet.show<void>(
+    final picked = await AppBottomSheet.show<
+        ({String name, String mime, Uint8List bytes})?>(
       context,
       title: 'Upload profile banner',
-      child: MediaUploadPicker(
-        label: 'Choose banner image',
-        onFilesPicked: (files) async {
-          Navigator.of(context).pop();
-          for (final f in files.take(1)) {
-            await ref
-                .read(profileControllerProvider.notifier)
-                .uploadBannerBytes(f.name, f.mime, f.bytes);
-          }
-        },
+      child: Builder(
+        builder: (sheetCtx) => MediaUploadPicker(
+          label: 'Choose banner image',
+          onFilesPicked: (files) {
+            Navigator.of(sheetCtx).pop(files.isEmpty ? null : files.first);
+          },
+        ),
       ),
     );
+    if (picked == null) return;
+    await ref
+        .read(profileControllerProvider.notifier)
+        .uploadBannerBytes(picked.name, picked.mime, picked.bytes);
+    final err = ref.read(profileControllerProvider).error;
+    if (err != null && context.mounted) {
+      AppToast.show(context, message: err.message, tone: AppToastTone.danger);
+    }
   }
 
   Future<String?> _pickDynamicFormImage(
@@ -75,40 +88,52 @@ class ProfilePage extends ConsumerWidget {
     WidgetRef ref,
     DynamicFormField field,
   ) async {
-    final completer = Completer<String?>();
-    await AppBottomSheet.show<void>(
+    final picked = await AppBottomSheet.show<
+        ({String name, String mime, Uint8List bytes})?>(
       context,
       title: field.label,
       subtitle: 'Take a photo or choose an image from your device.',
-      onClose: () {
-        if (!completer.isCompleted) completer.complete(null);
-        Navigator.of(context).maybePop();
-      },
-      child: MediaUploadPicker(
-        label: 'Select image',
-        onFilesPicked: (files) async {
-          Navigator.of(context).pop();
-          if (files.isEmpty) {
-            if (!completer.isCompleted) completer.complete(null);
-            return;
-          }
-          final f = files.first;
-          final res = await ref.read(profileServiceProvider).uploadProfileImage(
-                fileName: f.name,
-                contentType: f.mime,
-                bytes: f.bytes,
-                purpose: 'form_${field.key}',
-              );
-          if (!completer.isCompleted) {
-            completer.complete(res.getOrNull);
-          }
-        },
+      child: Builder(
+        builder: (sheetCtx) => MediaUploadPicker(
+          label: 'Select image',
+          onFilesPicked: (files) {
+            Navigator.of(sheetCtx).pop(files.isEmpty ? null : files.first);
+          },
+        ),
       ),
     );
-    if (!completer.isCompleted) {
-      completer.complete(null);
-    }
-    return completer.future;
+    if (picked == null) return null;
+
+    final isBanner = field.key.contains('banner');
+    final purpose = isBanner ? 'institution_banner' : 'profile_photo';
+    final res = await ref.read(profileServiceProvider).uploadProfileImage(
+          fileName: picked.name,
+          contentType: picked.mime,
+          bytes: picked.bytes,
+          purpose: purpose,
+        );
+    return res.fold<Future<String?>>(
+      ok: (url) async {
+        await ref
+            .read(profileControllerProvider.notifier)
+            .setUploadedMediaPreview(
+              isBanner: isBanner,
+              bytes: picked.bytes,
+              url: url,
+            );
+        return url;
+      },
+      err: (failure) async {
+        if (context.mounted) {
+          AppToast.show(
+            context,
+            message: failure.message,
+            tone: AppToastTone.danger,
+          );
+        }
+        return null;
+      },
+    );
   }
 
   Future<void> _confirmDeleteAccount(BuildContext context, WidgetRef ref) async {
@@ -139,11 +164,13 @@ class ProfilePage extends ConsumerWidget {
     final t = context.text;
     final s = context.space;
     final r = context.radii;
-    final useFake = ref.watch(appEnvProvider).useFakeApi;
+    final env = ref.watch(appEnvProvider);
+    final useFake = env.useFakeApi;
     final avatarProvider = VenueMediaResolver.resolveAvatarProvider(
       useFakeApi: useFake,
       photoUrl: profile.avatarUrl,
       memoryBytes: state.avatarPreviewBytes,
+      originBaseUrl: env.originBaseUrl,
     );
 
     return Material(
@@ -326,20 +353,37 @@ class ProfilePage extends ConsumerWidget {
               child: DynamicFormRenderer(
                 schema: state.profileFormSchema!,
                 answers: {
-                  'organisation_name': profile.organisationName,
-                  'gstin': profile.gstin,
-                  'org_description': profile.organisationDescription,
                   ...profile.extraAnswers,
+                  'organisation': profile.organisationName,
+                  'organisation_name': profile.organisationName,
+                  'profession': profile.profession,
+                  'org_description': profile.organisationDescription,
+                  'gstin': profile.gstin,
+                  if (profile.billingAddress.isNotEmpty)
+                    'billing_address': profile.billingAddress,
+                  if (profile.avatarUrl != null && profile.avatarUrl!.isNotEmpty)
+                    'photo_url': profile.avatarUrl,
+                  if (profile.customBannerUrl != null &&
+                      profile.customBannerUrl!.isNotEmpty)
+                    'banner_url': profile.customBannerUrl,
                 },
                 submitLabel: 'Save extra details',
                 onPickImageAsync: (field) =>
                     _pickDynamicFormImage(context, ref, field),
                 onChanged: controller.updateExtraFields,
-                onSubmit: () => AppToast.show(
-                  context,
-                  message: 'Organisation fields saved.',
-                  tone: AppToastTone.success,
-                ),
+                onSubmit: () async {
+                  await controller
+                      .saveProfile(ref.read(profileControllerProvider).profile);
+                  if (!context.mounted) return;
+                  final err = ref.read(profileControllerProvider).error;
+                  AppToast.show(
+                    context,
+                    message: err?.message ?? 'Organisation fields saved.',
+                    tone: err != null
+                        ? AppToastTone.danger
+                        : AppToastTone.success,
+                  );
+                },
               ),
             ),
           ),

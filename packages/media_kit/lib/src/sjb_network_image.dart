@@ -83,10 +83,15 @@ class SjbNetworkImage extends StatelessWidget {
       fallbackColor: c.ivory100,
     );
 
+    final trimmedUrl = url.trim();
     Widget img;
-    if (url.startsWith('asset://')) {
-      final raw = url.substring('asset://'.length);
-      if (raw.startsWith('packages/design_system/')) {
+    if (trimmedUrl.isEmpty) {
+      img = _FallbackTile(color: c.ivory100);
+    } else if (trimmedUrl.startsWith('asset://')) {
+      final raw = trimmedUrl.substring('asset://'.length);
+      if (raw.isEmpty) {
+        img = _FallbackTile(color: c.ivory100);
+      } else if (raw.startsWith('packages/design_system/')) {
         img = Image.asset(
           raw.substring('packages/design_system/'.length),
           package: 'design_system',
@@ -108,7 +113,7 @@ class SjbNetworkImage extends StatelessWidget {
       }
     } else {
       img = Image.network(
-        url,
+        trimmedUrl,
         fit: fit,
         semanticLabel: semanticLabel,
         frameBuilder: (ctx, child, frame, wasSynchronouslyLoaded) {

@@ -667,7 +667,7 @@ void main() {
       (tester) async {
         final draft = _sampleDraft();
         SharedPreferences.setMockInitialValues(<String, Object>{
-          kBookingDraftStorageKey: draft.encode(),
+          bookingDraftStorageKeyForUser(null): draft.encode(),
         });
         final prefs = await SharedPreferences.getInstance();
 

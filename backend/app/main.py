@@ -92,16 +92,21 @@ class MaxRequestSizeMiddleware(BaseHTTPMiddleware):
     async def dispatch(
         self, request: Request, call_next: RequestResponseEndpoint
     ) -> Response:
+        effective_max = (
+            max(self.max_bytes, 110 * 1024 * 1024)
+            if request.url.path.endswith("/admin/media/upload")
+            else self.max_bytes
+        )
         content_length = request.headers.get("Content-Length")
         if content_length is not None:
             try:
-                if int(content_length) > self.max_bytes:
+                if int(content_length) > effective_max:
                     return ORJSONResponse(
                         status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
                         content=error_payload(
                             ErrorCode.UPLOAD_INVALID,
                             "Request body exceeds maximum allowed size.",
-                            {"max_bytes": self.max_bytes},
+                            {"max_bytes": effective_max},
                         ),
                     )
             except ValueError:

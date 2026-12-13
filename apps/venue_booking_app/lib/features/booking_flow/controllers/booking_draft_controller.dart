@@ -8,10 +8,14 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:venue_booking_app/bootstrap/app_bootstrap.dart';
+import 'package:venue_booking_app/core/cms_text_utils.dart';
 import 'package:venue_booking_app/features/booking_flow/data/booking_flow_service.dart';
 import 'package:venue_booking_app/features/booking_flow/models/booking_draft.dart';
 
 const String kBookingDraftStorageKey = 'sjb.booking_draft.v1';
+
+String bookingDraftStorageKeyForUser(String? userId) =>
+    renterCacheKey(kBookingDraftStorageKey, userId);
 
 @immutable
 class BookingDraftState {
@@ -132,18 +136,54 @@ class BookingDraftController extends Notifier<BookingDraftState> {
   @override
   BookingDraftState build() {
     ref.onDispose(() => _quoteTimer?.cancel());
-    final savedRaw = _tryPrefs()?.getString(kBookingDraftStorageKey);
+    ref.listen<AuthState>(authControllerProvider, (prev, next) {
+      final prevId = prev?.user?.id;
+      final nextId = next.user?.id;
+      if (prevId == nextId) return;
+
+      if (prevId != null && !next.isSignedIn) {
+        unawaited(clearPersistedDraft(userId: prevId));
+        state = const BookingDraftState();
+        return;
+      }
+      if (prevId != null && nextId != null && prevId != nextId) {
+        final savedRaw =
+            _tryPrefs()?.getString(bookingDraftStorageKeyForUser(nextId));
+        state = BookingDraftState(draft: BookingDraft.tryDecode(savedRaw));
+        return;
+      }
+      if (prevId == null && nextId != null && state.draft != null) {
+        unawaited(_persistDraft(state.draft, userId: nextId));
+      }
+    });
+
+    final auth = ref.read(authControllerProvider);
+    final key = bookingDraftStorageKeyForUser(auth.user?.id);
+    final savedRaw = _tryPrefs()?.getString(key);
     final restored = BookingDraft.tryDecode(savedRaw);
     return BookingDraftState(draft: restored);
   }
 
-  Future<void> _persistDraft(BookingDraft? draft) async {
+  String get _activeStorageKey =>
+      bookingDraftStorageKeyForUser(ref.read(authControllerProvider).user?.id);
+
+  Future<void> _persistDraft(BookingDraft? draft, {String? userId}) async {
     final prefs = _tryPrefs();
     if (prefs == null) return;
+    final key = userId != null
+        ? bookingDraftStorageKeyForUser(userId)
+        : _activeStorageKey;
     if (draft == null) {
-      await prefs.remove(kBookingDraftStorageKey);
+      await prefs.remove(key);
     } else {
-      await prefs.setString(kBookingDraftStorageKey, draft.encode());
+      await prefs.setString(key, draft.encode());
+    }
+  }
+
+  Future<void> clearPersistedDraft({String? userId}) async {
+    await _persistDraft(null, userId: userId);
+    if (userId == null || userId == ref.read(authControllerProvider).user?.id) {
+      state = const BookingDraftState();
     }
   }
 

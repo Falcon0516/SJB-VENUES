@@ -8,6 +8,7 @@ import 'package:dynamic_forms/dynamic_forms.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:venue_booking_app/bootstrap/app_bootstrap.dart';
+import 'package:venue_booking_app/core/cms_text_utils.dart';
 import 'package:venue_booking_app/features/booking_flow/models/booking_draft.dart';
 import 'package:venue_booking_app/features/customise/models/customise_models.dart';
 import 'package:venue_booking_app/features/profile/models/profile_models.dart';
@@ -27,6 +28,15 @@ class ProfileService {
   final Ref _ref;
 
   bool get _useFake => _ref.read(apiConfigProvider).useFakeApi;
+  String? get _currentUserId => _ref.read(authControllerProvider).user?.id;
+  bool isSameUser(String? userId) =>
+      _ref.read(authControllerProvider).user?.id == userId;
+
+  String _profileKey([String? userId]) =>
+      renterCacheKey(kRenterProfileStorageKey, userId ?? _currentUserId);
+
+  String _documentsKey([String? userId]) =>
+      renterCacheKey(kDocumentsVaultStorageKey, userId ?? _currentUserId);
 
   SharedPreferences? _tryPrefs() {
     try {
@@ -36,9 +46,9 @@ class ProfileService {
     }
   }
 
-  RenterProfileData loadLocalProfile() {
+  RenterProfileData loadLocalProfile({String? userId}) {
     final user = _ref.read(authControllerProvider).user;
-    final raw = _tryPrefs()?.getString(kRenterProfileStorageKey);
+    final raw = _tryPrefs()?.getString(_profileKey(userId ?? user?.id));
     if (raw != null && raw.isNotEmpty) {
       try {
         return RenterProfileData.fromJson(
@@ -46,21 +56,33 @@ class ProfileService {
         );
       } catch (_) {}
     }
+    if (user != null) {
+      return RenterProfileData(
+        name: user.name,
+        email: user.email ?? '',
+        phone: user.phone ?? '',
+        renterType: user.renterType ?? RenterType.externalOrganisation,
+        organisationName: user.organisationName ?? '',
+        profession: user.profession ?? '',
+        gstin: user.gstin ?? '',
+        billingStateCode: user.billingStateCode ?? '29',
+      );
+    }
     return RenterProfileData(
-      name: user?.name ?? (_useFake ? 'Meera Kulkarni' : ''),
-      email: user?.email ?? (_useFake ? 'meera.kulkarni@rotarykengeri.org' : ''),
-      phone: user?.phone ?? '',
-      renterType: user?.renterType ?? RenterType.externalOrganisation,
-      organisationName: user?.organisationName ??
-          (_useFake ? 'Rotary Club of Kengeri' : ''),
-      profession: user?.profession ?? (_useFake ? 'Programme Convenor' : ''),
-      gstin: user?.gstin ?? '',
-      billingStateCode: user?.billingStateCode ?? '29',
+      name: _useFake ? 'Meera Kulkarni' : '',
+      email: _useFake ? 'meera.kulkarni@rotarykengeri.org' : '',
+      phone: '',
+      renterType: RenterType.externalOrganisation,
+      organisationName: _useFake ? 'Rotary Club of Kengeri' : '',
+      profession: _useFake ? 'Programme Convenor' : '',
     );
   }
 
-  Future<void> saveLocalProfile(RenterProfileData profile) async {
-    await _tryPrefs()?.setString(kRenterProfileStorageKey, profile.encode());
+  Future<void> saveLocalProfile(
+    RenterProfileData profile, {
+    String? userId,
+  }) async {
+    await _tryPrefs()?.setString(_profileKey(userId), profile.encode());
   }
 
   Future<Result<RenterProfileData, AppFailure>> fetchRemoteProfile() async {
@@ -81,6 +103,7 @@ class ProfileService {
               dto.organisationDescription ?? local.organisationDescription,
           gstin: dto.gstin ?? local.gstin,
           billingStateCode: dto.billingStateCode ?? local.billingStateCode,
+          billingAddress: dto.billingAddress ?? local.billingAddress,
           bannerStyle: bannerWire != null
               ? ProfileBannerStyle.fromWire(bannerWire)
               : local.bannerStyle,
@@ -109,6 +132,7 @@ class ProfileService {
       gstin: next.gstin,
       billingStateCode: next.billingStateCode,
       billingStateName: IndianBillingState.byCode(next.billingStateCode).name,
+      billingAddress: next.billingAddress,
       photoUrl: next.avatarUrl,
       bannerUrl: next.customBannerUrl,
       extra: {
@@ -123,6 +147,12 @@ class ProfileService {
           name: dto.name.isNotEmpty ? dto.name : next.name,
           email: dto.email ?? next.email,
           phone: dto.phone ?? next.phone,
+          organisationName: dto.organisationName ?? next.organisationName,
+          profession: dto.profession ?? next.profession,
+          organisationDescription:
+              dto.organisationDescription ?? next.organisationDescription,
+          gstin: dto.gstin ?? next.gstin,
+          billingAddress: dto.billingAddress ?? next.billingAddress,
           avatarUrl: dto.photoUrl ?? next.avatarUrl,
           customBannerUrl: dto.bannerUrl ?? next.customBannerUrl,
         );
@@ -141,8 +171,8 @@ class ProfileService {
     );
   }
 
-  List<VaultDocumentRecord> loadVaultDocuments() {
-    final raw = _tryPrefs()?.getString(kDocumentsVaultStorageKey);
+  List<VaultDocumentRecord> loadVaultDocuments({String? userId}) {
+    final raw = _tryPrefs()?.getString(_documentsKey(userId));
     if (raw != null && raw.isNotEmpty) {
       try {
         final list = jsonDecode(raw) as List;
@@ -177,7 +207,7 @@ class ProfileService {
         publicUrl: 'private-docs://vault/convenor_photo_id.pdf',
       ),
     ];
-    saveVaultDocuments(seeded);
+    saveVaultDocuments(seeded, userId: userId);
     return seeded;
   }
 
@@ -208,9 +238,12 @@ class ProfileService {
     );
   }
 
-  Future<void> saveVaultDocuments(List<VaultDocumentRecord> docs) async {
+  Future<void> saveVaultDocuments(
+    List<VaultDocumentRecord> docs, {
+    String? userId,
+  }) async {
     await _tryPrefs()?.setString(
-      kDocumentsVaultStorageKey,
+      _documentsKey(userId),
       jsonEncode(docs.map((d) => d.toJson()).toList()),
     );
   }
@@ -313,8 +346,9 @@ class ProfileService {
     }
 
     try {
-      final resp = await _ref.read(dioProvider).get<Map<String, dynamic>>(
-        '/me/payments',
+      final dio = _ref.read(dioProvider);
+      final resp = await dio.get<Map<String, dynamic>>(
+        resolveV1Path(dio.options.baseUrl, '/me/payments'),
         queryParameters: {'limit': 50},
       );
       final rawItems = (resp.data?['items'] as List?) ?? const [];
@@ -334,10 +368,12 @@ class ProfileService {
     }
   }
 
+  Future<List<CmsPolicyDocument>> getCmsDocuments() => loadHelpAndPolicies();
+
   Future<List<CmsPolicyDocument>> loadHelpAndPolicies() async {
     const fallback = [
       CmsPolicyDocument(
-        key: 'faq',
+        key: 'faqs',
         title: 'Frequently asked questions',
         body:
             '1. How far in advance can I book? Up to 30 days ahead (minimum 24 hours lead time).\n'
@@ -354,13 +390,13 @@ class ProfileService {
             '• Security deposits are 100% refundable whenever cancelled prior to event start.',
       ),
       CmsPolicyDocument(
-        key: 'terms_of_use',
+        key: 'terms',
         title: 'Campus venue terms of use',
         body:
             'SJB Institute of Technology campus halls operate Mon–Sat 08:00 am to 08:00 pm IST. External equipment must pass campus safety inspection 2 hours prior to start.',
       ),
       CmsPolicyDocument(
-        key: 'privacy_policy',
+        key: 'privacy',
         title: 'Privacy & record retention',
         body:
             'Uploaded organiser letters and photo IDs are stored in encrypted private storage accessible solely to authorised review staff. GST tax invoices are retained for 8 years per statutory law.',
@@ -369,19 +405,64 @@ class ProfileService {
 
     if (_useFake) return fallback;
 
+    final dio = _ref.read(dioProvider);
     final loaded = <CmsPolicyDocument>[];
     for (final doc in fallback) {
       try {
-        final resp = await _ref
-            .read(dioProvider)
-            .get<Map<String, dynamic>>('/content/${doc.key}');
+        final resp = await dio.get<Map<String, dynamic>>(
+          resolveV1Path(
+            dio.options.baseUrl,
+            '/content/${Uri.encodeComponent(doc.key)}',
+          ),
+        );
         final data = resp.data;
-        if (data != null && ((data['body'] as String?)?.isNotEmpty ?? false)) {
+        final rawContent = data?['content'];
+        final content = rawContent is Map
+            ? rawContent.map((k, v) => MapEntry(k.toString(), v))
+            : const <String, dynamic>{};
+
+        final title = (content['title'] as String?)?.trim();
+        final effectiveTitle =
+            (title != null && title.isNotEmpty) ? title : doc.title;
+
+        var parsedBody = '';
+        if (doc.key == 'faqs' && content['groups'] is List) {
+          parsedBody = formatCmsFaqGroups(content['groups'] as List);
+        }
+        if (parsedBody.isEmpty) {
+          final rawBody = content['body_html'] ??
+              content['body'] ??
+              content['markdown'] ??
+              content['text'] ??
+              data?['body_html'] ??
+              data?['body'];
+          if (rawBody is String && rawBody.trim().isNotEmpty) {
+            parsedBody = htmlToPlainText(rawBody);
+          }
+        }
+        if (doc.key == 'cancellation_policy') {
+          final livePolicy = data?['live_cancellation_policy'];
+          final rawTiers = livePolicy is Map && livePolicy['tiers'] is List
+              ? (livePolicy['tiers'] as List)
+                  .whereType<Map<dynamic, dynamic>>()
+                  .map((m) => m.map((k, v) => MapEntry(k.toString(), v)))
+                  .toList()
+              : (_ref.read(publicSettingsProvider).valueOrNull?.cancellationTiers ??
+                  const <Map<String, dynamic>>[]);
+          final tiersText = formatCancellationTiersText(rawTiers);
+          if (tiersText.isNotEmpty) {
+            parsedBody = parsedBody.isEmpty
+                ? tiersText
+                : '$parsedBody\n\n$tiersText';
+          }
+        }
+
+        if (parsedBody.isNotEmpty) {
           loaded.add(
             CmsPolicyDocument(
               key: doc.key,
-              title: (data['title'] as String?) ?? doc.title,
-              body: data['body'] as String,
+              title: effectiveTitle,
+              body: parsedBody,
             ),
           );
           continue;
@@ -392,8 +473,10 @@ class ProfileService {
     return loaded;
   }
 
-  Future<void> clearLocalAccountData() async {
+  Future<void> clearLocalAccountData({String? userId}) async {
     final prefs = _tryPrefs();
+    await prefs?.remove(_profileKey(userId));
+    await prefs?.remove(_documentsKey(userId));
     await prefs?.remove(kRenterProfileStorageKey);
     await prefs?.remove(kDocumentsVaultStorageKey);
   }

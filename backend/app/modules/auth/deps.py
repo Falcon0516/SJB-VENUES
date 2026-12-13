@@ -1,4 +1,4 @@
-"""FastAPI authentication dependencies (get_current_user, optional user)."""
+"""FastAPI authentication dependencies (get_current_user, get_renter_user, optional user)."""
 
 import uuid
 
@@ -8,7 +8,7 @@ from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.core.enums import ErrorCode
+from app.core.enums import ErrorCode, UserRoleType
 from app.core.errors import AppError
 from app.core.models.auth import User
 from app.core.redis import get_redis
@@ -76,6 +76,19 @@ async def get_current_user(
             status_code=status.HTTP_403_FORBIDDEN,
         )
 
+    return user
+
+
+async def get_renter_user(
+    user: User = Depends(get_current_user),
+) -> User:
+    """Require an authenticated renter account; rejects staff tokens with 403 FORBIDDEN."""
+    if user.role_type != UserRoleType.RENTER.value:
+        raise AppError(
+            ErrorCode.FORBIDDEN,
+            "Renter account required.",
+            status_code=status.HTTP_403_FORBIDDEN,
+        )
     return user
 
 

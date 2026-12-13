@@ -1057,10 +1057,21 @@ class FakeApi
 
   @override
   Future<Result<TokenSessionDto, AppFailure>> refreshSession(
-    String refreshToken,
-  ) async {
+    String refreshToken, {
+    String? appScope,
+  }) async {
     await _pause();
     final isStaff = refreshToken.contains('staff');
+    if (appScope == 'renter' && isStaff) {
+      return const Result.err(
+        ForbiddenFailure(message: 'Staff token cannot be used in renter scope.'),
+      );
+    }
+    if (appScope == 'staff' && !isStaff) {
+      return const Result.err(
+        ForbiddenFailure(message: 'Renter token cannot be used in staff scope.'),
+      );
+    }
     return Result.ok(
       TokenSessionDto(
         accessToken: 'fake_access_refreshed_${_clock.nowUtc().millisecondsSinceEpoch}',
@@ -1774,6 +1785,28 @@ class FakeApi
         presignedPutUrl: 'http://localhost:9000/public-media/uploads/$fileName',
         publicUrl: 'http://localhost:9000/public-media/uploads/$fileName',
         headers: {'Content-Type': contentType},
+      ),
+    );
+  }
+
+  @override
+  Future<Result<UploadedUserMediaDto, AppFailure>> uploadAdminMediaMultipart({
+    required Uint8List bytes,
+    required String fileName,
+    required String contentType,
+    String purpose = 'venue_photo',
+    void Function(double progress)? onProgress,
+  }) async {
+    await _pause();
+    onProgress?.call(1);
+    return Result.ok(
+      UploadedUserMediaDto(
+        storageKey:
+            'admin/$purpose/${_clock.nowUtc().millisecondsSinceEpoch}-$fileName',
+        publicUrl: 'http://localhost:9000/public-media/uploads/$fileName',
+        purpose: purpose,
+        mime: contentType,
+        byteSize: bytes.length,
       ),
     );
   }

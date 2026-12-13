@@ -5,6 +5,7 @@ import 'package:core/core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:venue_booking_app/bootstrap/app_bootstrap.dart';
+import 'package:venue_booking_app/core/cms_text_utils.dart';
 import 'package:venue_booking_app/features/venues/domain/venue_detail_models.dart';
 import 'package:venue_booking_app/features/venues/domain/venue_media_resolver.dart';
 
@@ -102,14 +103,22 @@ class VenueDetailRepository {
       tour360Url: extras.tour360Url,
       floorplanUrl: floorUrl,
       floorplanCaption: floorCaption,
+      cancellationOverrideTiers: extras.cancellationOverrideTiers,
     );
+  }
+
+  String? _normalizeOptionalAssetUrl(Object? raw) {
+    final s = raw?.toString().trim();
+    if (s == null || s.isEmpty) return null;
+    return _env.normalizeAssetUrl(s);
   }
 
   Future<VenueDetailExtras> _fetchLiveExtras(String slug) async {
     try {
-      final res = await _ref.read(dioProvider).get<Map<String, dynamic>>(
-            '/venues/${Uri.encodeComponent(slug)}',
-          );
+      final dio = _ref.read(dioProvider);
+      final res = await dio.get<Map<String, dynamic>>(
+        resolveV1Path(dio.options.baseUrl, '/venues/${Uri.encodeComponent(slug)}'),
+      );
       final data = res.data;
       if (data == null) return const VenueDetailExtras();
       final rawLayouts = data['seating_layouts'];
@@ -126,19 +135,43 @@ class VenueDetailRepository {
       String? floorUrl;
       String? floorCaption;
       if (floorplan is Map) {
-        final variants = floorplan['url_variants'];
+        final variants = floorplan['url_variants'] ?? floorplan['variants'];
         if (variants is Map) {
-          floorUrl = (variants['full'] ?? variants['hero'] ?? variants['card'])
-              ?.toString();
+          floorUrl = _normalizeOptionalAssetUrl(
+            variants['full'] ??
+                variants['hero'] ??
+                variants['card'] ??
+                variants['thumb'],
+          );
         }
+        floorUrl ??= _normalizeOptionalAssetUrl(
+          floorplan['url'] ?? floorplan['public_url'],
+        );
         floorCaption = floorplan['caption']?.toString();
       }
+
+      final overrideTiers = <Map<String, dynamic>>[];
+      final rawOverride = data['cancellation_override'];
+      if (rawOverride is Map) {
+        final rawTiers = rawOverride['tiers'];
+        if (rawTiers is List) {
+          for (final t in rawTiers) {
+            if (t is Map) {
+              overrideTiers.add(
+                t.map((k, v) => MapEntry(k.toString(), v)),
+              );
+            }
+          }
+        }
+      }
+
       return VenueDetailExtras(
         seatingLayouts: layouts,
-        videoUrl: data['video_url']?.toString(),
-        tour360Url: data['tour_360_url']?.toString(),
+        videoUrl: _normalizeOptionalAssetUrl(data['video_url']),
+        tour360Url: _normalizeOptionalAssetUrl(data['tour_360_url']),
         floorplanUrl: floorUrl,
         floorplanCaption: floorCaption,
+        cancellationOverrideTiers: overrideTiers,
       );
     } catch (_) {
       return const VenueDetailExtras();
@@ -179,8 +212,12 @@ class VenueDetailRepository {
   }) async {
     if (!_env.useFakeApi) {
       try {
-        final res = await _ref.read(dioProvider).get<Map<String, dynamic>>(
-          '/venues/${Uri.encodeComponent(slug)}/reviews',
+        final dio = _ref.read(dioProvider);
+        final res = await dio.get<Map<String, dynamic>>(
+          resolveV1Path(
+            dio.options.baseUrl,
+            '/venues/${Uri.encodeComponent(slug)}/reviews',
+          ),
           queryParameters: <String, dynamic>{
             if (cursor != null) 'cursor': cursor,
             'limit': limit,

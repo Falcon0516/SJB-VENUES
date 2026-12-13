@@ -17,6 +17,7 @@ from app.core.publishing import (
     emit_published_event,
     generate_confirmation_token,
     invalidate_caches,
+    sanitize_html,
     verify_confirmation_token,
 )
 from app.core.time import utc_now
@@ -31,6 +32,13 @@ from app.modules.settings import service as settings_service
 
 CMS_CACHE_PREFIX = "cms:"
 CMS_CACHE_TTL = 300
+
+
+def _sanitize_cms_content(raw_content: dict[str, Any]) -> dict[str, Any]:
+    cleaned = dict(raw_content)
+    if "body_html" in cleaned and cleaned["body_html"] is not None:
+        cleaned["body_html"] = sanitize_html(str(cleaned["body_html"]))
+    return cleaned
 
 
 def _validate_public_cms_key(key: str) -> str:
@@ -132,7 +140,7 @@ async def list_admin_cms_keys(
 ) -> list[CmsBlockAdminSummary]:
     stmt = (
         select(CmsBlock)
-        .where(~CmsBlock.key.startswith("_"), CmsBlock.locale == locale)
+        .where(~CmsBlock.key.startswith("_", autoescape=True), CmsBlock.locale == locale)
         .order_by(CmsBlock.key.asc(), CmsBlock.version.desc())
     )
     rows = list((await db.execute(stmt)).scalars().all())
@@ -147,17 +155,41 @@ async def list_admin_cms_keys(
                 "has_pending_draft": False,
                 "published_at": None,
                 "updated_at": row.updated_at,
+                "published_content": {},
+                "draft_content": None,
             },
         )
         if row.version == 0 and row.status == VersionedDocStatus.DRAFT.value:
             entry["has_pending_draft"] = True
+            entry["draft_content"] = dict(row.content)
             entry["updated_at"] = row.updated_at
         elif row.status == VersionedDocStatus.PUBLISHED.value and row.version > entry["published_version"]:
             entry["published_version"] = row.version
             entry["published_at"] = row.published_at
+            entry["published_content"] = dict(row.content)
             if entry["updated_at"] is None:
                 entry["updated_at"] = row.updated_at
-    return [CmsBlockAdminSummary(**v) for v in by_key.values()]
+    summaries: list[CmsBlockAdminSummary] = []
+    for v in by_key.values():
+        draft_content = v.pop("draft_content")
+        published_content = v.pop("published_content")
+        effective_content = (
+            dict(draft_content)
+            if v["has_pending_draft"] and isinstance(draft_content, dict)
+            else dict(published_content)
+        )
+        title_val = effective_content.get("title")
+        body_html_val = effective_content.get("body_html")
+        summaries.append(
+            CmsBlockAdminSummary(
+                **v,
+                content=effective_content,
+                draft_content=draft_content,
+                title=str(title_val) if title_val is not None else None,
+                body_html=str(body_html_val) if body_html_val is not None else None,
+            )
+        )
+    return summaries
 
 
 async def get_admin_cms_preview(
@@ -211,6 +243,7 @@ async def save_cms_draft(
     request_id: str | None = None,
 ) -> CmsBlockPreviewResponse:
     clean_key = _validate_public_cms_key(key)
+    sanitized_content = _sanitize_cms_content(content)
     draft_row = await _get_draft_row(db, clean_key, locale)
     pub_row = await _get_published_row(db, clean_key, locale)
     before = dict(draft_row.content) if draft_row else (dict(pub_row.content) if pub_row else None)
@@ -219,7 +252,7 @@ async def save_cms_draft(
         draft_row = CmsBlock(
             key=clean_key,
             locale=locale,
-            content=content,
+            content=sanitized_content,
             version=0,
             status=VersionedDocStatus.DRAFT.value,
             updated_by=actor.id,
@@ -227,7 +260,7 @@ async def save_cms_draft(
         )
         db.add(draft_row)
     else:
-        draft_row.content = content
+        draft_row.content = sanitized_content
         draft_row.updated_by = actor.id
         draft_row.updated_at = now
     await db.flush()
@@ -238,7 +271,7 @@ async def save_cms_draft(
         "cms_block",
         clean_key,
         before=before,
-        after=content,
+        after=sanitized_content,
         ip=ip,
         request_id=request_id,
     )
@@ -267,10 +300,11 @@ async def publish_cms_block(
             f"CMS content '{clean_key}' has no draft or published version.",
             status_code=status.HTTP_404_NOT_FOUND,
         )
-    target_content = dict(draft_row.content) if draft_row else dict(pub_row.content)  # type: ignore[union-attr]
+    raw_target = dict(draft_row.content) if draft_row else dict(pub_row.content)  # type: ignore[union-attr]
     verify_confirmation_token(
-        confirmation_token, "cms", f"{clean_key}:{locale}", target_content
+        confirmation_token, "cms", f"{clean_key}:{locale}", raw_target
     )
+    target_content = _sanitize_cms_content(raw_target)
 
     prev_content = dict(pub_row.content) if pub_row else None
     diff = compute_diff(prev_content, target_content)

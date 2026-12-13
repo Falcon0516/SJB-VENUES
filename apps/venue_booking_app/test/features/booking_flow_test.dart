@@ -143,10 +143,11 @@ void main() {
           acceptedCancellationPolicy: true,
         );
 
+      final userId = c1.read(authControllerProvider).user?.id;
       await Future<void>.delayed(const Duration(milliseconds: 50));
       c1.dispose();
 
-      final restoredRaw = prefs.getString(kBookingDraftStorageKey);
+      final restoredRaw = prefs.getString(bookingDraftStorageKeyForUser(userId));
       expect(restoredRaw, isNotNull);
       final decoded = BookingDraft.tryDecode(restoredRaw);
       expect(decoded, isNotNull);

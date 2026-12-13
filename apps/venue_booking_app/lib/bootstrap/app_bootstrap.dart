@@ -67,6 +67,11 @@ Future<void> runRenterAppBootstrap({
         overrides: [
           appEnvProvider.overrideWithValue(env),
           sharedPreferencesProvider.overrideWithValue(prefs),
+          tokenStorageProvider.overrideWithValue(
+            SecureTokenStorage(namespace: 'renter'),
+          ),
+          expectedRoleTypeProvider.overrideWithValue(UserRoleType.renter),
+          authAppScopeProvider.overrideWithValue('renter'),
           dioProvider.overrideWith((ref) {
             final dio = DioFactory.create(ref.watch(apiConfigProvider));
             dio.interceptors.insert(
@@ -77,7 +82,10 @@ Future<void> runRenterAppBootstrap({
                 onRefreshToken: (refreshToken) async {
                   final res = await ref
                       .read(authRepositoryProvider)
-                      .refreshSession(refreshToken);
+                      .refreshSession(
+                        refreshToken,
+                        appScope: ref.read(authAppScopeProvider),
+                      );
                   return res.fold(
                     ok: (session) => StoredTokens(
                       accessToken: session.accessToken,

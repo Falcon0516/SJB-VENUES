@@ -383,18 +383,43 @@ class AppCurrencyField extends StatefulWidget {
 
 class _AppCurrencyFieldState extends State<AppCurrencyField> {
   late final TextEditingController _controller;
+  late final FocusNode _focusNode;
+  int? _lastEmittedPaise;
+
+  String _formatPaiseText(int? paise) =>
+      paise == null ? '' : (paise ~/ 100).toString();
 
   @override
   void initState() {
     super.initState();
-    final initialText = widget.initialPaise == null
-        ? ''
-        : (widget.initialPaise! ~/ 100).toString();
-    _controller = TextEditingController(text: initialText);
+    _controller = TextEditingController(
+      text: _formatPaiseText(widget.initialPaise),
+    );
+    _focusNode = FocusNode();
+  }
+
+  @override
+  void didUpdateWidget(covariant AppCurrencyField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialPaise != widget.initialPaise) {
+      final isEchoFromUserEdit =
+          _focusNode.hasFocus && _lastEmittedPaise == widget.initialPaise;
+      if (!isEchoFromUserEdit) {
+        _lastEmittedPaise = null;
+        final nextText = _formatPaiseText(widget.initialPaise);
+        if (_controller.text != nextText) {
+          _controller.value = TextEditingValue(
+            text: nextText,
+            selection: TextSelection.collapsed(offset: nextText.length),
+          );
+        }
+      }
+    }
   }
 
   @override
   void dispose() {
+    _focusNode.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -409,13 +434,16 @@ class _AppCurrencyFieldState extends State<AppCurrencyField> {
       requiredField: widget.requiredField,
       child: TextField(
         controller: _controller,
+        focusNode: _focusNode,
         enabled: widget.enabled,
         keyboardType: TextInputType.number,
         inputFormatters: [FilteringTextInputFormatter.digitsOnly],
         style: context.text.body.tabular,
         onChanged: (raw) {
           final rupees = int.tryParse(raw.isEmpty ? '0' : raw) ?? 0;
-          widget.onChangedPaise?.call(rupees * 100);
+          final paise = rupees * 100;
+          _lastEmittedPaise = paise;
+          widget.onChangedPaise?.call(paise);
         },
         decoration: InputDecoration(
           hintText: widget.hintText,

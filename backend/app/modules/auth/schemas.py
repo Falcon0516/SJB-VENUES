@@ -111,6 +111,7 @@ class RenterLoginRequest(BaseModel):
 
 class RefreshTokenRequest(BaseModel):
     refresh_token: str = Field(min_length=16)
+    app_scope: Literal["renter", "staff"] | None = None
 
 
 class LogoutRequest(BaseModel):

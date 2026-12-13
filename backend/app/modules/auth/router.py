@@ -13,7 +13,7 @@ from app.core.enums import PermissionCode
 from app.core.models.auth import User
 from app.core.redis import get_redis
 from app.modules.auth import service
-from app.modules.auth.deps import get_current_user, get_optional_user
+from app.modules.auth.deps import get_current_user, get_optional_user, get_renter_user
 from app.modules.auth.schemas import (
     DevFirebaseTokenRequest,
     DevFirebaseTokenResponse,
@@ -235,6 +235,7 @@ async def refresh_tokens(
         db,
         settings,
         raw_refresh_token=payload.refresh_token,
+        app_scope=payload.app_scope,
         user_agent=request.headers.get("User-Agent"),
         client_ip=getattr(request.state, "client_ip", None),
         request_id=getattr(request.state, "request_id", None),
@@ -398,7 +399,7 @@ async def revoke_user_sessions(
 
 @me_router.get("/profile", response_model=ProfileRead)
 async def get_my_profile(
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_renter_user),
     db: AsyncSession = Depends(get_db),
 ) -> ProfileRead:
     """Return authenticated user's profile and billing metadata."""
@@ -408,7 +409,7 @@ async def get_my_profile(
 @me_router.patch("/profile", response_model=ProfileRead)
 async def update_my_profile(
     payload: ProfileUpdateRequest,
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_renter_user),
     db: AsyncSession = Depends(get_db),
 ) -> ProfileRead:
     """Update authenticated user's profile, billing GSTIN/state, and custom fields."""
@@ -418,7 +419,7 @@ async def update_my_profile(
 @me_router.post("/media/presign", response_model=MediaPresignResponse)
 async def presign_my_media_upload(
     payload: MeMediaPresignRequest,
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_renter_user),
     adapters: AdapterRegistry = Depends(get_adapters),
     settings: Settings = Depends(get_settings),
 ) -> MediaPresignResponse:
@@ -431,7 +432,7 @@ async def presign_my_media_upload(
 @me_router.post("/media/complete", response_model=MeMediaCompleteResponse)
 async def complete_my_media_upload(
     payload: MeMediaCompleteRequest,
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_renter_user),
     db: AsyncSession = Depends(get_db),
     adapters: AdapterRegistry = Depends(get_adapters),
     settings: Settings = Depends(get_settings),
@@ -447,7 +448,7 @@ async def upload_my_media_direct(
     file: UploadFile = File(...),
     purpose: MeMediaPurpose = Form("profile_photo"),
     alt_text: str | None = Form(None),
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_renter_user),
     db: AsyncSession = Depends(get_db),
     adapters: AdapterRegistry = Depends(get_adapters),
     settings: Settings = Depends(get_settings),

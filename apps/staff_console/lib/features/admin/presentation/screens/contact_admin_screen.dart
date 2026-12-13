@@ -18,6 +18,38 @@ class ContactAdminScreen extends ConsumerStatefulWidget {
 class _ContactAdminScreenState extends ConsumerState<ContactAdminScreen> {
   int _tabIndex = 0;
   AdminContactConfig? _draft;
+  final TextEditingController _emailCtrl = TextEditingController();
+  final TextEditingController _phoneCtrl = TextEditingController();
+  final TextEditingController _callbackHoursCtrl = TextEditingController();
+  final TextEditingController _meetingLinkCtrl = TextEditingController();
+  final TextEditingController _autoReplyCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _emailCtrl.dispose();
+    _phoneCtrl.dispose();
+    _callbackHoursCtrl.dispose();
+    _meetingLinkCtrl.dispose();
+    _autoReplyCtrl.dispose();
+    super.dispose();
+  }
+
+  void _syncControllers(AdminContactConfig cfg) {
+    _draft = cfg;
+    _emailCtrl.text = cfg.email;
+    _phoneCtrl.text = cfg.phones.isEmpty ? '' : cfg.phones.first;
+    _callbackHoursCtrl.text = cfg.callbackHours;
+    _meetingLinkCtrl.text = cfg.meetingLinkTemplate;
+    _autoReplyCtrl.text = cfg.autoReplyText;
+  }
+
+  void _mutateDraft(
+    AdminContactConfig Function(AdminContactConfig current) transform,
+  ) {
+    final current = _draft;
+    if (current == null) return;
+    setState(() => _draft = transform(current));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -31,7 +63,9 @@ class _ContactAdminScreenState extends ConsumerState<ContactAdminScreen> {
           value: asyncCfg,
           onRetry: () => ref.invalidate(adminContactConfigProvider),
           data: (cfg) {
-            _draft ??= cfg;
+            if (_draft == null) {
+              _syncControllers(cfg);
+            }
             final d = _draft!;
 
             return ListView(
@@ -62,48 +96,48 @@ class _ContactAdminScreenState extends ConsumerState<ContactAdminScreen> {
                             AppTextField(
                               label: 'Office email',
                               enabled: canEdit,
-                              controller: TextEditingController(text: d.email),
-                              onChanged: (v) => _draft = d.copyWith(email: v),
+                              controller: _emailCtrl,
+                              onChanged: (v) => _mutateDraft(
+                                (cur) => cur.copyWith(email: v),
+                              ),
                             ),
                             SizedBox(height: s.sm),
                             AppTextField(
                               label: 'Primary phone',
                               enabled: canEdit,
-                              controller: TextEditingController(
-                                text: d.phones.isEmpty ? '' : d.phones.first,
-                              ),
-                              onChanged: (v) => _draft = d.copyWith(
-                                phones: [v, ...d.phones.skip(1)],
+                              controller: _phoneCtrl,
+                              onChanged: (v) => _mutateDraft(
+                                (cur) => cur.copyWith(
+                                  phones: [v, ...cur.phones.skip(1)],
+                                ),
                               ),
                             ),
                             SizedBox(height: s.sm),
                             AppTextField(
                               label: 'Callback hours',
                               enabled: canEdit,
-                              controller: TextEditingController(
-                                text: d.callbackHours,
+                              controller: _callbackHoursCtrl,
+                              onChanged: (v) => _mutateDraft(
+                                (cur) => cur.copyWith(callbackHours: v),
                               ),
-                              onChanged: (v) =>
-                                  _draft = d.copyWith(callbackHours: v),
                             ),
                             SizedBox(height: s.sm),
                             AppTextField(
                               label: 'Meeting link template',
                               enabled: canEdit,
-                              controller: TextEditingController(
-                                text: d.meetingLinkTemplate,
+                              controller: _meetingLinkCtrl,
+                              onChanged: (v) => _mutateDraft(
+                                (cur) => cur.copyWith(meetingLinkTemplate: v),
                               ),
-                              onChanged: (v) =>
-                                  _draft = d.copyWith(meetingLinkTemplate: v),
                             ),
                             SizedBox(height: s.sm),
                             AppTextArea(
                               label: 'Auto-reply acknowledgement',
                               enabled: canEdit,
-                              controller:
-                                  TextEditingController(text: d.autoReplyText),
-                              onChanged: (v) =>
-                                  _draft = d.copyWith(autoReplyText: v),
+                              controller: _autoReplyCtrl,
+                              onChanged: (v) => _mutateDraft(
+                                (cur) => cur.copyWith(autoReplyText: v),
+                              ),
                             ),
                             SizedBox(height: s.md),
                             if (canEdit)
@@ -117,7 +151,7 @@ class _ContactAdminScreenState extends ConsumerState<ContactAdminScreen> {
                                   if (!context.mounted) return;
                                   res.fold(
                                     ok: (saved) {
-                                      setState(() => _draft = saved);
+                                      setState(() => _syncControllers(saved));
                                       ref.invalidate(adminContactConfigProvider);
                                       AppToast.show(
                                         context,

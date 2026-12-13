@@ -473,3 +473,74 @@ async def test_staff_email_2fa_password_reset_and_lockout(
     )
     assert locked.status_code == 429
     assert locked.json()["code"] == ErrorCode.RATE_LIMITED
+
+
+async def test_multi_app_session_boundaries_and_refresh_app_scope(
+    api_client: AsyncClient,
+) -> None:
+    # Obtain renter session
+    renter_login = await api_client.post(
+        "/api/v1/auth/login",
+        json={"identifier": "renter.org@example.com", "password": "SjbRenter@2026!"},
+    )
+    assert renter_login.status_code == 200
+    renter_refresh = renter_login.json()["refresh_token"]
+
+    # Obtain staff session
+    staff_login = await api_client.post(
+        "/api/v1/staff/auth/login",
+        json={"email": "admin@sjbit.local", "password": "SjbAdmin@2026!"},
+    )
+    assert staff_login.status_code == 200
+    staff_verify = await api_client.post(
+        "/api/v1/staff/auth/2fa/verify",
+        json={"temp_token": staff_login.json()["temp_token"], "code": "000000"},
+    )
+    assert staff_verify.status_code == 200
+    staff_access = staff_verify.json()["access_token"]
+    staff_refresh = staff_verify.json()["refresh_token"]
+
+    # 1. Staff access token is rejected with 403 FORBIDDEN on renter-only routes
+    staff_hdrs = {"Authorization": f"Bearer {staff_access}"}
+    for method, path in (
+        ("GET", "/api/v1/me/profile"),
+        ("GET", "/api/v1/me/documents"),
+        ("GET", "/api/v1/me/notifications"),
+        ("GET", "/api/v1/me/payments"),
+        ("GET", "/api/v1/me/favourites"),
+        ("GET", "/api/v1/bookings"),
+    ):
+        resp = await api_client.request(method, path, headers=staff_hdrs)
+        assert resp.status_code == 403, (method, path, resp.text)
+        assert resp.json()["code"] == ErrorCode.FORBIDDEN
+
+    # 2. Cross-app refresh blocked with 403 WITHOUT rotating/revoking the real token
+    staff_in_renter = await api_client.post(
+        "/api/v1/auth/refresh",
+        json={"refresh_token": staff_refresh, "app_scope": "renter"},
+    )
+    assert staff_in_renter.status_code == 403
+    assert staff_in_renter.json()["code"] == ErrorCode.FORBIDDEN
+
+    # Staff token still works with app_scope="staff"
+    staff_ok = await api_client.post(
+        "/api/v1/auth/refresh",
+        json={"refresh_token": staff_refresh, "app_scope": "staff"},
+    )
+    assert staff_ok.status_code == 200
+    assert staff_ok.json()["user"]["role_type"] == "staff"
+
+    # Renter refresh token blocked in staff console WITHOUT revoking renter session
+    renter_in_staff = await api_client.post(
+        "/api/v1/auth/refresh",
+        json={"refresh_token": renter_refresh, "app_scope": "staff"},
+    )
+    assert renter_in_staff.status_code == 403
+    assert renter_in_staff.json()["code"] == ErrorCode.FORBIDDEN
+
+    renter_ok = await api_client.post(
+        "/api/v1/auth/refresh",
+        json={"refresh_token": renter_refresh, "app_scope": "renter"},
+    )
+    assert renter_ok.status_code == 200
+    assert renter_ok.json()["user"]["role_type"] == "renter"

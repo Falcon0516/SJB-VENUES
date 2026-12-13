@@ -68,7 +68,8 @@ class _IntroPageState extends ConsumerState<IntroPage> {
     final t = context.text;
     final r = context.radii;
     final l10n = AppLocalizations.of(context);
-    final steps = ref.watch(introRepositoryProvider).getSteps();
+    final defaultSteps = ref.watch(introRepositoryProvider).getSteps();
+    final steps = ref.watch(introStepsProvider).valueOrNull ?? defaultSteps;
     final isExpanded = context.isExpanded;
 
     final showcase = _IntroArchShowcase(

@@ -185,3 +185,32 @@ Future<SavedFileResult?> saveBytesWithFilesToast(
     },
   );
 }
+
+/// Disposes modal [TextEditingController]s only when the dialog route unmounts
+/// after its exit animation completes, preventing used-after-dispose assertions.
+class DialogControllersScope extends StatefulWidget {
+  const DialogControllersScope({
+    required this.controllers,
+    required this.builder,
+    super.key,
+  });
+
+  final List<TextEditingController> controllers;
+  final WidgetBuilder builder;
+
+  @override
+  State<DialogControllersScope> createState() => _DialogControllersScopeState();
+}
+
+class _DialogControllersScopeState extends State<DialogControllersScope> {
+  @override
+  void dispose() {
+    for (final c in widget.controllers) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context);
+}

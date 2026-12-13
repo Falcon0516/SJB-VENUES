@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:api_client/api_client.dart';
 import 'package:auth/src/identity_provider.dart';
 import 'package:auth/src/token_storage.dart';
@@ -31,6 +33,7 @@ class AuthState {
 
   bool get isSignedIn => status == AuthStatus.authenticated && user != null;
   bool get isStaff => isSignedIn && user!.roleType == UserRoleType.staff;
+  bool get isRenter => isSignedIn && user!.roleType == UserRoleType.renter;
 
   bool hasPermission(String permission) =>
       staffMe?.hasPermission(permission) ?? false;
@@ -68,6 +71,9 @@ final tokenStorageProvider = Provider<TokenStorage>(
   (ref) => SecureTokenStorage(),
 );
 
+final expectedRoleTypeProvider = Provider<UserRoleType?>((ref) => null);
+final authAppScopeProvider = Provider<String?>((ref) => null);
+
 final googleSignInClientProvider = Provider<GoogleOAuthSignInClient>(
   (ref) => PluginGoogleOAuthSignInClient(),
 );
@@ -94,12 +100,25 @@ final authRefreshListenableProvider = Provider<ValueNotifier<AuthState>>((ref) {
 });
 
 class AuthController extends Notifier<AuthState> {
+  AuthController({
+    UserRoleType? expectedRoleType,
+    String? appScope,
+  })  : _constructorExpectedRoleType = expectedRoleType,
+        _constructorAppScope = appScope;
+
+  final UserRoleType? _constructorExpectedRoleType;
+  final String? _constructorAppScope;
+
   @override
   AuthState build() => const AuthState.signedOut();
 
   TokenStorage get _storage => ref.read(tokenStorageProvider);
   AuthRepository get _authRepo => ref.read(authRepositoryProvider);
   IdentityProvider get _identity => ref.read(identityProvider);
+  UserRoleType? get _expectedRoleType =>
+      _constructorExpectedRoleType ?? ref.read(expectedRoleTypeProvider);
+  String? get _appScope =>
+      _constructorAppScope ?? ref.read(authAppScopeProvider);
 
   Future<void> restoreSession({bool expectStaff = false}) async {
     final refreshToken = await _storage.readRefreshToken();
@@ -107,9 +126,20 @@ class AuthController extends Notifier<AuthState> {
       state = const AuthState.signedOut();
       return;
     }
-    final res = await _authRepo.refreshSession(refreshToken);
+    final res = await _authRepo.refreshSession(
+      refreshToken,
+      appScope: _appScope,
+    );
     await res.fold(
-      ok: (session) async => _completeSession(session, loadStaff: expectStaff),
+      ok: (session) async {
+        final expected = _expectedRoleType;
+        if (expected != null && session.user.roleType != expected) {
+          await _storage.clear();
+          state = const AuthState.signedOut();
+          return;
+        }
+        await _completeSession(session, loadStaff: expectStaff);
+      },
       err: (_) async {
         await _storage.clear();
         state = const AuthState.signedOut();
@@ -127,10 +157,7 @@ class AuthController extends Notifier<AuthState> {
       renterType: renterType,
     );
     return res.fold(
-      ok: (session) async {
-        await _completeSession(session);
-        return true;
-      },
+      ok: (session) async => _completeSession(session),
       err: (failure) {
         state = state.copyWith(isBusy: false, error: failure);
         return false;
@@ -168,10 +195,7 @@ class AuthController extends Notifier<AuthState> {
       code: code,
     );
     return res.fold(
-      ok: (session) async {
-        await _completeSession(session, loadStaff: true);
-        return true;
-      },
+      ok: (session) async => _completeSession(session, loadStaff: true),
       err: (failure) {
         state = state.copyWith(isBusy: false, error: failure);
         return false;
@@ -179,10 +203,16 @@ class AuthController extends Notifier<AuthState> {
     );
   }
 
-  Future<void> _completeSession(
+  Future<bool> _completeSession(
     TokenSessionDto session, {
     bool loadStaff = false,
   }) async {
+    final expected = _expectedRoleType;
+    if (expected != null && session.user.roleType != expected) {
+      await _storage.clear();
+      state = const AuthState.signedOut();
+      return false;
+    }
     await _storage.saveTokens(
       StoredTokens(
         accessToken: session.accessToken,
@@ -199,6 +229,12 @@ class AuthController extends Notifier<AuthState> {
       user: session.user,
       staffMe: staffMe,
     );
+    return true;
+  }
+
+  void resetToSignedOutLocally() {
+    unawaited(_storage.clear());
+    state = const AuthState.signedOut();
   }
 
   Future<void> logout() async {

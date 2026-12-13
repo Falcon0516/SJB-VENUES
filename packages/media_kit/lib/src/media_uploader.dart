@@ -3,6 +3,7 @@ import 'package:core/core.dart';
 import 'package:design_system/design_system.dart';
 import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -22,6 +23,11 @@ String detectMimeTypeFromFileName(
     'png' => 'image/png',
     'jpg' || 'jpeg' => 'image/jpeg',
     'webp' => 'image/webp',
+    'avif' => 'image/avif',
+    'svg' => 'image/svg+xml',
+    'mp4' => 'video/mp4',
+    'webm' => 'video/webm',
+    'mov' => 'video/quicktime',
     'pdf' => 'application/pdf',
     'doc' => 'application/msword',
     'docx' =>
@@ -71,6 +77,16 @@ class UploadedMediaItem {
   }
 }
 
+/// Multipart fallback callback used when presigned S3/MinIO PUT fails on Web/CORS.
+typedef MultipartUploadFallback = Future<Result<UploadedMediaItem, AppFailure>>
+    Function({
+  required String fileName,
+  required String contentType,
+  required Uint8List bytes,
+  String? purpose,
+  void Function(double)? onProgress,
+});
+
 /// Presigned PUT upload coordinator against MinIO/S3 tickets from [MediaRepository].
 ///
 /// Internally executes raw presigned PUT requests using an unauthenticated [Dio]
@@ -80,10 +96,14 @@ class PresignedUploadService {
   PresignedUploadService({
     required this.mediaRepository,
     required this.dio,
+    @visibleForTesting this.isWebOverride,
   });
 
   final MediaRepository mediaRepository;
   final Dio dio;
+  final bool? isWebOverride;
+
+  bool get _isWeb => isWebOverride ?? kIsWeb;
 
   Dio _buildRawPutDio() {
     return Dio(
@@ -95,6 +115,26 @@ class PresignedUploadService {
     )..httpClientAdapter = dio.httpClientAdapter;
   }
 
+  bool _shouldAttemptFallbackForFailure(AppFailure failure) {
+    if (failure is NetworkFailure) return true;
+    final status = failure.statusCode;
+    return status == 403 || status == 405 || status == 0;
+  }
+
+  bool _shouldAttemptFallbackForDioError(DioException err) {
+    if (err.type == DioExceptionType.connectionError ||
+        err.type == DioExceptionType.connectionTimeout ||
+        err.type == DioExceptionType.sendTimeout ||
+        err.type == DioExceptionType.receiveTimeout) {
+      return true;
+    }
+    final status = err.response?.statusCode;
+    if (status == 403 || status == 405 || status == 0) {
+      return true;
+    }
+    return err.type == DioExceptionType.unknown && status == null;
+  }
+
   Future<Result<UploadedMediaItem, AppFailure>> uploadBytes({
     required String fileName,
     required String contentType,
@@ -102,7 +142,18 @@ class PresignedUploadService {
     bool isPrivateDocument = false,
     String? purpose,
     void Function(double progress)? onProgress,
+    MultipartUploadFallback? multipartFallback,
   }) async {
+    Future<Result<UploadedMediaItem, AppFailure>> runFallback() {
+      return multipartFallback!(
+        fileName: fileName,
+        contentType: contentType,
+        bytes: bytes,
+        purpose: purpose,
+        onProgress: onProgress,
+      );
+    }
+
     final ticketRes = await mediaRepository.createUploadTicket(
       fileName: fileName,
       contentType: contentType,
@@ -112,21 +163,31 @@ class PresignedUploadService {
     );
 
     return ticketRes.fold(
-      err: Result.err,
+      err: (failure) async {
+        if (multipartFallback != null &&
+            _shouldAttemptFallbackForFailure(failure)) {
+          return runFallback();
+        }
+        return Result.err(failure);
+      },
       ok: (ticket) async {
         try {
+          final isWeb = _isWeb;
           final putHeaders = <String, dynamic>{
             for (final entry in ticket.headers.entries)
-              if (entry.key.toLowerCase() != 'authorization')
+              if (entry.key.toLowerCase() != 'authorization' &&
+                  (!isWeb ||
+                      entry.key.toLowerCase() !=
+                          Headers.contentLengthHeader.toLowerCase()))
                 entry.key: entry.value,
             Headers.contentTypeHeader: contentType,
-            Headers.contentLengthHeader: bytes.length,
+            if (!isWeb) Headers.contentLengthHeader: bytes.length,
           };
 
           final rawPutDio = _buildRawPutDio();
           await rawPutDio.put<void>(
             ticket.presignedPutUrl,
-            data: Stream.fromIterable([bytes]),
+            data: isWeb ? bytes : Stream.fromIterable([bytes]),
             options: Options(headers: putHeaders),
             onSendProgress: (sent, total) {
               if (total > 0) {
@@ -144,6 +205,10 @@ class PresignedUploadService {
             ),
           );
         } on DioException catch (err) {
+          if (multipartFallback != null &&
+              _shouldAttemptFallbackForDioError(err)) {
+            return runFallback();
+          }
           return Result.err(DioFactory.mapDioError(err));
         }
       },
@@ -158,6 +223,7 @@ class MediaUploadPicker extends StatefulWidget {
     this.allowDocuments = false,
     this.label = 'Upload photo',
     this.subtitle = 'WebP, PNG, or JPEG up to 10 MB',
+    this.onPickError,
     super.key,
   });
 
@@ -166,12 +232,26 @@ class MediaUploadPicker extends StatefulWidget {
   final bool allowDocuments;
   final String label;
   final String subtitle;
+  final void Function(String message)? onPickError;
 
   @override
   State<MediaUploadPicker> createState() => _MediaUploadPickerState();
 }
 
 class _MediaUploadPickerState extends State<MediaUploadPicker> {
+  void _reportPickError(String message) {
+    if (widget.onPickError != null) {
+      widget.onPickError!(message);
+      return;
+    }
+    if (!mounted) return;
+    AppToast.show(
+      context,
+      message: message,
+      tone: AppToastTone.warning,
+    );
+  }
+
   Future<void> _pickFromCamera() async {
     try {
       final picker = ImagePicker();
@@ -181,6 +261,10 @@ class _MediaUploadPickerState extends State<MediaUploadPicker> {
       );
       if (file == null) return;
       final bytes = await file.readAsBytes();
+      if (bytes.isEmpty) {
+        _reportPickError('Captured photo was empty or unreadable.');
+        return;
+      }
       final name = file.name.isEmpty ? 'capture.jpg' : file.name;
       widget.onFilesPicked([
         (
@@ -195,11 +279,14 @@ class _MediaUploadPickerState extends State<MediaUploadPicker> {
   }
 
   void _notifyCameraUnavailable() {
+    const message =
+        'Camera unavailable on this device. Choose Gallery or Files.';
+    if (widget.onPickError != null) {
+      widget.onPickError!(message);
+      return;
+    }
     if (!mounted) return;
-    AppToast.show(
-      context,
-      message: 'Camera unavailable on this device. Choose Gallery or Files.',
-    );
+    AppToast.show(context, message: message);
   }
 
   Future<void> _pickFromGallery() async {
@@ -211,6 +298,10 @@ class _MediaUploadPickerState extends State<MediaUploadPicker> {
       );
       if (file == null) return;
       final bytes = await file.readAsBytes();
+      if (bytes.isEmpty) {
+        _reportPickError('Selected image was empty or unreadable.');
+        return;
+      }
       final name = file.name.isEmpty ? 'photo.jpg' : file.name;
       widget.onFilesPicked([
         (
@@ -220,45 +311,65 @@ class _MediaUploadPickerState extends State<MediaUploadPicker> {
         ),
       ]);
     } on PlatformException catch (err) {
-      if (!mounted) return;
-      AppToast.show(
-        context,
-        message: err.message ?? 'Could not open photo library.',
-        tone: AppToastTone.warning,
-      );
+      _reportPickError(err.message ?? 'Could not open photo library.');
     } on MissingPluginException {
-      if (!mounted) return;
-      AppToast.show(
-        context,
-        message: 'Photo library unavailable here. Use Choose File instead.',
+      _reportPickError(
+        'Photo library unavailable here. Use Choose File instead.',
       );
     }
   }
 
   Future<void> _pickFile() async {
-    final res = await FilePicker.platform.pickFiles(
-      allowMultiple: true,
-      withData: true,
-      type: FileType.custom,
-      allowedExtensions: widget.allowDocuments
-          ? const ['pdf', 'png', 'jpg', 'jpeg', 'webp', 'doc', 'docx']
-          : const ['png', 'jpg', 'jpeg', 'webp'],
-    );
-    if (res == null) return;
-    final picked = <({String name, String mime, Uint8List bytes})>[];
-    for (final f in res.files) {
-      var bytes = f.bytes;
-      if (bytes == null && f.path != null) {
-        bytes = await readFileBytesAtPath(f.path!);
-      }
-      if (bytes == null) continue;
-      final mime = detectMimeTypeFromFileName(
-        f.name,
-        fallback: widget.allowDocuments ? 'application/pdf' : 'image/jpeg',
+    try {
+      final res = await FilePicker.platform.pickFiles(
+        allowMultiple: true,
+        withData: true,
+        type: FileType.custom,
+        allowedExtensions: widget.allowDocuments
+            ? const [
+                'pdf',
+                'png',
+                'jpg',
+                'jpeg',
+                'webp',
+                'avif',
+                'svg',
+                'doc',
+                'docx',
+              ]
+            : const ['png', 'jpg', 'jpeg', 'webp', 'avif', 'svg'],
       );
-      picked.add((name: f.name, mime: mime, bytes: bytes));
+      if (res == null) return;
+      final picked = <({String name, String mime, Uint8List bytes})>[];
+      final unreadable = <String>[];
+      for (final f in res.files) {
+        var bytes = f.bytes;
+        if (bytes == null && f.path != null) {
+          bytes = await readFileBytesAtPath(f.path!);
+        }
+        if (bytes == null || bytes.isEmpty) {
+          unreadable.add(f.name);
+          continue;
+        }
+        final mime = detectMimeTypeFromFileName(
+          f.name,
+          fallback: widget.allowDocuments ? 'application/pdf' : 'image/jpeg',
+        );
+        picked.add((name: f.name, mime: mime, bytes: bytes));
+      }
+      if (picked.isNotEmpty) {
+        widget.onFilesPicked(picked);
+      }
+      if (unreadable.isNotEmpty) {
+        _reportPickError(
+          'Could not read ${unreadable.join(', ')}. Please select another file.',
+        );
+      }
+    } on PlatformException catch (err) {
+      _reportPickError(err.message ?? 'Could not open file picker.');
+    } on Exception {
+      _reportPickError('Could not read the selected file. Please try again.');
     }
-    if (picked.isNotEmpty) widget.onFilesPicked(picked);
   }
 
   @override

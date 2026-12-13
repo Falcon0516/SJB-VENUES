@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:venue_booking_app/features/venues/data/venue_detail_repository.dart';
 import 'package:venue_booking_app/features/venues/domain/venue_detail_models.dart';
 
+final venueDetailClockProvider = Provider<AppClock>((ref) => const SystemAppClock());
+
 final venueDetailProvider = FutureProvider.family<VenueDetailBundle, String>(
   (ref, slug) async {
     final res =
@@ -18,7 +20,8 @@ final venueDetailProvider = FutureProvider.family<VenueDetailBundle, String>(
 final venueAvailabilityProvider =
     FutureProvider.family<List<DayAvailabilityDto>, String>(
   (ref, venueId) async {
-    final nowIst = toIstWallClock(const SystemAppClock().nowUtc());
+    final clock = ref.watch(venueDetailClockProvider);
+    final nowIst = toIstWallClock(clock.nowUtc());
     final fromUtc = DateTime.utc(nowIst.year, nowIst.month, nowIst.day);
     final toUtc = fromUtc.add(const Duration(days: 30));
     final res = await ref.watch(venueDetailRepositoryProvider).fetchAvailability(
@@ -35,14 +38,17 @@ final venueAvailabilityProvider =
 
 final venueSelectionProvider = StateNotifierProvider.family<
     VenueSelectionNotifier, VenueSelectionState, String>(
-  (ref, slug) => VenueSelectionNotifier(),
+  (ref, slug) => VenueSelectionNotifier(
+    clock: ref.watch(venueDetailClockProvider),
+  ),
 );
 
 class VenueSelectionNotifier extends StateNotifier<VenueSelectionState> {
-  VenueSelectionNotifier() : super(_defaultSelection());
+  VenueSelectionNotifier({AppClock clock = const SystemAppClock()})
+      : super(_defaultSelection(clock));
 
-  static VenueSelectionState _defaultSelection() {
-    final nowIst = toIstWallClock(const SystemAppClock().nowUtc());
+  static VenueSelectionState _defaultSelection(AppClock clock) {
+    final nowIst = toIstWallClock(clock.nowUtc());
     var candidate = DateTime(nowIst.year, nowIst.month, nowIst.day)
         .add(const Duration(days: 2));
     if (candidate.weekday == DateTime.sunday) {

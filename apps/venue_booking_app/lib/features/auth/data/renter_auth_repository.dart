@@ -6,7 +6,11 @@ import 'package:core/core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:venue_booking_app/bootstrap/app_bootstrap.dart';
+import 'package:venue_booking_app/core/cms_text_utils.dart';
 import 'package:venue_booking_app/features/auth/domain/auth_models.dart';
+import 'package:venue_booking_app/features/profile/controllers/profile_controller.dart';
+import 'package:venue_booking_app/features/profile/data/profile_service.dart';
+import 'package:venue_booking_app/features/profile/models/profile_models.dart';
 
 /// Sanitizes any `from` redirect target so open-redirect URLs are impossible.
 String sanitizeAuthReturnRoute(String? raw, {String fallback = '/explore'}) {
@@ -49,7 +53,7 @@ final renterProfileOverridesProvider =
 final effectiveRenterUserProvider = Provider<AuthUserDto?>((ref) {
   final auth = ref.watch(authControllerProvider);
   final user = auth.user;
-  if (user == null) return null;
+  if (user == null || user.roleType != UserRoleType.renter) return null;
 
   final inMemory = ref.watch(renterProfileOverridesProvider)[user.id];
   final prefs = ref.watch(sharedPreferencesProvider);
@@ -258,8 +262,9 @@ class RenterAuthController extends Notifier<RenterAuthActionState> {
     final user = ref.read(authControllerProvider).user;
     if (!_env.useFakeApi) {
       try {
-        await ref.read(dioProvider).post<Map<String, dynamic>>(
-          '/auth/password/set',
+        final dio = ref.read(dioProvider);
+        await dio.post<Map<String, dynamic>>(
+          resolveV1Path(dio.options.baseUrl, '/auth/password/set'),
           data: {'password': password},
         );
       } on Exception {
@@ -280,6 +285,86 @@ class RenterAuthController extends Notifier<RenterAuthActionState> {
   Future<bool> completeProfileOnboarding(RenterProfileDraft draft) async {
     state = state.copyWith(isBusy: true, clearError: true);
     final user = ref.read(authControllerProvider).user;
+
+    final filteredExtra = Map<String, dynamic>.from(draft.extraAnswers)
+      ..remove('organisation')
+      ..remove('organisation_name')
+      ..remove('profession')
+      ..remove('org_description')
+      ..remove('gstin')
+      ..remove('billing_address')
+      ..remove('photo_url')
+      ..remove('banner_url');
+
+    UserProfileDto? syncedDto;
+    if (!_env.useFakeApi && user != null) {
+      final updateRes = await ref.read(profileRepositoryProvider).updateProfile(
+            name: draft.name,
+            renterType: draft.renterType,
+            organisationName: draft.organisationName,
+            profession: draft.profession,
+            organisationDescription: draft.organisationDescription,
+            gstin: draft.gstin,
+            billingAddress: draft.billingAddress,
+            photoUrl: draft.photoUrl,
+            bannerUrl: draft.bannerUrl,
+            extra: filteredExtra.isEmpty ? null : filteredExtra,
+          );
+      if (updateRes.isErr) {
+        state = state.copyWith(
+          isBusy: false,
+          errorMessage: formatFailureHumanely(updateRes.errorOrNull!),
+        );
+        return false;
+      }
+      syncedDto = updateRes.getOrNull;
+    } else if (_env.useFakeApi) {
+      final updateRes = await ref.read(profileRepositoryProvider).updateProfile(
+            name: draft.name,
+            renterType: draft.renterType,
+            organisationName: draft.organisationName,
+            profession: draft.profession,
+            organisationDescription: draft.organisationDescription,
+            gstin: draft.gstin,
+            billingAddress: draft.billingAddress,
+            photoUrl: draft.photoUrl,
+            bannerUrl: draft.bannerUrl,
+            extra: filteredExtra.isEmpty ? null : filteredExtra,
+          );
+      syncedDto = updateRes.getOrNull;
+    }
+
+    final profileService = ref.read(profileServiceProvider);
+    final existingLocal = profileService.loadLocalProfile(userId: user?.id);
+    final syncedProfile = RenterProfileData(
+      name: (syncedDto?.name.isNotEmpty ?? false) ? syncedDto!.name : draft.name,
+      email: syncedDto?.email ?? user?.email ?? existingLocal.email,
+      phone: syncedDto?.phone ?? user?.phone ?? existingLocal.phone,
+      renterType: syncedDto?.renterType ?? draft.renterType,
+      organisationName: syncedDto?.organisationName ??
+          draft.organisationName ??
+          existingLocal.organisationName,
+      profession:
+          syncedDto?.profession ?? draft.profession ?? existingLocal.profession,
+      organisationDescription: syncedDto?.organisationDescription ??
+          draft.organisationDescription ??
+          existingLocal.organisationDescription,
+      gstin: syncedDto?.gstin ?? draft.gstin ?? existingLocal.gstin,
+      billingStateCode:
+          syncedDto?.billingStateCode ?? existingLocal.billingStateCode,
+      billingAddress: syncedDto?.billingAddress ??
+          draft.billingAddress ??
+          existingLocal.billingAddress,
+      bannerStyle: existingLocal.bannerStyle,
+      customBannerUrl: syncedDto?.bannerUrl ??
+          draft.bannerUrl ??
+          existingLocal.customBannerUrl,
+      avatarUrl:
+          syncedDto?.photoUrl ?? draft.photoUrl ?? existingLocal.avatarUrl,
+      extraAnswers: filteredExtra,
+    );
+    await profileService.saveLocalProfile(syncedProfile, userId: user?.id);
+
     if (user != null) {
       await _prefs.setString(
         'sjb_renter_profile_${user.id}',
@@ -292,28 +377,71 @@ class RenterAuthController extends Notifier<RenterAuthActionState> {
       current[user.id] = draft;
       ref.read(renterProfileOverridesProvider.notifier).state = current;
     }
+    ref.invalidate(profileControllerProvider);
     state = state.copyWith(isBusy: false, needsProfileOnboarding: false);
     return true;
   }
 
   Future<String> fetchPolicyBody(String key) async {
+    final canonicalKey = switch (key) {
+      'cancellation' => 'cancellation_policy',
+      'faq' => 'faqs',
+      'terms_of_use' => 'terms',
+      'privacy_policy' => 'privacy',
+      _ => key,
+    };
+
     if (!_env.useFakeApi) {
       try {
-        final res = await ref.read(dioProvider).get<Map<String, dynamic>>(
-              '/content/${Uri.encodeComponent(key)}',
-            );
-        final content = res.data?['content'];
-        if (content is Map<String, dynamic>) {
-          final body = content['body'] ?? content['markdown'] ?? content['text'];
-          if (body is String && body.trim().isNotEmpty) {
-            return body;
+        final dio = ref.read(dioProvider);
+        final res = await dio.get<Map<String, dynamic>>(
+          resolveV1Path(
+            dio.options.baseUrl,
+            '/content/${Uri.encodeComponent(canonicalKey)}',
+          ),
+        );
+        final data = res.data;
+        final content = data?['content'];
+        final buffer = StringBuffer();
+        if (content is Map) {
+          final contentMap = content.map((k, v) => MapEntry(k.toString(), v));
+          if (canonicalKey == 'faqs' && contentMap['groups'] is List) {
+            final faqText = formatCmsFaqGroups(contentMap['groups'] as List);
+            if (faqText.isNotEmpty) buffer.write(faqText);
           }
+          if (buffer.isEmpty) {
+            final body = contentMap['body_html'] ??
+                contentMap['body'] ??
+                contentMap['markdown'] ??
+                contentMap['text'];
+            if (body is String && body.trim().isNotEmpty) {
+              buffer.write(htmlToPlainText(body));
+            }
+          }
+        }
+        if (canonicalKey == 'cancellation_policy') {
+          final livePolicy = data?['live_cancellation_policy'];
+          final rawTiers = livePolicy is Map && livePolicy['tiers'] is List
+              ? (livePolicy['tiers'] as List)
+                  .whereType<Map<dynamic, dynamic>>()
+                  .map((m) => m.map((k, v) => MapEntry(k.toString(), v)))
+                  .toList()
+              : (ref.read(publicSettingsProvider).valueOrNull?.cancellationTiers ??
+                  const <Map<String, dynamic>>[]);
+          final tiersText = formatCancellationTiersText(rawTiers);
+          if (tiersText.isNotEmpty) {
+            if (buffer.isNotEmpty) buffer.write('\n\n');
+            buffer.write(tiersText);
+          }
+        }
+        if (buffer.isNotEmpty) {
+          return buffer.toString().trim();
         }
       } catch (_) {
         // Fall through to institutional policy text.
       }
     }
-    return _defaultPolicyCopy(key);
+    return _defaultPolicyCopy(canonicalKey);
   }
 
   Future<void> _persistAndRestoreSession(TokenSessionDto session) async {
@@ -330,8 +458,12 @@ class RenterAuthController extends Notifier<RenterAuthActionState> {
     return switch (key) {
       'privacy' =>
         'SJB Institute of Technology collects organiser contact details, identification, and billing GSTIN strictly to verify external venue bookings, coordinate campus access passes, and issue GST tax invoices. Uploaded documents are stored in private institutional storage and never shared with third-party marketers.',
-      'cancellation' =>
+      'cancellation_policy' || 'cancellation' =>
         'Cancellations requested 7 days (168 hours) or more before the event start receive a 100% rental refund. Cancellations between 48 hours and 7 days receive a 50% rental refund. Cancellations within 48 hours carry no rental refund. Refundable security deposits are returned in full after inspection.',
+      'faqs' =>
+        '1. How far in advance can I book? Up to 30 days ahead (minimum 24 hours lead time).\n'
+            '2. When do I pay? Request-mode venues require payment within 24 hours after approval; instant-book halls hold your slot for 15 minutes at checkout.\n'
+            '3. How is the security deposit returned? Untaxed deposits are released within 72 hours after post-event inspection.',
       _ =>
         'External organisations and individuals booking campus venues at SJB Institute of Technology agree to adhere to approved event timings (IST), capacity limits, campus quiet hours (20:00 IST), and equipment inspection guidelines. Provisional holds expire automatically if payment is not completed within the stated window.',
     };

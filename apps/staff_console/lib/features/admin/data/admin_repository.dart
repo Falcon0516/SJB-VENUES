@@ -1,8 +1,10 @@
 import 'package:api_client/api_client.dart';
 import 'package:core/core.dart';
+import 'package:dio/dio.dart';
 import 'package:dynamic_forms/dynamic_forms.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:media_kit/media_kit.dart';
 import 'package:staff_console/features/admin/domain/admin_models.dart';
 import 'package:staff_console/features/shell/presentation/staff_ui_helpers.dart';
 
@@ -14,6 +16,7 @@ abstract interface class AdminRepository {
   Future<Result<AdminVenueItem, AppFailure>> publishVenue(
     String venueId, {
     required String changeNote,
+    AdminVenueItem? draft,
   });
   Future<Result<List<VersionHistoryEntry>, AppFailure>> listVenueVersions(
     String venueId,
@@ -78,7 +81,10 @@ abstract interface class AdminRepository {
   Future<Result<AdminCmsBlockItem, AppFailure>> saveCmsDraft(
     AdminCmsBlockItem block,
   );
-  Future<Result<AdminCmsBlockItem, AppFailure>> publishCmsBlock(String key);
+  Future<Result<AdminCmsBlockItem, AppFailure>> publishCmsBlock(
+    String key, {
+    AdminCmsBlockItem? draft,
+  });
   Future<Result<List<VersionHistoryEntry>, AppFailure>> listCmsVersions(
     String key,
   );
@@ -131,6 +137,29 @@ abstract interface class AdminRepository {
     required String altText,
     required int sortOrder,
     required bool isCover,
+  });
+
+  Future<Result<AdminVenueMediaItem, AppFailure>> addVenueExternalMedia({
+    required String venueId,
+    required String externalUrl,
+    required MediaKind kind,
+    String? caption,
+    String? altText,
+    int? sortOrder,
+  });
+
+  Future<Result<AdminVenueMediaItem, AppFailure>> updateVenueMediaMeta({
+    required String venueId,
+    required String mediaId,
+    String? caption,
+    String? altText,
+    MediaKind? kind,
+  });
+
+  Future<Result<String, AppFailure>> completeGenericMedia({
+    required String storageKey,
+    required String purpose,
+    String? altText,
   });
 
   Future<Result<void, AppFailure>> reorderVenueMedia({
@@ -187,6 +216,8 @@ class AdminApiRepository implements AdminRepository {
       return Result.ok(await action());
     } on AppFailure catch (err) {
       return Result.err(err);
+    } on DioException catch (err) {
+      return Result.err(DioFactory.mapDioError(err));
     } on Exception catch (err) {
       return Result.err(
         UnexpectedFailure(message: _friendlyError(err)),
@@ -230,38 +261,82 @@ class AdminApiRepository implements AdminRepository {
     if (_useFakeApi) return Result.ok(_fake.saveVenueDraft(venue));
     return _guard(() async {
       final client = _ref.read(dioProvider);
-      await client.put<dynamic>(
-        '/admin/venues/${venue.id}/draft',
-        data: <String, dynamic>{
-          'name': venue.name,
-          'slug': venue.slug,
-          'category': venue.category,
-          'capacity': venue.capacity,
-          'location_text': venue.locationText,
-          'description': venue.description,
-          'rules_text': venue.rulesText,
-          'status': venue.status.wireValue,
-          'buffer_minutes': venue.bufferMinutes,
-          'min_lead_hours': venue.minLeadHours,
-          'max_advance_days': venue.maxAdvanceDays,
-          'max_duration_hours': venue.maxDurationHours,
-          'cleaning_fee_paise': venue.cleaningFeePaise,
-        },
-      );
+      await _persistVenueDraftAndRelations(client, venue);
       return venue.copyWith(hasPendingDraft: true);
     });
+  }
+
+  Future<void> _persistVenueDraftAndRelations(
+    Dio client,
+    AdminVenueItem venue,
+  ) async {
+    final payload = <String, dynamic>{
+      'name': venue.name,
+      'slug': venue.slug,
+      'category': venue.category,
+      'capacity': venue.capacity,
+      'location_text': venue.locationText,
+      'description': venue.description,
+      'rules_text': venue.rulesText,
+      'status': venue.status.wireValue,
+      'buffer_minutes': venue.bufferMinutes,
+      'min_lead_hours': venue.minLeadHours,
+      'max_advance_days': venue.maxAdvanceDays,
+      'max_duration_hours': venue.maxDurationHours,
+      'cleaning_fee_paise': venue.cleaningFeePaise,
+      'hours': venue.hoursToJson(),
+      'seating_layouts': venue.seatingLayoutsMap,
+      'tags': venue.tags,
+      'sort_order': venue.sortOrder,
+      if (venue.videoUrl != null && venue.videoUrl!.isNotEmpty)
+        'video_url': venue.videoUrl,
+      if (venue.tour360Url != null && venue.tour360Url!.isNotEmpty)
+        'tour_360_url': venue.tour360Url,
+    };
+    await client.put<dynamic>(
+      '/admin/venues/${venue.id}/draft',
+      data: payload,
+    );
+    await client.put<dynamic>(
+      '/admin/venues/${venue.id}/facilities',
+      data: <String, dynamic>{
+        'items': [
+          for (final fid in venue.facilityIds) {'facility_id': fid},
+        ],
+      },
+    );
+    await client.put<dynamic>(
+      '/admin/venues/${venue.id}/addons',
+      data: <String, dynamic>{
+        'items': [
+          for (final offer in venue.addonOffers)
+            if (offer.enabled)
+              <String, dynamic>{
+                'addon_id': offer.addonId,
+                if (offer.overridePricePaise != null)
+                  'price_override_paise': offer.overridePricePaise,
+                'is_included': false,
+              },
+        ],
+      },
+    );
   }
 
   @override
   Future<Result<AdminVenueItem, AppFailure>> publishVenue(
     String venueId, {
     required String changeNote,
+    AdminVenueItem? draft,
   }) async {
     if (_useFakeApi) {
+      if (draft != null) _fake.saveVenueDraft(draft);
       return Result.ok(_fake.publishVenue(venueId, changeNote: changeNote));
     }
     return _guard(() async {
       final client = _ref.read(dioProvider);
+      if (draft != null) {
+        await _persistVenueDraftAndRelations(client, draft);
+      }
       final preview =
           await client.get<dynamic>('/admin/venues/$venueId/preview');
       final previewMap =
@@ -425,7 +500,7 @@ class AdminApiRepository implements AdminRepository {
       final isNew = facility.id.startsWith('new-');
       final payload = <String, dynamic>{
         'name': facility.name,
-        'icon_key': facility.iconKey,
+        'icon': facility.iconKey,
         'description': facility.description,
         'sort_order': facility.sortOrder,
       };
@@ -435,9 +510,18 @@ class AdminApiRepository implements AdminRepository {
               '/admin/facilities/${facility.id}',
               data: payload,
             );
-      return AdminFacilityItem.fromJson(
+      final saved = AdminFacilityItem.fromJson(
         (resp.data as Map).cast<String, dynamic>(),
       );
+      if (facility.assignedVenueIds.isNotEmpty) {
+        await client.post<dynamic>(
+          '/admin/facilities/${saved.id}/assign',
+          data: <String, dynamic>{
+            'venue_ids': facility.assignedVenueIds,
+          },
+        );
+      }
+      return saved.copyWith(assignedVenueIds: facility.assignedVenueIds);
     });
   }
 
@@ -479,20 +563,38 @@ class AdminApiRepository implements AdminRepository {
       final payload = <String, dynamic>{
         'name': addon.name,
         'description': addon.description,
+        'icon': addon.iconKey,
+        if (addon.imageUrl != null && addon.imageUrl!.isNotEmpty)
+          'photo_url': addon.imageUrl,
         'unit': addon.unit.wireValue,
         'price_paise': addon.unitPricePaise,
         'min_qty': addon.minQuantity,
         'max_qty': addon.maxQuantity,
         'stock': addon.stock,
+        'default_tags': addon.defaultTags,
         'is_active': addon.active,
-        'icon_key': addon.iconKey,
       };
       final resp = isNew
           ? await client.post<dynamic>('/admin/addons', data: payload)
           : await client.patch<dynamic>('/admin/addons/${addon.id}', data: payload);
-      return AdminAddonItem.fromJson(
+      final saved = AdminAddonItem.fromJson(
         (resp.data as Map).cast<String, dynamic>(),
       );
+      if (addon.assignedVenueIds.isNotEmpty) {
+        await client.post<dynamic>(
+          '/admin/addons/${saved.id}/assign',
+          data: <String, dynamic>{
+            'assignments': [
+              for (final vid in addon.assignedVenueIds)
+                <String, dynamic>{
+                  'venue_id': vid,
+                  'is_included': false,
+                },
+            ],
+          },
+        );
+      }
+      return saved.copyWith(assignedVenueIds: addon.assignedVenueIds);
     });
   }
 
@@ -839,24 +941,69 @@ class AdminApiRepository implements AdminRepository {
       final client = _ref.read(dioProvider);
       final resp = await client.get<dynamic>('/admin/cms');
       final list = (resp.data as List?) ?? const [];
-      return [
-        for (final row in list)
-          if (row is Map)
-            AdminCmsBlockItem(
-              key: (row['key'] as String?) ?? '',
-              title: (row['title'] as String?) ??
-                  (row['key'] as String?) ??
-                  'Content',
-              category: 'Content',
-              bodyHtml: (row['body_html'] as String?) ?? '',
-              publishedVersion:
-                  (row['published_version'] as num?)?.toInt() ?? 1,
-              hasDraft: (row['has_draft'] as bool?) ?? false,
-              lastChangedBy: 'Administration',
-              lastChangedRelative: 'Recently',
-            ),
-      ];
+      final blocks = <AdminCmsBlockItem>[];
+      for (final row in list) {
+        if (row is! Map) continue;
+        final rowMap = row.cast<String, dynamic>();
+        final key = (rowMap['key'] ?? '').toString();
+        final hasDraft = (rowMap['has_pending_draft'] as bool?) ??
+            (rowMap['has_draft'] as bool?) ??
+            false;
+        final draftMap = rowMap['draft_content'] as Map?;
+        final contentMap = rowMap['content'] as Map?;
+        final hasInline =
+            (hasDraft && draftMap != null && draftMap.isNotEmpty) ||
+                (contentMap != null && contentMap.isNotEmpty);
+        Map<String, dynamic>? overrideContent;
+        if (!hasInline && key.isNotEmpty) {
+          final detailResp = await client.get<dynamic>('/admin/cms/$key');
+          final detailMap =
+              (detailResp.data as Map?)?.cast<String, dynamic>() ?? const {};
+          final preview =
+              (detailMap['preview'] as Map?)?.cast<String, dynamic>();
+          final fetched = (preview?['content'] as Map?)?.cast<String, dynamic>();
+          if (fetched != null) {
+            overrideContent = fetched;
+          }
+        }
+        blocks.add(
+          AdminCmsBlockItem.fromApi(
+            rowMap,
+            overrideContent: overrideContent,
+          ),
+        );
+      }
+      return blocks;
     });
+  }
+
+  AdminCmsBlockItem _cmsFromPreviewResponse(
+    dynamic data, {
+    required AdminCmsBlockItem fallback,
+    bool? hasDraftOverride,
+  }) {
+    final map = (data as Map?)?.cast<String, dynamic>() ?? const {};
+    final preview = (map['preview'] as Map?)?.cast<String, dynamic>();
+    final content = (preview?['content'] as Map?)?.cast<String, dynamic>();
+    final publishedVersion =
+        (map['published_version'] as num?)?.toInt() ?? fallback.publishedVersion;
+    final hasDraft = hasDraftOverride ??
+        (map['has_pending_draft'] as bool?) ??
+        fallback.hasDraft;
+    if (content == null || content.isEmpty) {
+      return fallback.copyWith(
+        publishedVersion: publishedVersion,
+        hasDraft: hasDraft,
+      );
+    }
+    return AdminCmsBlockItem.fromApi(
+      <String, dynamic>{
+        'key': fallback.key,
+        'published_version': publishedVersion,
+        'has_pending_draft': hasDraft,
+      },
+      overrideContent: content,
+    );
   }
 
   @override
@@ -866,36 +1013,63 @@ class AdminApiRepository implements AdminRepository {
     if (_useFakeApi) return Result.ok(_fake.saveCmsDraft(block));
     return _guard(() async {
       final client = _ref.read(dioProvider);
-      await client.put<dynamic>(
+      final resp = await client.put<dynamic>(
         '/admin/cms/${block.key}/draft',
         data: <String, dynamic>{
-          'content': <String, dynamic>{
-            'title': block.title,
-            'body_html': block.bodyHtml,
-          },
+          'content': block.toContentJson(),
         },
       );
-      return block.copyWith(hasDraft: true);
+      return _cmsFromPreviewResponse(
+        resp.data,
+        fallback: block.copyWith(hasDraft: true),
+        hasDraftOverride: true,
+      );
     });
   }
 
   @override
   Future<Result<AdminCmsBlockItem, AppFailure>> publishCmsBlock(
-    String key,
-  ) async {
-    if (_useFakeApi) return Result.ok(_fake.publishCms(key));
+    String key, {
+    AdminCmsBlockItem? draft,
+  }) async {
+    if (_useFakeApi) {
+      if (draft != null) _fake.saveCmsDraft(draft);
+      return Result.ok(_fake.publishCms(key));
+    }
     return _guard(() async {
       final client = _ref.read(dioProvider);
+      if (draft != null) {
+        await client.put<dynamic>(
+          '/admin/cms/$key/draft',
+          data: <String, dynamic>{
+            'content': draft.toContentJson(),
+          },
+        );
+      }
       final prev = await client.get<dynamic>('/admin/cms/$key/preview');
-      final token =
-          ((prev.data as Map?)?['confirmation_token'] as String?) ?? '';
+      final prevMap = (prev.data as Map?)?.cast<String, dynamic>() ?? const {};
+      final token = (prevMap['confirmation_token'] as String?) ?? '';
       await client.post<dynamic>(
         '/admin/cms/$key/publish',
         data: <String, dynamic>{'confirmation_token': token},
       );
-      final blocks = await listCmsBlocks();
-      return blocks.getOrNull?.firstWhere((b) => b.key == key) ??
-          _fake.cmsBlocks.first;
+      final refreshed = await client.get<dynamic>('/admin/cms/$key');
+      final fallback = draft ??
+          AdminCmsBlockItem(
+            key: key,
+            title: key,
+            category: 'Content',
+            bodyHtml: '',
+            publishedVersion: 1,
+            hasDraft: false,
+            lastChangedBy: 'Administration',
+            lastChangedRelative: 'Just now',
+          );
+      return _cmsFromPreviewResponse(
+        refreshed.data,
+        fallback: fallback.copyWith(hasDraft: false),
+        hasDraftOverride: false,
+      );
     });
   }
 
@@ -959,17 +1133,22 @@ class AdminApiRepository implements AdminRepository {
             (c['callback_hours'] as String?) ?? 'Mon–Sat, 9:00 am – 5:00 pm',
         meetingLinkTemplate:
             (c['meeting_link_template'] as String?) ?? 'https://meet.sjbit.local/venue-desk',
-        autoReplyText: (c['auto_reply_text'] as String?) ??
-            'Thank you for reaching out. Campus administration will call back within one working day.',
+        autoReplyText:
+            (c['auto_reply'] ?? c['auto_reply_text'] ??
+                    'Thank you for reaching out. Campus administration will call back within one working day.')
+                .toString(),
         slots: [
           for (final s in slots)
             if (s is Map)
               MeetingSlotItem(
                 id: (s['id'] ?? '').toString(),
-                dayOfWeek: (s['day_of_week'] as String?) ?? 'Monday',
+                dayOfWeek: MeetingSlotItem.dayLabelFromValue(s['day_of_week']),
                 startTime: (s['start_time'] as String?) ?? '10:00',
                 endTime: (s['end_time'] as String?) ?? '12:00',
-                capacity: (s['capacity'] as num?)?.toInt() ?? 4,
+                capacity: (s['capacity'] as num?)?.toInt() ??
+                    (s['slot_minutes'] as num?)?.toInt() ??
+                    30,
+                slotMinutes: (s['slot_minutes'] as num?)?.toInt(),
                 isActive: (s['is_active'] as bool?) ?? true,
               ),
         ],
@@ -980,10 +1159,13 @@ class AdminApiRepository implements AdminRepository {
                 id: (cb['id'] ?? '').toString(),
                 renterName: (cb['name'] as String?) ?? 'Renter',
                 phone: (cb['phone'] as String?) ?? '',
-                preferredWindow: (cb['preferred_time'] as String?) ?? '',
+                preferredWindow:
+                    (cb['preferred_slot'] ?? cb['preferred_time'] ?? '')
+                        .toString(),
                 topic: (cb['notes'] as String?) ?? '',
                 status: (cb['status'] as String?) ?? 'pending',
                 createdAtLabel: (cb['created_at'] as String?) ?? '',
+                staffNote: (cb['staff_notes'] as String?) ?? '',
               ),
         ],
       );
@@ -1005,7 +1187,7 @@ class AdminApiRepository implements AdminRepository {
             'email': config.email,
             'callback_hours': config.callbackHours,
             'meeting_link_template': config.meetingLinkTemplate,
-            'auto_reply_text': config.autoReplyText,
+            'auto_reply': config.autoReplyText,
           },
         },
       );
@@ -1023,21 +1205,23 @@ class AdminApiRepository implements AdminRepository {
     }
     return _guard(() async {
       final client = _ref.read(dioProvider);
-      await client.patch<dynamic>(
+      final resp = await client.patch<dynamic>(
         '/admin/callback-requests/$callbackId',
         data: <String, dynamic>{
           'status': 'completed',
-          'staff_notes': note,
+          'notes': note,
         },
       );
+      final cb = (resp.data as Map?)?.cast<String, dynamic>() ?? const {};
       return CallbackRequestItem(
-        id: callbackId,
-        renterName: 'Renter',
-        phone: '',
-        preferredWindow: '',
-        topic: '',
-        status: 'completed',
-        createdAtLabel: 'Just now',
+        id: (cb['id'] ?? callbackId).toString(),
+        renterName: (cb['name'] as String?) ?? 'Renter',
+        phone: (cb['phone'] as String?) ?? '',
+        preferredWindow:
+            (cb['preferred_slot'] ?? cb['preferred_time'] ?? '').toString(),
+        topic: (cb['notes'] as String?) ?? '',
+        status: (cb['status'] as String?) ?? 'completed',
+        createdAtLabel: (cb['created_at'] as String?) ?? 'Just now',
         staffNote: note,
       );
     });
@@ -1157,6 +1341,16 @@ class AdminApiRepository implements AdminRepository {
     });
   }
 
+  static String _normalizeAccentKey(dynamic raw) {
+    final s = (raw ?? 'brass').toString().trim();
+    return switch (s.toUpperCase()) {
+      'NAVY' || '#0F2238' || '#14233C' => 'navy',
+      'DEEP_NAVY' || '#0A1827' || '#0D1829' => 'deep_navy',
+      'BRASS' || '#B08D57' || '#B88A44' => 'brass',
+      _ => s,
+    };
+  }
+
   @override
   Future<Result<AdminBrandingConfig, AppFailure>> getBranding() async {
     if (_useFakeApi) return Result.ok(_fake.branding);
@@ -1173,11 +1367,15 @@ class AdminApiRepository implements AdminRepository {
         address: (v['address'] as String?) ??
             'No. 67, BGS Health & Education City, Kengeri, Bengaluru 560060',
         gstHeader: (v['gst_header'] as String?) ?? 'Tax Invoice — SJB Venue Hub',
-        gstFooter: (v['gst_footer'] as String?) ??
-            'Subject to Bengaluru jurisdiction.',
-        invoiceHeaderText: (v['invoice_header_text'] as String?) ??
-            'SJB Institute of Technology — Venue Management Office',
-        accentPaletteKey: (v['accent_colour'] as String?) ?? 'brass',
+        gstFooter: (v['invoice_footer'] ?? v['gst_footer'] ??
+                'Subject to Bengaluru jurisdiction.')
+            .toString(),
+        invoiceHeaderText: (v['invoice_header_text'] ??
+                v['gst_header'] ??
+                'SJB Institute of Technology — Venue Management Office')
+            .toString(),
+        accentPaletteKey:
+            _normalizeAccentKey(v['accent_color'] ?? v['accent_colour']),
         logoUrl: v['logo_url']?.toString(),
       );
     });
@@ -1198,15 +1396,43 @@ class AdminApiRepository implements AdminRepository {
             'short_name': branding.shortName,
             'address': branding.address,
             'gst_header': branding.gstHeader,
-            'gst_footer': branding.gstFooter,
-            'invoice_header_text': branding.invoiceHeaderText,
-            'accent_colour': branding.accentPaletteKey,
-            if (branding.logoUrl != null) 'logo_url': branding.logoUrl,
+            'invoice_footer': branding.gstFooter,
+            'accent_color': branding.accentPaletteKey,
+            if (branding.logoUrl != null && branding.logoUrl!.isNotEmpty)
+              'logo_url': branding.logoUrl,
           },
         },
       );
       return branding;
     });
+  }
+
+  MultipartUploadFallback _multipartFallback() {
+    final mediaRepo = _ref.read(mediaRepositoryProvider);
+    return ({
+      required String fileName,
+      required String contentType,
+      required Uint8List bytes,
+      String? purpose,
+      void Function(double)? onProgress,
+    }) async {
+      final res = await mediaRepo.uploadAdminMediaMultipart(
+        bytes: bytes,
+        fileName: fileName,
+        contentType: contentType,
+        purpose: purpose ?? 'venue_photo',
+        onProgress: onProgress,
+      );
+      return res.map(
+        (dto) => UploadedMediaItem(
+          id: dto.storageKey,
+          fileName: fileName,
+          contentType: dto.mime ?? contentType,
+          publicUrl: dto.publicUrl,
+          previewBytes: contentType.startsWith('image/') ? bytes : null,
+        ),
+      );
+    };
   }
 
   @override
@@ -1245,7 +1471,10 @@ class AdminApiRepository implements AdminRepository {
         fileName: fileName,
         contentType: mimeType,
         bytes: bytes,
-        purpose: 'venue_photo',
+        purpose: kind == MediaKind.floorplan
+            ? 'venue_floorplan'
+            : (kind == MediaKind.video ? 'venue_video' : 'venue_photo'),
+        multipartFallback: _multipartFallback(),
       );
       final item = uploaded.fold(
         ok: (v) => v,
@@ -1266,6 +1495,125 @@ class AdminApiRepository implements AdminRepository {
       );
       final data = (resp.data as Map?)?.cast<String, dynamic>() ?? const {};
       return AdminVenueMediaItem.fromJson(data);
+    });
+  }
+
+  @override
+  Future<Result<AdminVenueMediaItem, AppFailure>> addVenueExternalMedia({
+    required String venueId,
+    required String externalUrl,
+    required MediaKind kind,
+    String? caption,
+    String? altText,
+    int? sortOrder,
+  }) async {
+    if (_useFakeApi) {
+      return Result.ok(
+        AdminVenueMediaItem(
+          id: 'med-link-${DateTime.now().microsecondsSinceEpoch}',
+          kind: kind,
+          thumbUrl: externalUrl,
+          cardUrl: externalUrl,
+          heroUrl: externalUrl,
+          fullUrl: externalUrl,
+          caption: caption ??
+              (kind == MediaKind.tour360
+                  ? '360° virtual walkthrough'
+                  : 'Venue walkthrough video'),
+          altText: altText ?? 'Venue walkthrough media link',
+          sortOrder: sortOrder ?? 1,
+          isCover: false,
+          variantStatus: 'External link verified',
+        ),
+      );
+    }
+    return _guard(() async {
+      final client = _ref.read(dioProvider);
+      final resp = await client.post<dynamic>(
+        '/admin/venues/$venueId/media',
+        data: <String, dynamic>{
+          'external_url': externalUrl,
+          'kind': kind.wireValue,
+          if (caption != null && caption.isNotEmpty) 'caption': caption,
+          if (altText != null && altText.isNotEmpty) 'alt_text': altText,
+          if (sortOrder != null) 'sort_order': sortOrder,
+          'is_cover': false,
+        },
+      );
+      final data = (resp.data as Map?)?.cast<String, dynamic>() ?? const {};
+      return AdminVenueMediaItem.fromJson(data);
+    });
+  }
+
+  @override
+  Future<Result<AdminVenueMediaItem, AppFailure>> updateVenueMediaMeta({
+    required String venueId,
+    required String mediaId,
+    String? caption,
+    String? altText,
+    MediaKind? kind,
+  }) async {
+    if (_useFakeApi) {
+      return Result.ok(
+        AdminVenueMediaItem(
+          id: mediaId,
+          kind: kind ?? MediaKind.photo,
+          thumbUrl: '',
+          cardUrl: '',
+          heroUrl: '',
+          fullUrl: '',
+          caption: caption ?? '',
+          altText: altText ?? '',
+          sortOrder: 0,
+          isCover: false,
+        ),
+      );
+    }
+    return _guard(() async {
+      final client = _ref.read(dioProvider);
+      final resp = await client.patch<dynamic>(
+        '/admin/venues/$venueId/media/$mediaId',
+        data: <String, dynamic>{
+          if (caption != null) 'caption': caption,
+          if (altText != null) 'alt_text': altText,
+          if (kind != null) 'kind': kind.wireValue,
+        },
+      );
+      final data = (resp.data as Map?)?.cast<String, dynamic>() ?? const {};
+      return AdminVenueMediaItem.fromJson(data);
+    });
+  }
+
+  @override
+  Future<Result<String, AppFailure>> completeGenericMedia({
+    required String storageKey,
+    required String purpose,
+    String? altText,
+  }) async {
+    if (_useFakeApi) {
+      return Result.ok('uploaded://$storageKey');
+    }
+    return _guard(() async {
+      final client = _ref.read(dioProvider);
+      final resp = await client.post<dynamic>(
+        '/admin/media/complete',
+        data: <String, dynamic>{
+          'storage_key': storageKey,
+          'purpose': purpose,
+          if (altText != null && altText.isNotEmpty) 'alt_text': altText,
+        },
+      );
+      final data = (resp.data as Map?)?.cast<String, dynamic>() ?? const {};
+      final variants =
+          ((data['url_variants'] ?? data['variants']) as Map?)
+                  ?.cast<String, dynamic>() ??
+              const {};
+      return (variants['card'] ??
+              variants['hero'] ??
+              variants['thumb'] ??
+              data['public_url'] ??
+              '')
+          .toString();
     });
   }
 
@@ -1326,6 +1674,7 @@ class AdminApiRepository implements AdminRepository {
         contentType: mimeType,
         bytes: bytes,
         purpose: 'addon_photo',
+        multipartFallback: _multipartFallback(),
       );
       final item = uploaded.fold(ok: (v) => v, err: (f) => throw f);
       final client = _ref.read(dioProvider);
@@ -1366,25 +1715,18 @@ class AdminApiRepository implements AdminRepository {
         contentType: mimeType,
         bytes: bytes,
         purpose: purpose,
+        multipartFallback: _multipartFallback(),
       );
       final item = uploaded.fold(ok: (v) => v, err: (f) => throw f);
-      final client = _ref.read(dioProvider);
-      final resp = await client.post<dynamic>(
-        '/admin/media/complete',
-        data: <String, dynamic>{
-          'storage_key': item.id,
-          'purpose': purpose,
-          if (altText != null && altText.isNotEmpty) 'alt_text': altText,
-        },
+      final completed = await completeGenericMedia(
+        storageKey: item.id,
+        purpose: purpose,
+        altText: altText,
       );
-      final data = (resp.data as Map?)?.cast<String, dynamic>() ?? const {};
-      final variants =
-          (data['url_variants'] as Map?)?.cast<String, dynamic>() ?? const {};
-      return (variants['card'] ??
-              variants['hero'] ??
-              data['public_url'] ??
-              item.publicUrl)
-          .toString();
+      return completed.fold(
+        ok: (url) => url.isNotEmpty ? url : item.publicUrl,
+        err: (f) => throw f,
+      );
     });
   }
 
@@ -2136,6 +2478,7 @@ class _FakeAdminStore {
         category: 'Policies',
         bodyHtml:
             'Cancellations made at least 7 days prior receive a 100% refund of rental and add-on charges. Cancellations between 48 hours and 7 days receive 50%.',
+        note: 'Placeholder institutional defaults — adjustable anytime in Super Admin.',
         publishedVersion: 3,
         hasDraft: false,
         lastChangedBy: 'Priya Nair',
@@ -2198,12 +2541,62 @@ class _FakeAdminStore {
         lastChangedRelative: '3 days ago',
         banners: [
           (
+            id: 'banner-main-auditorium',
             title: 'Host at the SJB Auditorium',
             subtitle: '1,000 seats, acoustic stage, full broadcast support',
             linkUrl: '/venues/main-auditorium',
+            imageUrl: null,
             active: true,
           ),
         ],
+      ),
+      AdminCmsBlockItem(
+        key: 'onboarding',
+        title: 'Renter Onboarding Steps',
+        category: 'Help',
+        bodyHtml: '',
+        publishedVersion: 1,
+        hasDraft: false,
+        lastChangedBy: 'Priya Nair',
+        lastChangedRelative: '1 week ago',
+        onboardingSteps: [
+          (
+            numeral: '01',
+            title: 'Explore',
+            line: 'Browse verified campus halls with live pricing and availability.',
+          ),
+          (
+            numeral: '02',
+            title: 'Customise',
+            line: 'Describe your event or pick facilities and add-ons tailored to your guest count.',
+          ),
+          (
+            numeral: '03',
+            title: 'Book',
+            line: 'Request approval or confirm instantly, pay securely, and receive your QR pass.',
+          ),
+        ],
+      ),
+      AdminCmsBlockItem(
+        key: 'empty_states',
+        title: 'Empty State Messages',
+        category: 'Help',
+        bodyHtml: '',
+        publishedVersion: 1,
+        hasDraft: false,
+        lastChangedBy: 'Priya Nair',
+        lastChangedRelative: '1 week ago',
+        emptyStates: {
+          'bookings_upcoming':
+              'No upcoming events scheduled yet. Explore our campus venues to begin a reservation.',
+          'bookings_pending':
+              'All booking requests have been processed. Your new requests will appear here.',
+          'favourites':
+              'Save venues you revisit often so they stay one tap away.',
+          'search_results':
+              'No venues matched those filters. Try widening the capacity or date window.',
+          'reviews': 'No published reviews for this venue yet.',
+        },
       ),
     ];
 

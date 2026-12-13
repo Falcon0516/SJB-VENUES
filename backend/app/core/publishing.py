@@ -798,6 +798,38 @@ class EntityPublishingService:
         )
 
     @classmethod
+    async def sync_published_snapshot(
+        cls,
+        db: AsyncSession,
+        *,
+        entity_type: str,
+        entity_id: str,
+        snapshot: dict[str, Any],
+        actor: User | None = None,
+        locale: str = Locale.EN.value,
+        create_if_missing: bool = False,
+    ) -> None:
+        """Update the active published snapshot in cms_blocks (or create v1 if requested)."""
+        storage_key = entity_storage_key(entity_type, entity_id)
+        pub_row = await cls.get_published_row(db, storage_key, locale=locale)
+        if pub_row is not None:
+            pub_row.content = snapshot
+            if actor is not None:
+                pub_row.updated_by = actor.id
+            pub_row.updated_at = utc_now()
+            await db.flush()
+        elif create_if_missing:
+            await cls.record_initial_version(
+                db,
+                entity_type=entity_type,
+                entity_id=entity_id,
+                snapshot=snapshot,
+                actor=actor,
+                locale=locale,
+                status_val=VersionedDocStatus.PUBLISHED,
+            )
+
+    @classmethod
     async def record_initial_version(
         cls,
         db: AsyncSession,

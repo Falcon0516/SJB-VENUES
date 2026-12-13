@@ -7,6 +7,7 @@ import 'package:design_system/design_system.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:venue_booking_app/bootstrap/app_bootstrap.dart';
 import 'package:venue_booking_app/features/booking_flow/models/booking_draft.dart';
 import 'package:venue_booking_app/features/bookings/data/booking_file_actions.dart';
 import 'package:venue_booking_app/features/profile/controllers/profile_controller.dart';
@@ -572,6 +573,26 @@ class HelpAndPoliciesPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final policies = ref.watch(profileControllerProvider).policies;
+    final settings = ref.watch(publicSettingsProvider).valueOrNull;
+    final rawPhone = settings?.contactPhone.trim() ?? '';
+    final phone = rawPhone.isNotEmpty ? rawPhone : '+91 80 2861 2445';
+    final rawEmail = settings?.contactEmail.trim() ?? '';
+    final email = rawEmail.isNotEmpty ? rawEmail : 'venues@sjbit.edu.in';
+    final brandingInst = settings?.branding?.institutionName?.trim() ?? '';
+    final settingsInst = settings?.institutionName.trim() ?? '';
+    final instName = brandingInst.isNotEmpty
+        ? brandingInst
+        : (settingsInst.isNotEmpty
+            ? settingsInst
+            : 'SJB Institute of Technology');
+    final brandingAddress = settings?.branding?.address?.trim() ?? '';
+    final address = brandingAddress.isNotEmpty
+        ? brandingAddress
+        : '$instName, Kengeri, Bengaluru 560060';
+    final shortName = settings?.branding?.shortName?.trim() ?? '';
+    final officeTitle = shortName.isNotEmpty
+        ? '$shortName Venue Administration Office'
+        : 'Venue Administration Office';
     final c = context.colors;
     final t = context.text;
     final s = context.space;
@@ -608,13 +629,13 @@ class HelpAndPoliciesPage extends ConsumerWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text('Venue Administration Office', style: t.h3),
+                            Text(officeTitle, style: t.h3),
                             Text(
-                              '+91 80 2861 2445 · venues@sjbit.edu.in',
+                              '$phone · $email',
                               style: t.body.tabular,
                             ),
                             Text(
-                              'SJB Institute of Technology, Kengeri, Bengaluru 560060',
+                              address,
                               style: t.caption,
                             ),
                           ],

@@ -192,14 +192,23 @@ async def preview_invoice_template(
     payload: InvoiceTemplatePreviewRequest,
     format: Literal["json", "pdf", "png"] = Query(default="json"),
     _staff: StaffContext = Depends(require_permission(PermissionCode.CONFIG_TAX_INVOICE)),
+    db: AsyncSession = Depends(get_db),
+    redis: Redis = Depends(get_redis),
+    settings: Settings = Depends(get_settings),
+    adapters: AdapterRegistry = Depends(get_adapters),
 ) -> Response | InvoiceTemplatePreviewResponse:
     """Validate draft definition and render sample PDF + Page 1 PNG preview."""
+    sample_data = await service.build_preview_sample_data(
+        db, redis, settings, adapters, payload.definition
+    )
     if format in ("pdf", "png"):
         data, media_type = service.render_preview_raw(
-            payload.definition, output_format=format
+            payload.definition, output_format=format, sample_data=sample_data
         )
         return Response(content=data, media_type=media_type)
-    return service.preview_template(payload.definition, include_png=payload.include_png)
+    return service.preview_template(
+        payload.definition, include_png=payload.include_png, sample_data=sample_data
+    )
 
 
 @admin_router.post("", response_model=InvoiceTemplateRead)

@@ -5,6 +5,7 @@ import 'package:core/core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:venue_booking_app/bootstrap/app_bootstrap.dart';
+import 'package:venue_booking_app/core/cms_text_utils.dart';
 import 'package:venue_booking_app/features/explore/domain/explore_models.dart';
 
 final exploreRepositoryProvider = Provider<ExploreRepository>((ref) {
@@ -211,50 +212,65 @@ class ExploreRepository {
   }
 
   Future<List<ExploreCmsBanner>> fetchBanners() async {
-    if (!_env.useFakeApi) {
-      try {
-        final res = await _ref.read(dioProvider).get<Map<String, dynamic>>(
-              '/content/explore_banners',
-            );
-        final content = res.data?['content'];
-        final rawBanners = content is Map ? content['banners'] : null;
-        if (rawBanners is List) {
-          return rawBanners
-              .whereType<Map<dynamic, dynamic>>()
-              .map(
-                (m) => ExploreCmsBanner(
-                  id: (m['id'] ?? 'banner').toString(),
-                  title: (m['title'] ?? '').toString(),
-                  body: (m['body'] ?? '').toString(),
-                  actionLabel: m['action_label']?.toString(),
-                  actionRoute: m['action_route']?.toString(),
-                ),
-              )
-              .where((b) => b.title.isNotEmpty)
-              .toList(growable: false);
-        }
-      } catch (_) {
-        // Fall through to seeded notice.
-      }
+    if (_env.useFakeApi) {
+      return const [];
     }
-    return const [
-      ExploreCmsBanner(
-        id: 'banner-spring-2026',
-        title: 'Academic Block A & Seminar Halls',
-        body:
-            'Need help picking the right hall? Describe your event in Customise for a ranked match.',
-        actionLabel: 'Open Customise',
-        actionRoute: '/customise',
-      ),
-    ];
+    try {
+      final dio = _ref.read(dioProvider);
+      final res = await dio.get<Map<String, dynamic>>(
+        resolveV1Path(dio.options.baseUrl, '/content/banners'),
+      );
+      final content = res.data?['content'];
+      final rawItems = content is Map
+          ? (content['items'] ?? content['banners'])
+          : null;
+      if (rawItems is! List) return const [];
+
+      final parsed = rawItems
+          .whereType<Map<dynamic, dynamic>>()
+          .where((m) => m['active'] != false)
+          .toList()
+        ..sort(
+          (a, b) => ((a['order'] as num?) ?? 0).compareTo(
+            (b['order'] as num?) ?? 0,
+          ),
+        );
+
+      return parsed
+          .map((m) {
+            final linkSlug = m['link_slug']?.toString().trim();
+            final rawRoute = m['action_route']?.toString().trim();
+            final actionRoute = (rawRoute != null && rawRoute.isNotEmpty)
+                ? rawRoute
+                : ((linkSlug != null && linkSlug.isNotEmpty)
+                    ? '/venues/$linkSlug'
+                    : null);
+            final rawLabel = m['action_label']?.toString().trim();
+            final actionLabel = (rawLabel != null && rawLabel.isNotEmpty)
+                ? rawLabel
+                : (actionRoute != null ? 'View venue' : null);
+            return ExploreCmsBanner(
+              id: (m['id'] ?? 'banner').toString(),
+              title: (m['title'] ?? '').toString().trim(),
+              body: (m['subtitle'] ?? m['body'] ?? '').toString().trim(),
+              actionLabel: actionLabel,
+              actionRoute: actionRoute,
+            );
+          })
+          .where((b) => b.title.isNotEmpty)
+          .toList(growable: false);
+    } catch (_) {
+      return const [];
+    }
   }
 
   Future<int> fetchUnreadNotificationCount() async {
     if (!_env.useFakeApi) {
       try {
-        final res = await _ref.read(dioProvider).get<Map<String, dynamic>>(
-              '/me/notifications/unread-count',
-            );
+        final dio = _ref.read(dioProvider);
+        final res = await dio.get<Map<String, dynamic>>(
+          resolveV1Path(dio.options.baseUrl, '/me/notifications/unread-count'),
+        );
         final count = res.data?['unread_count'];
         if (count is num) return count.toInt();
       } catch (_) {
@@ -284,14 +300,15 @@ class ExploreRepository {
 
     if (!_env.useFakeApi && isSignedIn) {
       try {
+        final dio = _ref.read(dioProvider);
+        final path = resolveV1Path(
+          dio.options.baseUrl,
+          '/me/favourites/${Uri.encodeComponent(venueId)}',
+        );
         if (adding) {
-          await _ref
-              .read(dioProvider)
-              .post<Map<String, dynamic>>('/me/favourites/$venueId');
+          await dio.post<Map<String, dynamic>>(path);
         } else {
-          await _ref
-              .read(dioProvider)
-              .delete<Map<String, dynamic>>('/me/favourites/$venueId');
+          await dio.delete<Map<String, dynamic>>(path);
         }
       } catch (_) {
         // Keep optimistic local toggle cleanly.

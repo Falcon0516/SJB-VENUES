@@ -662,11 +662,13 @@ async def get_admin_venue(
     skey = entity_storage_key("venue", venue.id)
     draft_row = await EntityPublishingService.get_draft_row(db, skey)
     pub_row = await EntityPublishingService.get_published_row(db, skey)
+    has_draft = draft_row is not None and draft_row.status == VersionedDocStatus.DRAFT.value
     return AdminVenueRead(
         **detail.model_dump(),
         assigned_coordinator_ids=coords,
         published_version=pub_row.version if pub_row else 1,
-        has_pending_draft=draft_row is not None,
+        has_pending_draft=has_draft,
+        pending_draft_content=dict(draft_row.content) if has_draft and draft_row is not None else None,
         archived_at=venue.archived_at,
     )
 
@@ -805,8 +807,11 @@ async def update_venue(
     if "status" in data and data["status"] is not None:
         data["status"] = data["status"].value if hasattr(data["status"], "value") else data["status"]
 
+    has_seating = "seating_layouts" in data
     seating = data.pop("seating_layouts", None)
+    has_video = "video_url" in data
     video_url = data.pop("video_url", None)
+    has_tour = "tour_360_url" in data
     tour_url = data.pop("tour_360_url", None)
 
     for k, v in data.items():
@@ -823,10 +828,25 @@ async def update_venue(
 
     after = _venue_meta_snapshot(
         venue,
-        seating_layouts=seating,
-        video_url=video_url,
-        tour_360_url=tour_url,
+        seating_layouts=seating if has_seating else None,
+        video_url=video_url if has_video else None,
+        tour_360_url=tour_url if has_tour else None,
         existing_meta=pub_meta,
+    )
+    if has_seating:
+        after["seating_layouts"] = dict(seating) if seating is not None else {}
+    if has_video:
+        after["video_url"] = video_url
+    if has_tour:
+        after["tour_360_url"] = tour_url
+
+    await EntityPublishingService.sync_published_snapshot(
+        db,
+        entity_type="venue",
+        entity_id=str(venue.id),
+        snapshot=after,
+        actor=staff.user,
+        create_if_missing=(venue.status != VenueStatus.HIDDEN.value),
     )
     await audit_service.log(
         db,
@@ -981,9 +1001,13 @@ async def publish_venue_draft(
             status_code=status.HTTP_409_CONFLICT,
         ) from exc
     await db.commit()
+    snap_slug = snap_val(pub_meta)
+    keys = ["venues:list", f"venue:{old_slug}", f"venue:{venue.slug}"]
+    if snap_slug:
+        keys.append(f"venue:{snap_slug}")
     await invalidate_caches(
         redis,
-        exact_keys=["venues:list", f"venue:{old_slug}", f"venue:{venue.slug}"],
+        exact_keys=keys,
         prefixes=[VENUES_LIST_CACHE_PREFIX],
     )
     return receipt

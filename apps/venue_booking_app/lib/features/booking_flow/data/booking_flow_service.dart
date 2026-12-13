@@ -2,6 +2,7 @@ import 'package:api_client/api_client.dart';
 import 'package:core/core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:venue_booking_app/core/cms_text_utils.dart';
 import 'package:venue_booking_app/features/booking_flow/models/booking_draft.dart';
 
 @immutable
@@ -139,25 +140,76 @@ class BookingFlowService {
 
     try {
       final dio = _ref.read(dioProvider);
-      final resp = await dio.get<Map<String, dynamic>>('/contact');
+      final resp = await dio.get<Map<String, dynamic>>(
+        resolveV1Path(dio.options.baseUrl, '/contact'),
+      );
       final data = resp.data ?? const <String, dynamic>{};
       final rawPhones = (data['phones'] as List?)
               ?.map((e) => e.toString())
+              .where((e) => e.trim().isNotEmpty)
               .toList() ??
           const ['+91 80 2861 2445'];
-      final rawSlots = (data['meeting_slots'] as List?) ?? const [];
+
       final slots = <MeetingSlotOption>[];
-      for (final item in rawSlots) {
-        if (item is Map) {
-          final id = (item['id'] ?? '').toString();
-          final label = (item['label'] ?? item['title'] ?? 'Office slot').toString();
-          final window = (item['window_label'] ?? label).toString();
-          slots.add(MeetingSlotOption(id: id, label: label, windowLabel: window));
+      final rawRecurring =
+          (data['recurring_meeting_slots'] as List?) ?? const [];
+      for (final item in rawRecurring) {
+        if (item is! Map || item['is_active'] == false) continue;
+        final id = (item['id'] ?? '').toString();
+        final dayIdx = (item['day_of_week'] as num?)?.toInt();
+        final startTime = (item['start_time'] ?? '').toString().trim();
+        final endTime = (item['end_time'] ?? '').toString().trim();
+        if (startTime.isEmpty || endTime.isEmpty) continue;
+        final dayLabel = (dayIdx != null && dayIdx >= 0 && dayIdx < 7)
+            ? const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][dayIdx]
+            : 'Office';
+        final startFmt = _format24hTime(startTime);
+        final endFmt = _format24hTime(endTime);
+        slots.add(
+          MeetingSlotOption(
+            id: id.isNotEmpty ? id : 'slot-${slots.length}',
+            label: '$dayLabel · $startFmt IST',
+            windowLabel: '$startFmt – $endFmt IST',
+          ),
+        );
+      }
+
+      if (slots.isEmpty) {
+        final rawLabels =
+            (data['meeting_slots_labels'] as List?) ?? const [];
+        for (final item in rawLabels) {
+          final label = item.toString().trim();
+          if (label.isEmpty) continue;
+          slots.add(
+            MeetingSlotOption(
+              id: 'slot-${slots.length}',
+              label: label,
+              windowLabel: label.toUpperCase().contains('IST')
+                  ? label
+                  : '$label IST',
+            ),
+          );
         }
       }
+
+      if (slots.isEmpty) {
+        final rawSlots = (data['meeting_slots'] as List?) ?? const [];
+        for (final item in rawSlots) {
+          if (item is Map) {
+            final id = (item['id'] ?? '').toString();
+            final label =
+                (item['label'] ?? item['title'] ?? 'Office slot').toString();
+            final window = (item['window_label'] ?? label).toString();
+            slots.add(
+              MeetingSlotOption(id: id, label: label, windowLabel: window),
+            );
+          }
+        }
+      }
+
       return Result.ok(
         ContactInfoDto(
-          phones: rawPhones,
+          phones: rawPhones.isEmpty ? const ['+91 80 2861 2445'] : rawPhones,
           email: (data['email'] as String?) ?? 'venues@sjbit.edu.in',
           callbackHours: (data['callback_hours'] as String?) ??
               'Mon–Sat · 9:30 am to 4:30 pm IST',
@@ -173,6 +225,17 @@ class BookingFlowService {
     } catch (_) {
       return const Result.err(NetworkFailure());
     }
+  }
+
+  static String _format24hTime(String raw) {
+    final parts = raw.split(':');
+    if (parts.length < 2) return raw;
+    final h = int.tryParse(parts[0]);
+    final m = int.tryParse(parts[1]);
+    if (h == null || m == null) return raw;
+    final suffix = h >= 12 ? 'pm' : 'am';
+    final h12 = h % 12 == 0 ? 12 : h % 12;
+    return '$h12:${m.toString().padLeft(2, '0')} $suffix';
   }
 
   Future<Result<HoldInfoDto, AppFailure>> createInstantHold({
@@ -194,7 +257,7 @@ class BookingFlowService {
     try {
       final dio = _ref.read(dioProvider);
       final resp = await dio.post<Map<String, dynamic>>(
-        '/bookings/holds',
+        resolveV1Path(dio.options.baseUrl, '/bookings/holds'),
         data: {
           'venue_id': venueId,
           'starts_at': startsAtUtc.toIso8601String(),
@@ -226,7 +289,12 @@ class BookingFlowService {
     if (holdId == null || holdId.isEmpty || _useFake) return;
     try {
       final dio = _ref.read(dioProvider);
-      await dio.delete<void>('/bookings/holds/$holdId');
+      await dio.delete<void>(
+        resolveV1Path(
+          dio.options.baseUrl,
+          '/bookings/holds/${Uri.encodeComponent(holdId)}',
+        ),
+      );
     } catch (_) {
       // Hold releases naturally after TTL if network fails.
     }
@@ -245,10 +313,10 @@ class BookingFlowService {
     try {
       final dio = _ref.read(dioProvider);
       final path = bookingId != null
-          ? '/bookings/$bookingId/callback-request'
+          ? '/bookings/${Uri.encodeComponent(bookingId)}/callback-request'
           : '/contact/callback-request';
       await dio.post<Map<String, dynamic>>(
-        path,
+        resolveV1Path(dio.options.baseUrl, path),
         data: {
           'name': name,
           'phone': phone,
@@ -311,8 +379,9 @@ class BookingFlowService {
       try {
         final dio = _ref.read(dioProvider);
         final id = draft.editingBookingId!;
+        final encodedId = Uri.encodeComponent(id);
         await dio.patch<Map<String, dynamic>>(
-          '/bookings/$id',
+          resolveV1Path(dio.options.baseUrl, '/bookings/$encodedId'),
           data: {
             'starts_at': draft.startsAtUtc.toIso8601String(),
             'ends_at': draft.endsAtUtc.toIso8601String(),
@@ -339,7 +408,7 @@ class BookingFlowService {
           },
         );
         await dio.post<Map<String, dynamic>>(
-          '/bookings/$id/submit',
+          resolveV1Path(dio.options.baseUrl, '/bookings/$encodedId/submit'),
           data: {
             if (draft.expectedVersion != null)
               'expected_version': draft.expectedVersion,

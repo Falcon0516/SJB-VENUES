@@ -84,11 +84,14 @@ DateTime _parseUtcDate(Object? raw, {DateTime? fallback}) {
   return fallback ?? DateTime.now().toUtc();
 }
 
-PublicSettingsDto mapPublicSettings(Map<String, dynamic> json) {
+PublicSettingsDto mapPublicSettings(
+  Map<String, dynamic> json, {
+  String? originBaseUrl,
+}) {
   final contact = json['contact.admin'] is Map
       ? asJsonMap(json['contact.admin'])
       : const <String, dynamic>{};
-  final branding = json['branding'] is Map
+  final brandingMap = json['branding'] is Map
       ? asJsonMap(json['branding'])
       : const <String, dynamic>{};
   final phones = (contact['phones'] as List?) ?? const [];
@@ -96,8 +99,26 @@ PublicSettingsDto mapPublicSettings(Map<String, dynamic> json) {
       ? phones.first.toString()
       : (contact['phone']?.toString() ?? '+91 80 2861 2445');
 
+  final brandingDto = brandingMap.isEmpty
+      ? null
+      : BrandingPublicDto(
+          institutionName: _firstNonEmpty([brandingMap['institution_name']]),
+          shortName: _firstNonEmpty([brandingMap['short_name']]),
+          address: _firstNonEmpty([brandingMap['address']]),
+          logoUrl: normalizeOptionalUrl(
+            _firstNonEmpty([brandingMap['logo_url']]),
+            originBaseUrl: originBaseUrl,
+          ),
+          accentColor: _firstNonEmpty([
+            brandingMap['accent_color'],
+            brandingMap['accent_colour'],
+          ]),
+          gstHeader: _firstNonEmpty([brandingMap['gst_header']]),
+          invoiceFooter: _firstNonEmpty([brandingMap['invoice_footer']]),
+        );
+
   return PublicSettingsDto(
-    institutionName: (branding['institution_name'] as String?) ??
+    institutionName: _firstNonEmpty([brandingMap['institution_name']]) ??
         'SJB Institute of Technology',
     advanceWindowDays: (json['booking.advance_window_days'] as num?)?.toInt() ?? 30,
     minLeadHours: (json['booking.min_lead_hours'] as num?)?.toInt() ?? 24,
@@ -113,6 +134,8 @@ PublicSettingsDto mapPublicSettings(Map<String, dynamic> json) {
     instantBookingEnabled:
         (json['flags.instant_booking_enabled'] as bool?) ?? true,
     maintenanceMode: (json['flags.maintenance_mode'] as bool?) ?? false,
+    branding: brandingDto,
+    cancellationTiers: asJsonMapList(json['cancellation.tiers']),
   );
 }
 
@@ -378,6 +401,95 @@ AddonDto mapAddon(
   );
 }
 
+const List<(String, String)> _orderedWeekDays = <(String, String)>[
+  ('mon', 'Mon'),
+  ('tue', 'Tue'),
+  ('wed', 'Wed'),
+  ('thu', 'Thu'),
+  ('fri', 'Fri'),
+  ('sat', 'Sat'),
+  ('sun', 'Sun'),
+];
+
+String? _extractDayWindow(Object? rawEntry) {
+  if (rawEntry is! Map) return null;
+  final entry = asJsonMap(rawEntry);
+  if (entry['closed'] == true) return null;
+  final ranges = entry['ranges'];
+  if (ranges is List && ranges.isNotEmpty) {
+    final segments = <String>[];
+    for (final r in ranges) {
+      if (r is! Map) continue;
+      final rangeMap = asJsonMap(r);
+      final open = _firstNonEmpty([rangeMap['start'], rangeMap['open']]);
+      final close = _firstNonEmpty([rangeMap['end'], rangeMap['close']]);
+      if (open != null && close != null) {
+        segments.add('$open to $close');
+      }
+    }
+    if (segments.isNotEmpty) return segments.join(', ');
+  }
+  final open = _firstNonEmpty([entry['open'], entry['start']]);
+  final close = _firstNonEmpty([entry['close'], entry['end']]);
+  if (open != null && close != null) {
+    return '$open to $close';
+  }
+  if (entry['closed'] == false) {
+    return '08:00 to 20:00';
+  }
+  return null;
+}
+
+String _formatDayRangeLabel(List<String> labels) {
+  if (labels.length == 1) return labels.first;
+  return '${labels.first}–${labels.last}';
+}
+
+String _formatOperatingHours(Object? rawHours) {
+  const defaultHours = 'Mon–Sat · 08:00 am to 08:00 pm IST';
+  if (rawHours is! Map || rawHours.isEmpty) return defaultHours;
+  final hours = asJsonMap(rawHours);
+
+  final parsed = <({String label, String? window})>[
+    for (final day in _orderedWeekDays)
+      (label: day.$2, window: _extractDayWindow(hours[day.$1])),
+  ];
+
+  final openGroups = <({List<String> labels, String window})>[];
+  final closedLabels = <String>[];
+
+  String? prevWindow;
+  for (final day in parsed) {
+    final w = day.window;
+    if (w == null) {
+      closedLabels.add(day.label);
+      prevWindow = null;
+      continue;
+    }
+    if (prevWindow == w && openGroups.isNotEmpty) {
+      openGroups.last.labels.add(day.label);
+    } else {
+      openGroups.add((labels: <String>[day.label], window: w));
+    }
+    prevWindow = w;
+  }
+
+  if (openGroups.isEmpty) {
+    return 'Closed all week';
+  }
+
+  final allSameWindow =
+      openGroups.every((g) => g.window == openGroups.first.window);
+  final activeSummary = allSameWindow
+      ? '${openGroups.map((g) => _formatDayRangeLabel(g.labels)).join(', ')} · ${openGroups.first.window} IST'
+      : '${openGroups.map((g) => '${_formatDayRangeLabel(g.labels)} · ${g.window}').join(' · ')} IST';
+
+  if (closedLabels.isEmpty) {
+    return activeSummary;
+  }
+  return '$activeSummary · ${closedLabels.join(', ')} closed';
+}
+
 VenueDetailDto mapVenueDetail(
   Map<String, dynamic> json, {
   String? originBaseUrl,
@@ -421,6 +533,7 @@ VenueDetailDto mapVenueDetail(
           id: f['id'].toString(),
           name: (f['name'] as String?) ?? '',
           iconKey: (f['icon'] as String?) ?? 'sparkles',
+          description: _firstNonEmpty([f['description'], f['notes']]),
         ),
       )
       .toList();
@@ -428,14 +541,7 @@ VenueDetailDto mapVenueDetail(
       .map((a) => mapAddon(a, originBaseUrl: originBaseUrl))
       .toList();
 
-  var hoursLabel = 'Mon–Sat · 08:00 am to 08:00 pm IST';
-  final hours = json['hours'];
-  if (hours is Map && hours['mon'] is Map) {
-    final mon = asJsonMap(hours['mon']);
-    final open = (mon['open'] as String?) ?? '08:00';
-    final close = (mon['close'] as String?) ?? '20:00';
-    hoursLabel = 'Mon–Sat · $open to $close IST';
-  }
+  final hoursLabel = _formatOperatingHours(json['hours']);
 
   final tags = List<String>.from((json['tags'] as List?) ?? const []);
 

@@ -32,6 +32,7 @@ class RenterProfileData {
     this.organisationDescription = '',
     this.gstin = '',
     this.billingStateCode = IndianBillingState.instituteStateCode,
+    this.billingAddress = '',
     this.bannerStyle = ProfileBannerStyle.navyStone,
     this.customBannerUrl,
     this.avatarUrl,
@@ -55,6 +56,7 @@ class RenterProfileData {
         gstin: (json['gstin'] as String?) ?? '',
         billingStateCode: (json['billing_state_code'] as String?) ??
             IndianBillingState.instituteStateCode,
+        billingAddress: (json['billing_address'] as String?) ?? '',
         bannerStyle:
             ProfileBannerStyle.fromWire(json['banner_style'] as String?),
         customBannerUrl: json['custom_banner_url'] as String?,
@@ -76,6 +78,7 @@ class RenterProfileData {
   final String organisationDescription;
   final String gstin;
   final String billingStateCode;
+  final String billingAddress;
   final ProfileBannerStyle bannerStyle;
   final String? customBannerUrl;
   final String? avatarUrl;
@@ -91,6 +94,7 @@ class RenterProfileData {
     String? organisationDescription,
     String? gstin,
     String? billingStateCode,
+    String? billingAddress,
     ProfileBannerStyle? bannerStyle,
     String? customBannerUrl,
     bool clearCustomBanner = false,
@@ -108,6 +112,7 @@ class RenterProfileData {
           organisationDescription ?? this.organisationDescription,
       gstin: gstin ?? this.gstin,
       billingStateCode: billingStateCode ?? this.billingStateCode,
+      billingAddress: billingAddress ?? this.billingAddress,
       bannerStyle: bannerStyle ?? this.bannerStyle,
       customBannerUrl: clearCustomBanner
           ? null
@@ -127,6 +132,7 @@ class RenterProfileData {
         'organisation_description': organisationDescription,
         'gstin': gstin,
         'billing_state_code': billingStateCode,
+        'billing_address': billingAddress,
         'banner_style': bannerStyle.assetName,
         'custom_banner_url': customBannerUrl,
         'avatar_url': avatarUrl,

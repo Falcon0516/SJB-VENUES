@@ -8,6 +8,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:venue_booking_app/bootstrap/app_bootstrap.dart';
+import 'package:venue_booking_app/core/cms_text_utils.dart';
 import 'package:venue_booking_app/features/auth/auth.dart';
 import 'package:venue_booking_app/features/explore/data/explore_repository.dart';
 import 'package:venue_booking_app/features/explore/domain/explore_models.dart';
@@ -108,6 +110,8 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
   Future<void> _onRefresh() async {
     ref
       ..invalidate(exploreFeedProvider)
+      ..invalidate(exploreBannersProvider)
+      ..invalidate(publicSettingsProvider)
       ..invalidate(upcomingBookingProvider);
     await ref.read(exploreFeedProvider.future).catchError(
           (_) => const ExploreFeedResult(
@@ -125,9 +129,34 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
     final t = context.text;
     final l10n = AppLocalizations.of(context);
     final env = ref.watch(appEnvProvider);
+    final branding = ref.watch(publicSettingsProvider).valueOrNull?.branding;
+    final shortName = branding?.shortName?.trim();
+    final instName = branding?.institutionName?.trim();
+    final address = branding?.address?.trim();
+    final brandTitle = (shortName != null && shortName.isNotEmpty)
+        ? shortName
+        : ((instName != null && instName.isNotEmpty)
+            ? instName
+            : 'SJB Venue Hub');
+    final brandSubtitle = (address != null && address.isNotEmpty)
+        ? address
+        : ((shortName != null &&
+                shortName.isNotEmpty &&
+                instName != null &&
+                instName.isNotEmpty)
+            ? instName
+            : 'Spaces for every occasion');
+    final brandLogoUrl = branding?.logoUrl?.trim();
+    final brandAccentColor = parseHexColor(branding?.accentColor);
 
     final filter = ref.watch(exploreFilterProvider);
     final feedAsync = ref.watch(exploreFeedProvider);
+    final banners = ref.watch(exploreBannersProvider).valueOrNull ??
+        const <ExploreCmsBanner>[];
+    final dismissedIds = ref.watch(dismissedBannersProvider);
+    final activeBanners = banners
+        .where((b) => !dismissedIds.contains(b.id))
+        .toList(growable: false);
     final favourites = ref.watch(exploreFavouritesProvider);
     final recentSearches = ref.watch(recentSearchesProvider);
     final upcomingAsync = ref.watch(upcomingBookingProvider);
@@ -143,6 +172,7 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
       useFakeApi: env.useFakeApi,
       photoUrl: profileState.profile.avatarUrl,
       memoryBytes: profileState.avatarPreviewBytes,
+      originBaseUrl: env.originBaseUrl,
     );
 
     final isOfflineBannerVisible =
@@ -173,6 +203,12 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
               delegate: _ExploreAtriumHeaderDelegate(
                 topPadding: isOfflineBannerVisible ? 0 : topPad,
                 textScale: textScale,
+                brandTitle: brandTitle,
+                brandSubtitle: brandSubtitle,
+                brandLogoUrl: (brandLogoUrl != null && brandLogoUrl.isNotEmpty)
+                    ? env.normalizeAssetUrl(brandLogoUrl)
+                    : null,
+                brandAccentColor: brandAccentColor,
                 userName: user?.name ?? 'Guest',
                 isSignedIn: user != null,
                 avatarImage: avatarProvider,
@@ -440,6 +476,26 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
                   padding: EdgeInsets.fromLTRB(s.lg, s.sm, s.lg, s.huge),
                   sliver: SliverList(
                     delegate: SliverChildListDelegate([
+                      if (activeBanners.isNotEmpty) ...[
+                        _ExploreAnnouncementStrip(
+                          banner: activeBanners.first,
+                          accentColor: brandAccentColor,
+                          onAction: activeBanners.first.actionRoute == null
+                              ? null
+                              : () {
+                                  final route = activeBanners.first.actionRoute!;
+                                  if (route.startsWith('/venues/')) {
+                                    context.push(route);
+                                  } else {
+                                    context.go(route);
+                                  }
+                                },
+                          onDismiss: () => ref
+                              .read(dismissedBannersProvider.notifier)
+                              .dismiss(activeBanners.first.id),
+                        ),
+                        SizedBox(height: s.md),
+                      ],
                       if (showFeaturedHero) ...[
                         SectionHeader(
                           title: l10n.featuredVenues,
@@ -574,6 +630,8 @@ class _ExploreAtriumHeaderDelegate extends SliverPersistentHeaderDelegate {
   const _ExploreAtriumHeaderDelegate({
     required this.topPadding,
     required this.textScale,
+    required this.brandTitle,
+    required this.brandSubtitle,
     required this.userName,
     required this.isSignedIn,
     required this.avatarImage,
@@ -588,10 +646,16 @@ class _ExploreAtriumHeaderDelegate extends SliverPersistentHeaderDelegate {
     required this.onFilterTap,
     required this.onAvatarTap,
     required this.onBellTap,
+    this.brandLogoUrl,
+    this.brandAccentColor,
   });
 
   final double topPadding;
   final double textScale;
+  final String brandTitle;
+  final String brandSubtitle;
+  final String? brandLogoUrl;
+  final Color? brandAccentColor;
   final String userName;
   final bool isSignedIn;
   final ImageProvider? avatarImage;
@@ -664,10 +728,23 @@ class _ExploreAtriumHeaderDelegate extends SliverPersistentHeaderDelegate {
                       opacity: brandOpacity,
                       child: Row(
                         children: [
-                          const BrandMark(
-                            size: 26,
-                            variant: BrandMarkVariant.ivory,
-                          ),
+                          if (brandLogoUrl != null)
+                            ClipRRect(
+                              borderRadius: r.smBorder,
+                              child: SizedBox(
+                                width: 26,
+                                height: 26,
+                                child: SjbNetworkImage(
+                                  url: brandLogoUrl!,
+                                  fit: BoxFit.contain,
+                                ),
+                              ),
+                            )
+                          else
+                            const BrandMark(
+                              size: 26,
+                              variant: BrandMarkVariant.ivory,
+                            ),
                           SizedBox(width: s.sm),
                           Expanded(
                             child: Column(
@@ -675,15 +752,17 @@ class _ExploreAtriumHeaderDelegate extends SliverPersistentHeaderDelegate {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  'SJB Venue Hub',
+                                  brandTitle,
                                   style:
                                       t.bodyLarge.semibold.withColor(c.onNavy),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                 ),
                                 Text(
-                                  'Spaces for every occasion',
-                                  style: t.caption.withColor(c.brass500),
+                                  brandSubtitle,
+                                  style: t.caption.withColor(
+                                    brandAccentColor ?? c.brass500,
+                                  ),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                 ),
@@ -842,12 +921,93 @@ class _ExploreAtriumHeaderDelegate extends SliverPersistentHeaderDelegate {
   bool shouldRebuild(covariant _ExploreAtriumHeaderDelegate old) {
     return old.topPadding != topPadding ||
         old.textScale != textScale ||
+        old.brandTitle != brandTitle ||
+        old.brandSubtitle != brandSubtitle ||
+        old.brandLogoUrl != brandLogoUrl ||
+        old.brandAccentColor != brandAccentColor ||
         old.userName != userName ||
         old.isSignedIn != isSignedIn ||
         old.avatarImage != avatarImage ||
         old.unreadCount != unreadCount ||
         old.activeFilterCount != activeFilterCount ||
         old.searchHint != searchHint;
+  }
+}
+
+class _ExploreAnnouncementStrip extends StatelessWidget {
+  const _ExploreAnnouncementStrip({
+    required this.banner,
+    required this.onDismiss,
+    this.accentColor,
+    this.onAction,
+  });
+
+  final ExploreCmsBanner banner;
+  final Color? accentColor;
+  final VoidCallback? onAction;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final s = context.space;
+    final t = context.text;
+    final r = context.radii;
+    final effectiveAccent = accentColor ?? c.brass500;
+
+    return Container(
+      padding: EdgeInsets.fromLTRB(s.md, s.sm, s.xs, s.sm),
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: r.mdBorder,
+        border: Border.all(color: effectiveAccent.withValues(alpha: 0.45)),
+        boxShadow: context.elevation.e1,
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: EdgeInsets.only(top: s.xxs),
+            child: AppIcon(
+              AppIcons.info,
+              size: 18,
+              color: effectiveAccent,
+            ),
+          ),
+          SizedBox(width: s.sm),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(banner.title, style: t.body.semibold),
+                if (banner.body.isNotEmpty) ...[
+                  SizedBox(height: s.xxs),
+                  Text(
+                    banner.body,
+                    style: t.caption.withColor(c.inkMuted),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+                if (onAction != null && banner.actionLabel != null) ...[
+                  SizedBox(height: s.xs),
+                  AppTextButton(
+                    label: banner.actionLabel!,
+                    onPressed: onAction,
+                  ),
+                ],
+              ],
+            ),
+          ),
+          AppIconButton(
+            icon: AppIcons.close,
+            tooltip: 'Dismiss announcement',
+            size: 16,
+            onPressed: onDismiss,
+          ),
+        ],
+      ),
+    );
   }
 }
 

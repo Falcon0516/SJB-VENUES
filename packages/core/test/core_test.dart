@@ -170,6 +170,30 @@ void main() {
         prodEnv.normalizeAssetUrl('http://localhost:8000/api/v1/bookings/1/invoice/pdf'),
         'https://venues.sjbit.edu.in/api/v1/bookings/1/invoice/pdf',
       );
+      expect(
+        prodEnv.normalizeAssetUrl('http://localhost:9000/public-media/venues/cover.webp'),
+        'https://venues.sjbit.edu.in/public-media/venues/cover.webp',
+      );
+      expect(
+        prodEnv.normalizeAssetUrl('http://minio:9000/public-media/venues/cover.webp'),
+        'https://venues.sjbit.edu.in/public-media/venues/cover.webp',
+      );
+      expect(
+        prodEnv.normalizeAssetUrl('http://venues.sjbit.edu.in/public-media/venues/cover.webp'),
+        'https://venues.sjbit.edu.in/public-media/venues/cover.webp',
+      );
+      expect(
+        prodEnv.normalizeAssetUrl('http://venues.sjbit.edu.in:9000/public-media/venues/cover.webp'),
+        'https://venues.sjbit.edu.in/public-media/venues/cover.webp',
+      );
+      expect(
+        prodEnv.normalizeAssetUrl('http://venues.sjbit.edu.in:80/api/v1/venues'),
+        'https://venues.sjbit.edu.in/api/v1/venues',
+      );
+      expect(
+        prodEnv.normalizeAssetUrl('https://cdn.external.example/banner.webp'),
+        'https://cdn.external.example/banner.webp',
+      );
     });
   });
 }

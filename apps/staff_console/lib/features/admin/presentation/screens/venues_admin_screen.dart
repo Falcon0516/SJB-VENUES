@@ -31,6 +31,7 @@ class VenuesAdminScreen extends ConsumerWidget {
         final venuesAsync = ref.watch(adminVenuesProvider);
         final policiesAsync = ref.watch(adminApprovalPoliciesProvider);
         final facilitiesAsync = ref.watch(adminFacilitiesProvider);
+        final addonsAsync = ref.watch(adminAddonsProvider);
 
         return StaffAsyncView<List<AdminVenueItem>>(
           value: venuesAsync,
@@ -41,6 +42,7 @@ class VenuesAdminScreen extends ConsumerWidget {
             venues: venues,
             policies: policiesAsync.valueOrNull ?? const [],
             facilities: facilitiesAsync.valueOrNull ?? const [],
+            addons: addonsAsync.valueOrNull ?? const [],
             canEdit: canEdit,
             onOpenPricing: onOpenPricing,
           ),
@@ -55,6 +57,7 @@ class _VenuesAdminBody extends ConsumerStatefulWidget {
     required this.venues,
     required this.policies,
     required this.facilities,
+    required this.addons,
     required this.canEdit,
     this.onOpenPricing,
   });
@@ -62,6 +65,7 @@ class _VenuesAdminBody extends ConsumerStatefulWidget {
   final List<AdminVenueItem> venues;
   final List<ApprovalPolicySummary> policies;
   final List<AdminFacilityItem> facilities;
+  final List<AdminAddonItem> addons;
   final bool canEdit;
   final VoidCallback? onOpenPricing;
 
@@ -79,6 +83,7 @@ class _VenuesAdminBodyState extends ConsumerState<_VenuesAdminBody> {
   AdminVenueItem? _draftVenue;
   int _tabIndex = 0;
   bool _isSavingDraft = false;
+  bool _hasUnsavedLocalEdits = false;
   bool _showDetailOnCompact = false;
 
   @override
@@ -98,7 +103,9 @@ class _VenuesAdminBodyState extends ConsumerState<_VenuesAdminBody> {
           .firstOrNull;
       if (refreshed != null && refreshed != _publishedSnapshot) {
         _publishedSnapshot = refreshed;
-        _draftVenue = refreshed;
+        if (!_hasUnsavedLocalEdits && !_isSavingDraft) {
+          _draftVenue = refreshed;
+        }
       }
     } else if (widget.venues.isNotEmpty) {
       _selectVenue(widget.venues.first);
@@ -116,11 +123,13 @@ class _VenuesAdminBodyState extends ConsumerState<_VenuesAdminBody> {
     _selectedVenueId = venue.id;
     _publishedSnapshot = venue;
     _draftVenue = venue;
+    _hasUnsavedLocalEdits = false;
   }
 
   void _updateDraft(AdminVenueItem next) {
     setState(() {
       _draftVenue = next.copyWith(hasPendingDraft: true);
+      _hasUnsavedLocalEdits = true;
     });
     _autosaveDebouncer.call(_persistDraft);
   }
@@ -134,7 +143,12 @@ class _VenuesAdminBodyState extends ConsumerState<_VenuesAdminBody> {
     setState(() => _isSavingDraft = false);
     res.fold(
       ok: (saved) {
-        setState(() => _draftVenue = saved);
+        setState(() {
+          if (_draftVenue == draft) {
+            _draftVenue = saved;
+            _hasUnsavedLocalEdits = false;
+          }
+        });
         ref.invalidate(adminVenuesProvider);
       },
       err: (f) => AppToast.show(
@@ -382,9 +396,14 @@ class _VenuesAdminBodyState extends ConsumerState<_VenuesAdminBody> {
                     changes: _computeDiff(),
                   );
                   if (!ok || !context.mounted) return;
+                  _autosaveDebouncer.cancel();
                   final res = await ref
                       .read(adminRepositoryProvider)
-                      .publishVenue(venue.id, changeNote: 'Admin update');
+                      .publishVenue(
+                        venue.id,
+                        changeNote: 'Admin update',
+                        draft: _draftVenue,
+                      );
                   if (!context.mounted) return;
                   res.fold(
                     ok: (published) {
@@ -505,6 +524,7 @@ class _VenuesAdminBodyState extends ConsumerState<_VenuesAdminBody> {
                   ),
                 5 => _VenueAddonsTab(
                     venue: venue,
+                    allAddons: widget.addons,
                     canEdit: widget.canEdit,
                     onChanged: _updateDraft,
                   ),
@@ -833,7 +853,7 @@ class _BasicsTabState extends State<_BasicsTab> {
   }
 }
 
-class _FacilitiesLayoutsTab extends StatelessWidget {
+class _FacilitiesLayoutsTab extends StatefulWidget {
   const _FacilitiesLayoutsTab({
     required this.venue,
     required this.allFacilities,
@@ -847,20 +867,50 @@ class _FacilitiesLayoutsTab extends StatelessWidget {
   final ValueChanged<AdminVenueItem> onChanged;
 
   @override
+  State<_FacilitiesLayoutsTab> createState() => _FacilitiesLayoutsTabState();
+}
+
+class _FacilitiesLayoutsTabState extends State<_FacilitiesLayoutsTab> {
+  late TextEditingController _layoutsCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _layoutsCtrl =
+        TextEditingController(text: widget.venue.seatingLayoutsSummary);
+  }
+
+  @override
+  void didUpdateWidget(covariant _FacilitiesLayoutsTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.venue.id != widget.venue.id ||
+        (oldWidget.venue.publishedVersion != widget.venue.publishedVersion &&
+            _layoutsCtrl.text != widget.venue.seatingLayoutsSummary)) {
+      _layoutsCtrl.text = widget.venue.seatingLayoutsSummary;
+    }
+  }
+
+  @override
+  void dispose() {
+    _layoutsCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final s = context.space;
+    final venue = widget.venue;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         LinenCard(
           child: AppTextField(
             label: 'Seating layouts & capacities',
-            hintText: 'e.g. Theatre: 1,000 · VIP Front Row: 60',
-            enabled: canEdit,
-            controller:
-                TextEditingController(text: venue.seatingLayoutsSummary),
+            hintText: 'e.g. Theatre: 1000 · VIP Front Row: 60',
+            enabled: widget.canEdit,
+            controller: _layoutsCtrl,
             onChanged: (val) =>
-                onChanged(venue.copyWith(seatingLayoutsSummary: val)),
+                widget.onChanged(venue.copyWith(seatingLayoutsSummary: val)),
           ),
         ),
         SizedBox(height: s.md),
@@ -871,11 +921,11 @@ class _FacilitiesLayoutsTab extends StatelessWidget {
             spacing: s.sm,
             runSpacing: s.sm,
             children: [
-              for (final fac in allFacilities)
+              for (final fac in widget.allFacilities)
                 AppFilterChip(
                   label: fac.name,
                   selected: venue.facilityIds.contains(fac.id),
-                  onSelected: !canEdit
+                  onSelected: !widget.canEdit
                       ? (_) {}
                       : (selected) {
                           final ids = Set<String>.from(venue.facilityIds);
@@ -884,7 +934,9 @@ class _FacilitiesLayoutsTab extends StatelessWidget {
                           } else {
                             ids.remove(fac.id);
                           }
-                          onChanged(venue.copyWith(facilityIds: ids.toList()));
+                          widget.onChanged(
+                            venue.copyWith(facilityIds: ids.toList()),
+                          );
                         },
                 ),
             ],
@@ -895,7 +947,7 @@ class _FacilitiesLayoutsTab extends StatelessWidget {
   }
 }
 
-class _HoursRulesTab extends StatelessWidget {
+class _HoursRulesTab extends StatefulWidget {
   const _HoursRulesTab({
     required this.venue,
     required this.canEdit,
@@ -907,9 +959,41 @@ class _HoursRulesTab extends StatelessWidget {
   final ValueChanged<AdminVenueItem> onChanged;
 
   @override
+  State<_HoursRulesTab> createState() => _HoursRulesTabState();
+}
+
+class _HoursRulesTabState extends State<_HoursRulesTab> {
+  late TextEditingController _rulesCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _rulesCtrl = TextEditingController(text: widget.venue.rulesText);
+  }
+
+  @override
+  void didUpdateWidget(covariant _HoursRulesTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.venue.id != widget.venue.id ||
+        (oldWidget.venue.publishedVersion != widget.venue.publishedVersion &&
+            _rulesCtrl.text != widget.venue.rulesText)) {
+      _rulesCtrl.text = widget.venue.rulesText;
+    }
+  }
+
+  @override
+  void dispose() {
+    _rulesCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final s = context.space;
     final c = context.colors;
+    final venue = widget.venue;
+    final canEdit = widget.canEdit;
+    final onChanged = widget.onChanged;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1047,7 +1131,7 @@ class _HoursRulesTab extends StatelessWidget {
         LinenCard(
           child: AppTextArea(
             label: 'Venue rules shown to renters',
-            controller: TextEditingController(text: venue.rulesText),
+            controller: _rulesCtrl,
             enabled: canEdit,
             onChanged: (val) => onChanged(venue.copyWith(rulesText: val)),
           ),
@@ -1057,6 +1141,7 @@ class _HoursRulesTab extends StatelessWidget {
   }
 
   Future<void> _editOperatingDay(BuildContext context, int index) async {
+    final venue = widget.venue;
     final day = venue.operatingDays[index];
     final openCtrl = TextEditingController(text: day.openTime);
     final closeCtrl = TextEditingController(text: day.closeTime);
@@ -1066,8 +1151,10 @@ class _HoursRulesTab extends StatelessWidget {
       context,
       icon: AppIcons.clock,
       title: '${day.dayLabel} operating hours',
-      body: StatefulBuilder(
-        builder: (ctx, setModal) => Column(
+      body: DialogControllersScope(
+        controllers: [openCtrl, closeCtrl],
+        builder: (_) => StatefulBuilder(
+          builder: (ctx, setModal) => Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             ToggleWithDescription(
@@ -1084,6 +1171,7 @@ class _HoursRulesTab extends StatelessWidget {
             ],
           ],
         ),
+      ),
       ),
       actions: [
         AppSecondaryButton(
@@ -1106,12 +1194,10 @@ class _HoursRulesTab extends StatelessWidget {
         ),
       ],
     );
-    openCtrl.dispose();
-    closeCtrl.dispose();
     if (saved != null) {
       final days = [...venue.operatingDays];
       days[index] = saved;
-      onChanged(venue.copyWith(operatingDays: days));
+      widget.onChanged(venue.copyWith(operatingDays: days));
     }
   }
 }
@@ -1143,36 +1229,58 @@ Widget _venueCoverImage(AdminVenueItem venue) {
 class _VenueAddonsTab extends StatelessWidget {
   const _VenueAddonsTab({
     required this.venue,
+    required this.allAddons,
     required this.canEdit,
     required this.onChanged,
   });
 
   final AdminVenueItem venue;
+  final List<AdminAddonItem> allAddons;
   final bool canEdit;
   final ValueChanged<AdminVenueItem> onChanged;
+
+  List<VenueAddonOffer> _mergedOffers() {
+    final byId = <String, VenueAddonOffer>{
+      for (final o in venue.addonOffers) o.addonId: o,
+    };
+    for (final a in allAddons) {
+      byId.putIfAbsent(
+        a.id,
+        () => VenueAddonOffer(
+          addonId: a.id,
+          name: a.name,
+          unit: a.unit,
+          defaultPricePaise: a.unitPricePaise,
+          enabled: false,
+        ),
+      );
+    }
+    return byId.values.toList();
+  }
 
   @override
   Widget build(BuildContext context) {
     final s = context.space;
+    final offers = _mergedOffers();
     return SummaryCard(
       overline: 'Venue add-ons',
       title: 'Equipment & support offered with ${venue.name}',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (var i = 0; i < venue.addonOffers.length; i++) ...[
+          for (var i = 0; i < offers.length; i++) ...[
             if (i > 0) SizedBox(height: s.sm),
             Row(
               children: [
                 Expanded(
                   child: ToggleWithDescription(
-                    title: venue.addonOffers[i].name,
+                    title: offers[i].name,
                     description:
-                        'Default ${formatInrFromPaise(venue.addonOffers[i].defaultPricePaise)} / ${venue.addonOffers[i].unit.wireValue}',
-                    value: venue.addonOffers[i].enabled,
+                        'Default ${formatInrFromPaise(offers[i].defaultPricePaise)} / ${offers[i].unit.wireValue}',
+                    value: offers[i].enabled,
                     enabled: canEdit,
                     onChanged: (val) {
-                      final next = [...venue.addonOffers];
+                      final next = [...offers];
                       next[i] = next[i].copyWith(enabled: val);
                       onChanged(venue.copyWith(addonOffers: next));
                     },
@@ -1182,11 +1290,12 @@ class _VenueAddonsTab extends StatelessWidget {
                 SizedBox(
                   width: 170,
                   child: AppCurrencyField(
+                    key: ValueKey('addon-override-${venue.id}-${offers[i].addonId}'),
                     label: 'Venue override',
-                    initialPaise: venue.addonOffers[i].overridePricePaise,
-                    enabled: canEdit && venue.addonOffers[i].enabled,
+                    initialPaise: offers[i].overridePricePaise,
+                    enabled: canEdit && offers[i].enabled,
                     onChangedPaise: (paise) {
-                      final next = [...venue.addonOffers];
+                      final next = [...offers];
                       next[i] = paise > 0
                           ? next[i].copyWith(overridePricePaise: paise)
                           : next[i].copyWith(clearOverride: true);

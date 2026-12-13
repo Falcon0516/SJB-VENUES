@@ -4,10 +4,12 @@ import 'package:core/core.dart';
 import 'package:design_system/design_system.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:media_kit/media_kit.dart';
 import 'package:staff_console/bootstrap/app_bootstrap.dart';
 import 'package:staff_console/features/admin/domain/admin_models.dart';
 import 'package:staff_console/features/admin/presentation/admin_providers.dart';
 import 'package:staff_console/features/admin/presentation/widgets/admin_shared_widgets.dart';
+import 'package:staff_console/features/shell/presentation/staff_ui_helpers.dart';
 
 /// Admin Panel — CMS Content, Banners, FAQs & Policies (prompt 14 §2.5).
 class ContentAdminScreen extends ConsumerWidget {
@@ -44,8 +46,11 @@ class _ContentAdminBodyState extends ConsumerState<_ContentAdminBody> {
   AdminCmsBlockItem? _published;
   AdminCmsBlockItem? _draft;
   bool _saving = false;
+  bool _hasUnsavedLocalEdits = false;
   final TextEditingController _bodyCtrl = TextEditingController();
   final TextEditingController _titleCtrl = TextEditingController();
+  final TextEditingController _noteCtrl = TextEditingController();
+  final Map<String, TextEditingController> _emptyStateCtrls = {};
 
   @override
   void initState() {
@@ -56,17 +61,64 @@ class _ContentAdminBodyState extends ConsumerState<_ContentAdminBody> {
   }
 
   @override
+  void didUpdateWidget(covariant _ContentAdminBody oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final currentKey = _draft?.key;
+    if (currentKey != null) {
+      final refreshed =
+          widget.blocks.where((b) => b.key == currentKey).firstOrNull;
+      if (refreshed != null && refreshed != _published) {
+        _published = refreshed;
+        if (!_hasUnsavedLocalEdits && !_saving) {
+          _select(refreshed);
+        }
+      }
+    } else if (widget.blocks.isNotEmpty) {
+      _select(widget.blocks.first);
+    }
+  }
+
+  @override
   void dispose() {
     _bodyCtrl.dispose();
     _titleCtrl.dispose();
+    _noteCtrl.dispose();
+    for (final ctrl in _emptyStateCtrls.values) {
+      ctrl.dispose();
+    }
     super.dispose();
   }
 
   void _select(AdminCmsBlockItem block) {
     _published = block;
     _draft = block;
+    _hasUnsavedLocalEdits = false;
     _titleCtrl.text = block.title;
     _bodyCtrl.text = block.bodyHtml;
+    _noteCtrl.text = block.note;
+    final keysToRemove = _emptyStateCtrls.keys
+        .where((k) => !block.emptyStates.containsKey(k))
+        .toList();
+    for (final k in keysToRemove) {
+      _emptyStateCtrls.remove(k)?.dispose();
+    }
+    for (final entry in block.emptyStates.entries) {
+      _emptyStateCtrls.putIfAbsent(
+        entry.key,
+        TextEditingController.new,
+      ).text = entry.value;
+    }
+  }
+
+  void _mutateDraft(
+    AdminCmsBlockItem Function(AdminCmsBlockItem current) transform,
+  ) {
+    final current = _draft;
+    if (current == null) return;
+    setState(() {
+      _draft = transform(current).copyWith(hasDraft: true);
+      _hasUnsavedLocalEdits = true;
+    });
   }
 
   Future<void> _saveDraft() async {
@@ -77,7 +129,7 @@ class _ContentAdminBodyState extends ConsumerState<_ContentAdminBody> {
     setState(() => _saving = false);
     res.fold(
       ok: (saved) {
-        setState(() => _draft = saved);
+        setState(() => _select(saved));
         ref.invalidate(adminCmsBlocksProvider);
         AppToast.show(
           context,
@@ -91,6 +143,70 @@ class _ContentAdminBodyState extends ConsumerState<_ContentAdminBody> {
         tone: AppToastTone.danger,
       ),
     );
+  }
+
+  List<DiffEntry> _computeDiff() {
+    final pub = _published;
+    final draft = _draft;
+    if (pub == null || draft == null) return const [];
+    final diffs = <DiffEntry>[];
+    if (pub.title != draft.title) {
+      diffs.add(
+        DiffEntry(field: 'Title', before: pub.title, after: draft.title),
+      );
+    }
+    if (pub.bodyHtml != draft.bodyHtml) {
+      diffs.add(
+        DiffEntry(
+          field: 'Content body',
+          before: pub.bodyHtml,
+          after: draft.bodyHtml,
+        ),
+      );
+    }
+    if (pub.note != draft.note) {
+      diffs.add(DiffEntry(field: 'Note', before: pub.note, after: draft.note));
+    }
+    if (pub.faqs.length != draft.faqs.length ||
+        pub.faqs.toString() != draft.faqs.toString()) {
+      diffs.add(
+        DiffEntry(
+          field: 'FAQs',
+          before: '${pub.faqs.length} entries',
+          after: '${draft.faqs.length} entries',
+        ),
+      );
+    }
+    if (pub.banners.length != draft.banners.length ||
+        pub.banners.toString() != draft.banners.toString()) {
+      diffs.add(
+        DiffEntry(
+          field: 'Banners',
+          before: '${pub.banners.length} banners',
+          after: '${draft.banners.length} banners',
+        ),
+      );
+    }
+    if (pub.onboardingSteps.length != draft.onboardingSteps.length ||
+        pub.onboardingSteps.toString() != draft.onboardingSteps.toString()) {
+      diffs.add(
+        DiffEntry(
+          field: 'Onboarding steps',
+          before: '${pub.onboardingSteps.length} steps',
+          after: '${draft.onboardingSteps.length} steps',
+        ),
+      );
+    }
+    if (pub.emptyStates.toString() != draft.emptyStates.toString()) {
+      diffs.add(
+        const DiffEntry(
+          field: 'Empty state copy',
+          before: 'Previous messages',
+          after: 'Updated messages',
+        ),
+      );
+    }
+    return diffs;
   }
 
   @override
@@ -219,21 +335,15 @@ class _ContentAdminBodyState extends ConsumerState<_ContentAdminBody> {
                     final ok = await confirmPublishWithDiff(
                       context,
                       title: _draft!.title,
-                      changes: _published?.bodyHtml == _draft!.bodyHtml
-                          ? const []
-                          : [
-                              DiffEntry(
-                                field: 'Content body',
-                                before: _published?.bodyHtml ?? '',
-                                after: _draft!.bodyHtml,
-                              ),
-                            ],
+                      changes: _computeDiff(),
                     );
                     if (!ok || !context.mounted) return;
+                    setState(() => _saving = true);
                     final res = await ref
                         .read(adminRepositoryProvider)
-                        .publishCmsBlock(_draft!.key);
+                        .publishCmsBlock(_draft!.key, draft: _draft);
                     if (!context.mounted) return;
+                    setState(() => _saving = false);
                     res.fold(
                       ok: (pub) {
                         setState(() => _select(pub));
@@ -261,25 +371,29 @@ class _ContentAdminBodyState extends ConsumerState<_ContentAdminBody> {
                         controller: _titleCtrl,
                         label: 'Display title',
                         enabled: widget.canEdit,
-                        onChanged: (v) => setState(
-                          () => _draft = _draft!.copyWith(
-                            title: v,
-                            hasDraft: true,
-                          ),
-                        ),
+                        onChanged: (v) =>
+                            _mutateDraft((cur) => cur.copyWith(title: v)),
                       ),
-                      SizedBox(height: s.md),
-                      SafeRichTextEditor(
-                        label: 'Body copy',
-                        controller: _bodyCtrl,
-                        enabled: widget.canEdit,
-                        onChanged: (v) => setState(
-                          () => _draft = _draft!.copyWith(
-                            bodyHtml: v,
-                            hasDraft: true,
-                          ),
+                      if (_draft!.key != 'empty_states') ...[
+                        SizedBox(height: s.md),
+                        SafeRichTextEditor(
+                          label: 'Body copy',
+                          controller: _bodyCtrl,
+                          enabled: widget.canEdit,
+                          onChanged: (v) =>
+                              _mutateDraft((cur) => cur.copyWith(bodyHtml: v)),
                         ),
-                      ),
+                      ],
+                      if (_draft!.key == 'cancellation_policy') ...[
+                        SizedBox(height: s.md),
+                        AppTextField(
+                          controller: _noteCtrl,
+                          label: 'Policy note',
+                          enabled: widget.canEdit,
+                          onChanged: (v) =>
+                              _mutateDraft((cur) => cur.copyWith(note: v)),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -291,60 +405,395 @@ class _ContentAdminBodyState extends ConsumerState<_ContentAdminBody> {
                     child: _LiveCancellationTierPreviewTable(),
                   ),
                 ],
-                if (_draft!.faqs.isNotEmpty) ...[
+                if (_draft!.key == 'faqs' || _draft!.faqs.isNotEmpty) ...[
                   SizedBox(height: s.md),
                   SummaryCard(
                     overline: 'FAQ entries',
-                    title: 'Published questions',
+                    title: 'Questions & groups (${_draft!.faqs.length})',
+                    trailing: widget.canEdit
+                        ? AppSecondaryButton(
+                            label: 'Add FAQ',
+                            leadingIcon: AppIcons.plus,
+                            onPressed: () => _openFaqModal(context, null),
+                          )
+                        : null,
+                    child: _draft!.faqs.isEmpty
+                        ? const EmptyStateView(
+                            title: 'No FAQ entries yet',
+                            message: 'Add a question and answer to help renters.',
+                          )
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              for (var i = 0; i < _draft!.faqs.length; i++) ...[
+                                Container(
+                                  padding: EdgeInsets.all(s.sm),
+                                  decoration: BoxDecoration(
+                                    color: context.colors.surface,
+                                    borderRadius: context.radii.smBorder,
+                                    border: Border.all(
+                                      color: context.colors.line,
+                                    ),
+                                  ),
+                                  child: Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Expanded(
+                                        child: InkWell(
+                                          onTap: () => _openFaqModal(context, i),
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              StatusPill(
+                                                label: _draft!.faqs[i].group,
+                                                tone: StatusTone.neutral,
+                                              ),
+                                              SizedBox(height: s.xxs),
+                                              Text(
+                                                _draft!.faqs[i].question,
+                                                style:
+                                                    context.text.body.semibold,
+                                              ),
+                                              SizedBox(height: s.xxs),
+                                              Text(
+                                                _draft!.faqs[i].answer,
+                                                style: context.text.caption,
+                                                maxLines: 2,
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                      if (widget.canEdit) ...[
+                                        AppIconButton(
+                                          icon: AppIcons.edit,
+                                          tooltip: 'Edit FAQ',
+                                          onPressed: () =>
+                                              _openFaqModal(context, i),
+                                        ),
+                                        AppIconButton(
+                                          icon: AppIcons.trash,
+                                          tooltip: 'Delete FAQ',
+                                          color: context.colors.dangerInk,
+                                          onPressed: () {
+                                            final nextFaqs = [..._draft!.faqs]
+                                              ..removeAt(i);
+                                            _mutateDraft(
+                                              (cur) =>
+                                                  cur.copyWith(faqs: nextFaqs),
+                                            );
+                                          },
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                                SizedBox(height: s.xs),
+                              ],
+                            ],
+                          ),
+                  ),
+                ],
+                if (_draft!.key == 'banners' || _draft!.banners.isNotEmpty) ...[
+                  SizedBox(height: s.md),
+                  SummaryCard(
+                    overline: 'Explore banners',
+                    title: 'Hero banner items (${_draft!.banners.length})',
+                    trailing: widget.canEdit
+                        ? AppSecondaryButton(
+                            label: 'Add banner',
+                            leadingIcon: AppIcons.plus,
+                            onPressed: () => _openBannerModal(context, null),
+                          )
+                        : null,
+                    child: _draft!.banners.isEmpty
+                        ? const EmptyStateView(
+                            title: 'No banners configured',
+                            message:
+                                'Add a hero banner to highlight featured venues.',
+                          )
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              for (var i = 0; i < _draft!.banners.length; i++) ...[
+                                Container(
+                                  padding: EdgeInsets.all(s.sm),
+                                  decoration: BoxDecoration(
+                                    color: context.colors.surface,
+                                    borderRadius: context.radii.smBorder,
+                                    border: Border.all(
+                                      color: _draft!.banners[i].active
+                                          ? context.colors.brass500
+                                          : context.colors.line,
+                                    ),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      ClipRRect(
+                                        borderRadius: context.radii.smBorder,
+                                        child: SizedBox(
+                                          width: 84,
+                                          height: 54,
+                                          child: (_draft!.banners[i].imageUrl !=
+                                                      null &&
+                                                  (_draft!.banners[i].imageUrl!
+                                                          .startsWith('http://') ||
+                                                      _draft!.banners[i]
+                                                          .imageUrl!
+                                                          .startsWith(
+                                                            'https://',
+                                                          )))
+                                              ? SjbNetworkImage(
+                                                  url: _draft!
+                                                      .banners[i].imageUrl!,
+                                                )
+                                              : ColoredBox(
+                                                  color:
+                                                      context.colors.ivory100,
+                                                  child: Center(
+                                                    child: AppIcon(
+                                                      AppIcons.image,
+                                                      color: context
+                                                          .colors.inkMuted,
+                                                    ),
+                                                  ),
+                                                ),
+                                        ),
+                                      ),
+                                      SizedBox(width: s.sm),
+                                      Expanded(
+                                        child: InkWell(
+                                          onTap: () =>
+                                              _openBannerModal(context, i),
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Wrap(
+                                                spacing: s.xs,
+                                                crossAxisAlignment:
+                                                    WrapCrossAlignment.center,
+                                                children: [
+                                                  Text(
+                                                    _draft!.banners[i].title,
+                                                    style: context
+                                                        .text.body.semibold,
+                                                  ),
+                                                  StatusPill(
+                                                    label:
+                                                        _draft!.banners[i].active
+                                                            ? 'Active'
+                                                            : 'Hidden',
+                                                    tone:
+                                                        _draft!.banners[i].active
+                                                            ? StatusTone.success
+                                                            : StatusTone.neutral,
+                                                  ),
+                                                ],
+                                              ),
+                                              SizedBox(height: s.xxs),
+                                              Text(
+                                                _draft!.banners[i].subtitle,
+                                                style: context.text.caption,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                              Text(
+                                                _draft!.banners[i].linkUrl,
+                                                style: context.text.caption
+                                                    .withColor(
+                                                      context.colors.inkMuted,
+                                                    ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                      if (widget.canEdit) ...[
+                                        Switch(
+                                          value: _draft!.banners[i].active,
+                                          onChanged: (val) {
+                                            final next = [..._draft!.banners];
+                                            final b = next[i];
+                                            next[i] = (
+                                              id: b.id,
+                                              title: b.title,
+                                              subtitle: b.subtitle,
+                                              linkUrl: b.linkUrl,
+                                              imageUrl: b.imageUrl,
+                                              active: val,
+                                            );
+                                            _mutateDraft(
+                                              (cur) =>
+                                                  cur.copyWith(banners: next),
+                                            );
+                                          },
+                                        ),
+                                        if (i > 0)
+                                          AppIconButton(
+                                            icon: AppIcons.chevronUp,
+                                            tooltip: 'Move up',
+                                            onPressed: () {
+                                              final next = [..._draft!.banners];
+                                              final item = next.removeAt(i);
+                                              next.insert(i - 1, item);
+                                              _mutateDraft(
+                                                (cur) =>
+                                                    cur.copyWith(banners: next),
+                                              );
+                                            },
+                                          ),
+                                        if (i < _draft!.banners.length - 1)
+                                          AppIconButton(
+                                            icon: AppIcons.chevronDown,
+                                            tooltip: 'Move down',
+                                            onPressed: () {
+                                              final next = [..._draft!.banners];
+                                              final item = next.removeAt(i);
+                                              next.insert(i + 1, item);
+                                              _mutateDraft(
+                                                (cur) =>
+                                                    cur.copyWith(banners: next),
+                                              );
+                                            },
+                                          ),
+                                        AppIconButton(
+                                          icon: AppIcons.edit,
+                                          tooltip: 'Edit banner',
+                                          onPressed: () =>
+                                              _openBannerModal(context, i),
+                                        ),
+                                        AppIconButton(
+                                          icon: AppIcons.trash,
+                                          tooltip: 'Delete banner',
+                                          color: context.colors.dangerInk,
+                                          onPressed: () {
+                                            final next = [..._draft!.banners]
+                                              ..removeAt(i);
+                                            _mutateDraft(
+                                              (cur) =>
+                                                  cur.copyWith(banners: next),
+                                            );
+                                          },
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                                SizedBox(height: s.xs),
+                              ],
+                            ],
+                          ),
+                  ),
+                ],
+                if (_draft!.key == 'onboarding' ||
+                    _draft!.onboardingSteps.isNotEmpty) ...[
+                  SizedBox(height: s.md),
+                  SummaryCard(
+                    overline: 'Renter onboarding',
+                    title: 'Steps (${_draft!.onboardingSteps.length})',
+                    trailing: widget.canEdit
+                        ? AppSecondaryButton(
+                            label: 'Add step',
+                            leadingIcon: AppIcons.plus,
+                            onPressed: () => _openOnboardingModal(context, null),
+                          )
+                        : null,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        for (var i = 0; i < _draft!.faqs.length; i++) ...[
-                          InkWell(
-                            onTap: () => _openFaqModal(context, i),
-                            borderRadius: context.radii.smBorder,
-                            child: Container(
-                              padding: EdgeInsets.all(s.sm),
-                              decoration: BoxDecoration(
-                                color: context.colors.surface,
-                                borderRadius: context.radii.smBorder,
-                                border: Border.all(color: context.colors.line),
-                              ),
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          '${_draft!.faqs[i].group} — ${_draft!.faqs[i].question}',
-                                          style: context.text.body.semibold,
-                                        ),
-                                        SizedBox(height: s.xxs),
-                                        Text(
-                                          _draft!.faqs[i].answer,
-                                          style: context.text.caption,
-                                          maxLines: 2,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      ],
-                                    ),
+                        for (var i = 0;
+                            i < _draft!.onboardingSteps.length;
+                            i++) ...[
+                          Container(
+                            padding: EdgeInsets.all(s.sm),
+                            decoration: BoxDecoration(
+                              color: context.colors.surface,
+                              borderRadius: context.radii.smBorder,
+                              border: Border.all(color: context.colors.line),
+                            ),
+                            child: Row(
+                              children: [
+                                StatusPill(
+                                  label: _draft!.onboardingSteps[i].numeral,
+                                  tone: StatusTone.brass,
+                                ),
+                                SizedBox(width: s.sm),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        _draft!.onboardingSteps[i].title,
+                                        style: context.text.body.semibold,
+                                      ),
+                                      Text(
+                                        _draft!.onboardingSteps[i].line,
+                                        style: context.text.caption,
+                                      ),
+                                    ],
                                   ),
-                                  SizedBox(width: s.xs),
-                                  AppIcon(
-                                    widget.canEdit
-                                        ? AppIcons.edit
-                                        : AppIcons.chevronRight,
-                                    size: 16,
-                                    color: context.colors.inkMuted,
+                                ),
+                                if (widget.canEdit) ...[
+                                  AppIconButton(
+                                    icon: AppIcons.edit,
+                                    tooltip: 'Edit step',
+                                    onPressed: () =>
+                                        _openOnboardingModal(context, i),
+                                  ),
+                                  AppIconButton(
+                                    icon: AppIcons.trash,
+                                    tooltip: 'Delete step',
+                                    color: context.colors.dangerInk,
+                                    onPressed: () {
+                                      final next = [..._draft!.onboardingSteps]
+                                        ..removeAt(i);
+                                      _mutateDraft(
+                                        (cur) =>
+                                            cur.copyWith(onboardingSteps: next),
+                                      );
+                                    },
                                   ),
                                 ],
-                              ),
+                              ],
                             ),
                           ),
                           SizedBox(height: s.xs),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+                if (_draft!.key == 'empty_states' ||
+                    _draft!.emptyStates.isNotEmpty) ...[
+                  SizedBox(height: s.md),
+                  SummaryCard(
+                    overline: 'Empty state messages',
+                    title: 'Copy shown when lists are empty',
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (final entry in _draft!.emptyStates.entries) ...[
+                          AppTextArea(
+                            controller: _emptyStateCtrls[entry.key],
+                            label: entry.key.replaceAll('_', ' '),
+                            enabled: widget.canEdit,
+                            minLines: 2,
+                            maxLines: 4,
+                            onChanged: (v) {
+                              final next =
+                                  Map<String, String>.from(_draft!.emptyStates);
+                              next[entry.key] = v;
+                              _mutateDraft(
+                                (cur) => cur.copyWith(emptyStates: next),
+                              );
+                            },
+                          ),
+                          SizedBox(height: s.sm),
                         ],
                       ],
                     ),
@@ -355,39 +804,67 @@ class _ContentAdminBodyState extends ConsumerState<_ContentAdminBody> {
     );
   }
 
-  Future<void> _openFaqModal(BuildContext context, int index) async {
-    final faq = _draft!.faqs[index];
-    final qCtrl = TextEditingController(text: faq.question);
-    final aCtrl = TextEditingController(text: faq.answer);
-    final groupCtrl = TextEditingController(text: faq.group);
+  Future<void> _openFaqModal(BuildContext context, int? index) async {
+    final existing = index == null ? null : _draft!.faqs[index];
+    final qCtrl = TextEditingController(text: existing?.question ?? '');
+    final aCtrl = TextEditingController(text: existing?.answer ?? '');
+    final groupCtrl = TextEditingController(
+      text: existing?.group ??
+          (_draft!.faqs.isNotEmpty ? _draft!.faqs.first.group : 'General'),
+    );
+    final existingGroups = {
+      for (final f in _draft!.faqs)
+        if (f.group.isNotEmpty) f.group,
+    }.toList();
 
     final updated =
         await AppDialog.show<({String question, String answer, String group})>(
       context,
       icon: AppIcons.help,
-      title: widget.canEdit ? 'Edit FAQ entry' : faq.question,
-      body: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          AppTextField(
-            controller: groupCtrl,
-            label: 'Category / group',
-            enabled: widget.canEdit,
-          ),
-          SizedBox(height: context.space.sm),
-          AppTextField(
-            controller: qCtrl,
-            label: 'Question',
-            enabled: widget.canEdit,
-          ),
-          SizedBox(height: context.space.sm),
-          AppTextArea(
-            controller: aCtrl,
-            label: 'Answer',
-            enabled: widget.canEdit,
-            maxLines: 5,
-          ),
-        ],
+      title: index == null
+          ? 'Add FAQ entry'
+          : (widget.canEdit ? 'Edit FAQ entry' : existing!.question),
+      body: DialogControllersScope(
+        controllers: [qCtrl, aCtrl, groupCtrl],
+        builder: (ctx) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AppTextField(
+              controller: groupCtrl,
+              label: 'Category / group',
+              enabled: widget.canEdit,
+            ),
+            if (widget.canEdit && existingGroups.isNotEmpty) ...[
+              SizedBox(height: ctx.space.xs),
+              Wrap(
+                spacing: ctx.space.xs,
+                runSpacing: ctx.space.xs,
+                children: [
+                  for (final g in existingGroups)
+                    AppChoiceChip(
+                      label: g,
+                      selected: groupCtrl.text.trim() == g,
+                      onSelected: () => groupCtrl.text = g,
+                    ),
+                ],
+              ),
+            ],
+            SizedBox(height: ctx.space.sm),
+            AppTextField(
+              controller: qCtrl,
+              label: 'Question',
+              enabled: widget.canEdit,
+            ),
+            SizedBox(height: ctx.space.sm),
+            AppTextArea(
+              controller: aCtrl,
+              label: 'Answer',
+              enabled: widget.canEdit,
+              maxLines: 5,
+            ),
+          ],
+        ),
       ),
       actions: [
         AppSecondaryButton(
@@ -396,24 +873,240 @@ class _ContentAdminBodyState extends ConsumerState<_ContentAdminBody> {
         ),
         if (widget.canEdit)
           AppPrimaryButton(
-            label: 'Save FAQ',
+            label: index == null ? 'Add FAQ' : 'Save FAQ',
             onPressed: () => Navigator.of(context).pop((
               question: qCtrl.text.trim(),
               answer: aCtrl.text.trim(),
-              group: groupCtrl.text.trim(),
+              group: groupCtrl.text.trim().isEmpty
+                  ? 'General'
+                  : groupCtrl.text.trim(),
             ),),
           ),
       ],
     );
-    qCtrl.dispose();
-    aCtrl.dispose();
-    groupCtrl.dispose();
     if (updated != null && updated.question.isNotEmpty) {
       final nextFaqs = [..._draft!.faqs];
-      nextFaqs[index] = updated;
-      setState(
-        () => _draft = _draft!.copyWith(faqs: nextFaqs, hasDraft: true),
-      );
+      if (index == null) {
+        nextFaqs.add(updated);
+      } else {
+        nextFaqs[index] = updated;
+      }
+      _mutateDraft((cur) => cur.copyWith(faqs: nextFaqs));
+    }
+  }
+
+  Future<void> _openBannerModal(BuildContext context, int? index) async {
+    final existing = index == null ? null : _draft!.banners[index];
+    final titleCtrl = TextEditingController(text: existing?.title ?? '');
+    final subCtrl = TextEditingController(text: existing?.subtitle ?? '');
+    final linkCtrl = TextEditingController(
+      text: existing?.linkUrl ?? '/venues/main-auditorium',
+    );
+    var active = existing?.active ?? true;
+    var imageUrl = existing?.imageUrl;
+    var uploading = false;
+    String? uploadError;
+
+    final updated = await AppDialog.show<({
+      String id,
+      String title,
+      String subtitle,
+      String linkUrl,
+      String? imageUrl,
+      bool active,
+    })>(
+      context,
+      icon: AppIcons.image,
+      title: index == null
+          ? 'Add hero banner'
+          : (widget.canEdit ? 'Edit hero banner' : existing!.title),
+      body: DialogControllersScope(
+        controllers: [titleCtrl, subCtrl, linkCtrl],
+        builder: (_) => StatefulBuilder(
+          builder: (ctx, setModalState) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AppTextField(
+              controller: titleCtrl,
+              label: 'Banner headline',
+              enabled: widget.canEdit,
+            ),
+            SizedBox(height: ctx.space.sm),
+            AppTextField(
+              controller: subCtrl,
+              label: 'Subtitle',
+              enabled: widget.canEdit,
+            ),
+            SizedBox(height: ctx.space.sm),
+            AppTextField(
+              controller: linkCtrl,
+              label: 'Target venue slug or path',
+              hintText: '/venues/main-auditorium',
+              enabled: widget.canEdit,
+            ),
+            SizedBox(height: ctx.space.sm),
+            ToggleWithDescription(
+              title: 'Active on App A Explore',
+              description: 'Disable to hide banner without deleting it.',
+              value: active,
+              enabled: widget.canEdit,
+              onChanged: (v) => setModalState(() => active = v),
+            ),
+            if (imageUrl != null && imageUrl!.isNotEmpty) ...[
+              SizedBox(height: ctx.space.sm),
+              Text(
+                'Image: $imageUrl',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: ctx.text.caption.withColor(ctx.colors.inkMuted),
+              ),
+            ],
+            if (uploadError != null) ...[
+              SizedBox(height: ctx.space.xs),
+              Text(
+                uploadError!,
+                style: ctx.text.caption.withColor(ctx.colors.dangerInk),
+              ),
+            ],
+            if (widget.canEdit) ...[
+              SizedBox(height: ctx.space.sm),
+              if (uploading)
+                const StatusPill(
+                  label: 'Uploading banner image...',
+                  tone: StatusTone.info,
+                )
+              else
+                MediaUploadPicker(
+                  label: 'Upload banner image',
+                  subtitle: 'Landscape WebP/PNG/JPEG (recommended >= 1200 px)',
+                  onPickError: (msg) => setModalState(() => uploadError = msg),
+                  onFilesPicked: (files) async {
+                    if (files.isEmpty) return;
+                    final f = files.first;
+                    setModalState(() {
+                      uploading = true;
+                      uploadError = null;
+                    });
+                    final res = await ref
+                        .read(adminRepositoryProvider)
+                        .uploadGenericMedia(
+                          purpose: 'banner',
+                          fileName: f.name,
+                          mimeType: f.mime,
+                          bytes: f.bytes,
+                          altText: titleCtrl.text.trim().isEmpty
+                              ? 'Explore banner'
+                              : titleCtrl.text.trim(),
+                        );
+                    if (!ctx.mounted) return;
+                    setModalState(() => uploading = false);
+                    res.fold(
+                      ok: (url) => setModalState(() => imageUrl = url),
+                      err: (err) =>
+                          setModalState(() => uploadError = err.message),
+                    );
+                  },
+                ),
+            ],
+          ],
+        ),
+      ),
+      ),
+      actions: [
+        AppSecondaryButton(
+          label: 'Cancel',
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+        if (widget.canEdit)
+          AppPrimaryButton(
+            label: index == null ? 'Add banner' : 'Save banner',
+            onPressed: () => Navigator.of(context).pop((
+              id: existing?.id ??
+                  'banner-${DateTime.now().microsecondsSinceEpoch}',
+              title: titleCtrl.text.trim(),
+              subtitle: subCtrl.text.trim(),
+              linkUrl: linkCtrl.text.trim(),
+              imageUrl: imageUrl,
+              active: active,
+            ),),
+          ),
+      ],
+    );
+    if (updated != null && updated.title.isNotEmpty) {
+      final next = [..._draft!.banners];
+      if (index == null) {
+        next.add(updated);
+      } else {
+        next[index] = updated;
+      }
+      _mutateDraft((cur) => cur.copyWith(banners: next));
+    }
+  }
+
+  Future<void> _openOnboardingModal(BuildContext context, int? index) async {
+    final existing = index == null ? null : _draft!.onboardingSteps[index];
+    final numeralCtrl = TextEditingController(
+      text: existing?.numeral ??
+          '${_draft!.onboardingSteps.length + 1}'.padLeft(2, '0'),
+    );
+    final titleCtrl = TextEditingController(text: existing?.title ?? '');
+    final lineCtrl = TextEditingController(text: existing?.line ?? '');
+
+    final updated =
+        await AppDialog.show<({String numeral, String title, String line})>(
+      context,
+      icon: AppIcons.info,
+      title: index == null ? 'Add onboarding step' : 'Edit onboarding step',
+      body: DialogControllersScope(
+        controllers: [numeralCtrl, titleCtrl, lineCtrl],
+        builder: (ctx) => Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AppTextField(
+              controller: numeralCtrl,
+              label: 'Step numeral',
+              enabled: widget.canEdit,
+            ),
+            SizedBox(height: ctx.space.sm),
+            AppTextField(
+              controller: titleCtrl,
+              label: 'Step title',
+              enabled: widget.canEdit,
+            ),
+            SizedBox(height: ctx.space.sm),
+            AppTextArea(
+              controller: lineCtrl,
+              label: 'Description',
+              enabled: widget.canEdit,
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        AppSecondaryButton(
+          label: 'Cancel',
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+        if (widget.canEdit)
+          AppPrimaryButton(
+            label: index == null ? 'Add step' : 'Save step',
+            onPressed: () => Navigator.of(context).pop((
+              numeral: numeralCtrl.text.trim(),
+              title: titleCtrl.text.trim(),
+              line: lineCtrl.text.trim(),
+            ),),
+          ),
+      ],
+    );
+    if (updated != null && updated.title.isNotEmpty) {
+      final next = [..._draft!.onboardingSteps];
+      if (index == null) {
+        next.add(updated);
+      } else {
+        next[index] = updated;
+      }
+      _mutateDraft((cur) => cur.copyWith(onboardingSteps: next));
     }
   }
 }

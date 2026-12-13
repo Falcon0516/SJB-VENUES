@@ -37,11 +37,23 @@ final renterRouterProvider = Provider<GoRouter>((ref) {
           loc.startsWith('/payments') ||
           loc.startsWith('/profile') ||
           loc.startsWith('/notifications');
-      if (needsAuth) {
-        return AuthRouteGuards.requiresAuth(auth, state);
+
+      if (!loc.startsWith('/login') &&
+          !loc.startsWith('/otp') &&
+          loc != '/splash' &&
+          loc != '/intro' &&
+          loc != '/forbidden') {
+        final guardRedirect = AuthRouteGuards.requiresRenter(
+          auth,
+          state,
+          isLoginRequired: needsAuth,
+        );
+        if (guardRedirect != null) {
+          return guardRedirect;
+        }
       }
 
-      if (loc == '/login' && auth.isSignedIn) {
+      if (loc == '/login' && auth.isRenter) {
         final from = state.uri.queryParameters['from'];
         if (from != null && from.isNotEmpty) {
           return sanitizeAuthReturnRoute(from);
@@ -215,14 +227,14 @@ final renterRouterProvider = Provider<GoRouter>((ref) {
                               builder: (context) {
                                 final profileState =
                                     ref.watch(profileControllerProvider);
-                                final useFake =
-                                    ref.watch(appEnvProvider).useFakeApi;
+                                final env = ref.watch(appEnvProvider);
                                 return AppAvatar(
                                   name: user.name,
                                   image: VenueMediaResolver.resolveAvatarProvider(
-                                    useFakeApi: useFake,
+                                    useFakeApi: env.useFakeApi,
                                     photoUrl: profileState.profile.avatarUrl,
                                     memoryBytes: profileState.avatarPreviewBytes,
+                                    originBaseUrl: env.originBaseUrl,
                                   ),
                                   size: 32,
                                   verified: user.isVerified,

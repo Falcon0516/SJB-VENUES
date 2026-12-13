@@ -197,11 +197,13 @@ class FacilityDto {
     required this.id,
     required this.name,
     required this.iconKey,
+    this.description,
   });
 
   final String id;
   final String name;
   final String iconKey;
+  final String? description;
 }
 
 @immutable
@@ -614,6 +616,27 @@ class CustomiserRecommendationDto {
 }
 
 @immutable
+class BrandingPublicDto {
+  const BrandingPublicDto({
+    this.institutionName,
+    this.shortName,
+    this.address,
+    this.logoUrl,
+    this.accentColor,
+    this.gstHeader,
+    this.invoiceFooter,
+  });
+
+  final String? institutionName;
+  final String? shortName;
+  final String? address;
+  final String? logoUrl;
+  final String? accentColor;
+  final String? gstHeader;
+  final String? invoiceFooter;
+}
+
+@immutable
 class PublicSettingsDto {
   const PublicSettingsDto({
     required this.institutionName,
@@ -627,6 +650,8 @@ class PublicSettingsDto {
     required this.aiCustomiserEnabled,
     required this.instantBookingEnabled,
     required this.maintenanceMode,
+    this.branding,
+    this.cancellationTiers = const [],
   });
 
   final String institutionName;
@@ -640,6 +665,8 @@ class PublicSettingsDto {
   final bool aiCustomiserEnabled;
   final bool instantBookingEnabled;
   final bool maintenanceMode;
+  final BrandingPublicDto? branding;
+  final List<Map<String, dynamic>> cancellationTiers;
 }
 
 @immutable

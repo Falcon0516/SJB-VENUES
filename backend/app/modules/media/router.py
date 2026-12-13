@@ -6,22 +6,24 @@ from pathlib import Path
 from typing import Any
 
 from botocore.exceptions import ClientError
-from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi import APIRouter, Depends, File, Form, Request, Response, UploadFile, status
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.registry import AdapterRegistry, get_adapters
 from app.core.config import Settings, get_settings
 from app.core.database import get_db
-from app.core.enums import ErrorCode, PermissionCode
+from app.core.enums import ErrorCode, MediaKind, PermissionCode
 from app.core.errors import AppError
 from app.core.redis import get_redis
 from app.modules.media import service
 from app.modules.media.schemas import (
+    AdminMediaUploadResponse,
     GenericMediaCompleteRequest,
     GenericMediaCompleteResponse,
     MediaPresignRequest,
     MediaPresignResponse,
+    MediaPurpose,
     VenueMediaCompleteRequest,
     VenueMediaRead,
     VenueMediaReorderRequest,
@@ -141,6 +143,59 @@ async def complete_generic_media_upload(
     )
 
 
+@admin_router.post("/media/upload", response_model=AdminMediaUploadResponse)
+async def upload_admin_media_direct(
+    request: Request,
+    file: UploadFile = File(...),
+    purpose: MediaPurpose = Form(...),
+    venue_id: uuid.UUID | None = Form(None),
+    addon_id: uuid.UUID | None = Form(None),
+    kind: MediaKind = Form(MediaKind.PHOTO),
+    caption: str | None = Form(None),
+    alt_text: str | None = Form(None),
+    is_cover: bool = Form(False),
+    staff: StaffContext = Depends(
+        require_any_permission(
+            PermissionCode.VENUES_EDIT,
+            PermissionCode.CATALOG_EDIT,
+            PermissionCode.CONTENT_EDIT,
+            PermissionCode.BRANDING_EDIT,
+            PermissionCode.CONFIG_TAX_INVOICE,
+        )
+    ),
+    db: AsyncSession = Depends(get_db),
+    redis: Redis = Depends(get_redis),
+    adapters: AdapterRegistry = Depends(get_adapters),
+    settings: Settings = Depends(get_settings),
+) -> AdminMediaUploadResponse:
+    """Single-hop multipart upload for admin media (venues, add-ons, logos, signatures, CMS)."""
+    max_read = (
+        service.MAX_VIDEO_BYTES
+        if purpose == "venue_video" or kind == MediaKind.VIDEO
+        else service._effective_max_image_bytes(settings)
+    )
+    raw_bytes = await file.read(max_read + 1)
+    return await service.upload_admin_media_direct(
+        db,
+        redis,
+        adapters,
+        settings,
+        staff=staff,
+        raw_bytes=raw_bytes,
+        filename=file.filename,
+        content_type=file.content_type,
+        purpose=purpose,
+        venue_id=venue_id,
+        addon_id=addon_id,
+        kind=kind,
+        caption=caption,
+        alt_text=alt_text,
+        is_cover=is_cover,
+        ip=getattr(request.state, "client_ip", None),
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
 @admin_router.post(
     "/venues/{venue_id}/media",
     response_model=VenueMediaRead,
@@ -244,6 +299,8 @@ async def delete_venue_media(
     staff: StaffContext = Depends(require_permission(PermissionCode.VENUES_EDIT)),
     db: AsyncSession = Depends(get_db),
     redis: Redis = Depends(get_redis),
+    adapters: AdapterRegistry = Depends(get_adapters),
+    settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
     staff.assert_venue_access(venue_id)
     return await service.delete_venue_media(
@@ -252,6 +309,8 @@ async def delete_venue_media(
         actor=staff.user,
         venue_id=venue_id,
         media_id=media_id,
+        adapters=adapters,
+        settings=settings,
         ip=getattr(request.state, "client_ip", None),
         request_id=getattr(request.state, "request_id", None),
     )

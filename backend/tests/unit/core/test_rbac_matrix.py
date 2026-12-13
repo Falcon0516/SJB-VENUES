@@ -207,6 +207,7 @@ async def test_permission_matrix_across_all_protected_routes(
         # Media
         ("POST", "/api/v1/admin/media/presign", "/api/v1/admin/media/presign", {"filename": "photo.jpg", "mime": "image/jpeg", "size_bytes": 1024}, super_token, principal_token),
         ("POST", "/api/v1/admin/media/complete", "/api/v1/admin/media/complete", {"storage_key": "media/rbac/photo.jpg"}, super_token, principal_token),
+        ("POST", "/api/v1/admin/media/upload", "/api/v1/admin/media/upload", {}, super_token, principal_token),
         ("POST", "/api/v1/admin/venues/{venue_id}/media", f"/api/v1/admin/venues/{random_uuid}/media", {}, super_token, principal_token),
         ("PUT", "/api/v1/admin/venues/{venue_id}/media/reorder", f"/api/v1/admin/venues/{random_uuid}/media/reorder", {"media_ids": [random_uuid]}, super_token, principal_token),
         ("PATCH", "/api/v1/admin/venues/{venue_id}/media/{media_id}", f"/api/v1/admin/venues/{random_uuid}/media/{random_uuid}", {}, super_token, principal_token),

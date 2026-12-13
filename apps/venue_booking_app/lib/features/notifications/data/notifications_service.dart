@@ -1,11 +1,13 @@
 import 'dart:convert';
 
 import 'package:api_client/api_client.dart';
+import 'package:auth/auth.dart';
 import 'package:core/core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:venue_booking_app/bootstrap/app_bootstrap.dart';
+import 'package:venue_booking_app/core/cms_text_utils.dart';
 import 'package:venue_booking_app/features/notifications/models/notification_models.dart';
 
 const String kNotificationsCacheKey = 'sjb.notifications_cache.v1';
@@ -23,6 +25,14 @@ class NotificationsService {
   final Ref _ref;
 
   bool get _useFake => _ref.read(apiConfigProvider).useFakeApi;
+  String? get _currentUserId => _ref.read(authControllerProvider).user?.id;
+
+  String _cacheKey([String? userId]) =>
+      renterCacheKey(kNotificationsCacheKey, userId ?? _currentUserId);
+  String _prefsKey([String? userId]) =>
+      renterCacheKey(kNotificationPrefsKey, userId ?? _currentUserId);
+  String _deviceKey([String? userId]) =>
+      renterCacheKey(kDeviceTokenKey, userId ?? _currentUserId);
 
   SharedPreferences? _tryPrefs() {
     try {
@@ -98,7 +108,7 @@ class NotificationsService {
   }) async {
     final prefs = _tryPrefs();
     if (_useFake) {
-      final raw = prefs?.getString(kNotificationsCacheKey);
+      final raw = prefs?.getString(_cacheKey());
       List<RenterNotificationItem> items;
       if (raw != null && raw.isNotEmpty) {
         final decoded = (jsonDecode(raw) as List?) ?? const [];
@@ -120,8 +130,9 @@ class NotificationsService {
     }
 
     try {
-      final resp = await _ref.read(dioProvider).get<Map<String, dynamic>>(
-        '/me/notifications',
+      final dio = _ref.read(dioProvider);
+      final resp = await dio.get<Map<String, dynamic>>(
+        resolveV1Path(dio.options.baseUrl, '/me/notifications'),
         queryParameters: {
           'unread_only': unreadOnly,
           'limit': 50,
@@ -157,9 +168,13 @@ class NotificationsService {
     _saveNotificationsCache(updated);
     if (_useFake) return;
     try {
-      await _ref
-          .read(dioProvider)
-          .post<void>('/me/notifications/$notificationId/read');
+      final dio = _ref.read(dioProvider);
+      await dio.post<void>(
+        resolveV1Path(
+          dio.options.baseUrl,
+          '/me/notifications/${Uri.encodeComponent(notificationId)}/read',
+        ),
+      );
     } catch (_) {}
   }
 
@@ -169,14 +184,17 @@ class NotificationsService {
     _saveNotificationsCache(updated);
     if (_useFake) return;
     try {
-      await _ref.read(dioProvider).post<void>('/me/notifications/read-all');
+      final dio = _ref.read(dioProvider);
+      await dio.post<void>(
+        resolveV1Path(dio.options.baseUrl, '/me/notifications/read-all'),
+      );
     } catch (_) {}
   }
 
   Future<Result<NotificationChannelPreferences, AppFailure>>
       getPreferences() async {
     final prefs = _tryPrefs();
-    final savedRaw = prefs?.getString(kNotificationPrefsKey);
+    final savedRaw = prefs?.getString(_prefsKey());
     if (_useFake) {
       if (savedRaw != null && savedRaw.isNotEmpty) {
         try {
@@ -190,13 +208,14 @@ class NotificationsService {
       return const Result.ok(NotificationChannelPreferences());
     }
     try {
-      final resp = await _ref
-          .read(dioProvider)
-          .get<Map<String, dynamic>>('/me/notification-preferences');
+      final dio = _ref.read(dioProvider);
+      final resp = await dio.get<Map<String, dynamic>>(
+        resolveV1Path(dio.options.baseUrl, '/me/notification-preferences'),
+      );
       final loaded = NotificationChannelPreferences.fromJson(
         resp.data ?? const <String, dynamic>{},
       );
-      await prefs?.setString(kNotificationPrefsKey, loaded.encode());
+      await prefs?.setString(_prefsKey(), loaded.encode());
       return Result.ok(loaded);
     } on AppFailure catch (f) {
       return Result.err(f);
@@ -208,15 +227,16 @@ class NotificationsService {
   Future<Result<NotificationChannelPreferences, AppFailure>> updatePreferences(
     NotificationChannelPreferences next,
   ) async {
-    await _tryPrefs()?.setString(kNotificationPrefsKey, next.encode());
+    await _tryPrefs()?.setString(_prefsKey(), next.encode());
     if (_useFake) {
       return Result.ok(next);
     }
     try {
-      final resp = await _ref.read(dioProvider).put<Map<String, dynamic>>(
-            '/me/notification-preferences',
-            data: next.toJson(),
-          );
+      final dio = _ref.read(dioProvider);
+      final resp = await dio.put<Map<String, dynamic>>(
+        resolveV1Path(dio.options.baseUrl, '/me/notification-preferences'),
+        data: next.toJson(),
+      );
       return Result.ok(
         NotificationChannelPreferences.fromJson(resp.data ?? next.toJson()),
       );
@@ -235,16 +255,17 @@ class NotificationsService {
             ? 'android'
             : 'ios';
     final token = fcmToken ??
-        _tryPrefs()?.getString(kDeviceTokenKey) ??
+        _tryPrefs()?.getString(_deviceKey()) ??
         'local_${platform}_${DateTime.now().toUtc().millisecondsSinceEpoch}';
-    await _tryPrefs()?.setString(kDeviceTokenKey, token);
+    await _tryPrefs()?.setString(_deviceKey(), token);
 
     if (_useFake) {
       return Result.ok(token);
     }
     try {
-      await _ref.read(dioProvider).post<dynamic>(
-        '/me/devices',
+      final dio = _ref.read(dioProvider);
+      await dio.post<dynamic>(
+        resolveV1Path(dio.options.baseUrl, '/me/devices'),
         data: {
           'token': token,
           'platform': platform,
@@ -259,24 +280,37 @@ class NotificationsService {
   }
 
   Future<void> unregisterDevice(String token) async {
-    await _tryPrefs()?.remove(kDeviceTokenKey);
+    await _tryPrefs()?.remove(_deviceKey());
     if (_useFake) return;
     try {
-      await _ref.read(dioProvider).delete<void>('/me/devices/$token');
+      final dio = _ref.read(dioProvider);
+      await dio.delete<void>(
+        resolveV1Path(
+          dio.options.baseUrl,
+          '/me/devices/${Uri.encodeComponent(token)}',
+        ),
+      );
     } catch (_) {}
   }
 
-  String? getSavedDeviceToken() => _tryPrefs()?.getString(kDeviceTokenKey);
+  String? getSavedDeviceToken() => _tryPrefs()?.getString(_deviceKey());
+
+  Future<void> clearLocalAccountData({String? userId}) async {
+    final prefs = _tryPrefs();
+    await prefs?.remove(_cacheKey(userId));
+    await prefs?.remove(_prefsKey(userId));
+    await prefs?.remove(_deviceKey(userId));
+  }
 
   void _saveNotificationsCache(List<RenterNotificationItem> items) {
     _tryPrefs()?.setString(
-      kNotificationsCacheKey,
+      _cacheKey(),
       jsonEncode(items.map((e) => e.toJson()).toList()),
     );
   }
 
   List<RenterNotificationItem>? _loadNotificationsCache() {
-    final raw = _tryPrefs()?.getString(kNotificationsCacheKey);
+    final raw = _tryPrefs()?.getString(_cacheKey());
     if (raw == null || raw.isEmpty) return null;
     try {
       final list = jsonDecode(raw) as List;

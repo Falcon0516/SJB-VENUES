@@ -75,18 +75,20 @@ def _extract_dominant_color(img: Image.Image) -> str:
     return "#14233C"
 
 
-def _strip_exif_and_normalize(raw_bytes: bytes, *, min_long_side: int) -> tuple[Image.Image, ValidatedImageInfo]:
+def _strip_exif_and_normalize(
+    raw_bytes: bytes, *, min_long_side: int, max_bytes: int = MAX_IMAGE_BYTES
+) -> tuple[Image.Image, ValidatedImageInfo]:
     if len(raw_bytes) == 0:
         raise AppError(
             ErrorCode.UPLOAD_INVALID,
             "Uploaded file is empty.",
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
         )
-    if len(raw_bytes) > MAX_IMAGE_BYTES:
+    if len(raw_bytes) > max_bytes:
         raise AppError(
             ErrorCode.UPLOAD_INVALID,
-            f"Image exceeds maximum allowed size of {MAX_IMAGE_BYTES // (1024 * 1024)} MB.",
-            details={"size_bytes": len(raw_bytes), "max_bytes": MAX_IMAGE_BYTES},
+            f"Image exceeds maximum allowed size of {max_bytes // (1024 * 1024)} MB.",
+            details={"size_bytes": len(raw_bytes), "max_bytes": max_bytes},
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
         )
 
@@ -116,7 +118,7 @@ def _strip_exif_and_normalize(raw_bytes: bytes, *, min_long_side: int) -> tuple[
             if max(w_t, h_t) < min_long_side:
                 raise AppError(
                     ErrorCode.UPLOAD_INVALID,
-                    f"Image resolution too small: minimum {min_long_side}px on the long side required (got {w_t}x{h_t}).",
+                    f"Image too small (minimum {min_long_side}px long edge). Please upload a higher-resolution photo.",
                     details={"width": w_t, "height": h_t, "min_long_side": min_long_side},
                     status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 )
@@ -150,9 +152,16 @@ def _strip_exif_and_normalize(raw_bytes: bytes, *, min_long_side: int) -> tuple[
         Image.MAX_IMAGE_PIXELS = prev_max_pixels
 
 
-def validate_image_bytes(raw_bytes: bytes, *, min_long_side: int = MIN_PHOTO_LONG_SIDE) -> ValidatedImageInfo:
-    """Validate image bytes (MIME, size <= 15MB, decompression bomb, min dimensions)."""
-    _img, info = _strip_exif_and_normalize(raw_bytes, min_long_side=min_long_side)
+def validate_image_bytes(
+    raw_bytes: bytes,
+    *,
+    min_long_side: int = MIN_PHOTO_LONG_SIDE,
+    max_bytes: int = MAX_IMAGE_BYTES,
+) -> ValidatedImageInfo:
+    """Validate image bytes (MIME, size <= max_bytes, decompression bomb, min dimensions)."""
+    _img, info = _strip_exif_and_normalize(
+        raw_bytes, min_long_side=min_long_side, max_bytes=max_bytes
+    )
     return info
 
 
@@ -185,11 +194,14 @@ async def process_image_to_storage(
     storage: StorageAdapter,
     bucket: str,
     min_long_side: int = MIN_PHOTO_LONG_SIDE,
+    max_bytes: int = MAX_IMAGE_BYTES,
     include_avif: bool = True,
     alt_text: str | None = None,
 ) -> ProcessedMediaResult:
     """Validate image, strip EXIF, generate WebP (+AVIF) variants, blurhash, and upload to storage."""
-    clean_img, info = _strip_exif_and_normalize(raw_bytes, min_long_side=min_long_side)
+    clean_img, info = _strip_exif_and_normalize(
+        raw_bytes, min_long_side=min_long_side, max_bytes=max_bytes
+    )
     content_hash = hashlib.sha256(raw_bytes).hexdigest()[:16]
 
     bh_img = clean_img.convert("RGB")

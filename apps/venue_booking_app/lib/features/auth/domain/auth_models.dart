@@ -19,7 +19,11 @@ class RenterProfileDraft {
     required this.renterType,
     this.organisationName,
     this.profession,
+    this.organisationDescription,
     this.gstin,
+    this.billingAddress,
+    this.photoUrl,
+    this.bannerUrl,
     this.extraAnswers = const <String, dynamic>{},
   });
 
@@ -27,7 +31,11 @@ class RenterProfileDraft {
   final RenterType renterType;
   final String? organisationName;
   final String? profession;
+  final String? organisationDescription;
   final String? gstin;
+  final String? billingAddress;
+  final String? photoUrl;
+  final String? bannerUrl;
   final Map<String, dynamic> extraAnswers;
 
   Map<String, dynamic> toJson() => <String, dynamic>{
@@ -35,7 +43,12 @@ class RenterProfileDraft {
         'renter_type': renterType.wireValue,
         if (organisationName != null) 'organisation_name': organisationName,
         if (profession != null) 'profession': profession,
+        if (organisationDescription != null)
+          'org_description': organisationDescription,
         if (gstin != null) 'gstin': gstin,
+        if (billingAddress != null) 'billing_address': billingAddress,
+        if (photoUrl != null) 'photo_url': photoUrl,
+        if (bannerUrl != null) 'banner_url': bannerUrl,
         'extra_answers': extraAnswers,
       };
 
@@ -49,9 +62,14 @@ class RenterProfileDraft {
       renterType: rawType == null
           ? RenterType.externalIndividual
           : RenterType.fromWire(rawType),
-      organisationName: json['organisation_name'] as String?,
+      organisationName: (json['organisation_name'] ?? json['organisation']) as String?,
       profession: json['profession'] as String?,
+      organisationDescription:
+          (json['org_description'] ?? json['organisation_description']) as String?,
       gstin: json['gstin'] as String?,
+      billingAddress: json['billing_address'] as String?,
+      photoUrl: json['photo_url'] as String?,
+      bannerUrl: json['banner_url'] as String?,
       extraAnswers: (json['extra_answers'] as Map?)?.cast<String, dynamic>() ??
           const <String, dynamic>{},
     );

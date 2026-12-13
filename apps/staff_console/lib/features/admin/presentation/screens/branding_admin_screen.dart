@@ -19,6 +19,56 @@ class BrandingAdminScreen extends ConsumerStatefulWidget {
 
 class _BrandingAdminScreenState extends ConsumerState<BrandingAdminScreen> {
   AdminBrandingConfig? _draft;
+  final TextEditingController _institutionNameCtrl = TextEditingController();
+  final TextEditingController _shortNameCtrl = TextEditingController();
+  final TextEditingController _addressCtrl = TextEditingController();
+  final TextEditingController _gstHeaderCtrl = TextEditingController();
+  final TextEditingController _gstFooterCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _institutionNameCtrl.dispose();
+    _shortNameCtrl.dispose();
+    _addressCtrl.dispose();
+    _gstHeaderCtrl.dispose();
+    _gstFooterCtrl.dispose();
+    super.dispose();
+  }
+
+  void _syncControllers(AdminBrandingConfig cfg) {
+    _draft = cfg;
+    _institutionNameCtrl.text = cfg.institutionName;
+    _shortNameCtrl.text = cfg.shortName;
+    _addressCtrl.text = cfg.address;
+    _gstHeaderCtrl.text = cfg.gstHeader;
+    _gstFooterCtrl.text = cfg.gstFooter;
+  }
+
+  void _mutateDraft(
+    AdminBrandingConfig Function(AdminBrandingConfig current) transform,
+  ) {
+    final current = _draft;
+    if (current == null) return;
+    setState(() => _draft = transform(current));
+  }
+
+  Widget _logoPreviewWidget(String? logoUrl, {required double size, bool onDark = false}) {
+    if (logoUrl != null &&
+        (logoUrl.startsWith('http://') || logoUrl.startsWith('https://'))) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(6),
+        child: SizedBox(
+          width: size,
+          height: size,
+          child: SjbNetworkImage(url: logoUrl, fit: BoxFit.contain),
+        ),
+      );
+    }
+    return BrandMark(
+      size: size,
+      variant: onDark ? BrandMarkVariant.ivory : BrandMarkVariant.navy,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -33,7 +83,9 @@ class _BrandingAdminScreenState extends ConsumerState<BrandingAdminScreen> {
           value: asyncBranding,
           onRetry: () => ref.invalidate(adminBrandingProvider),
           data: (cfg) {
-            _draft ??= cfg;
+            if (_draft == null) {
+              _syncControllers(cfg);
+            }
             final d = _draft!;
             return ListView(
               padding: EdgeInsets.all(s.lg),
@@ -53,38 +105,46 @@ class _BrandingAdminScreenState extends ConsumerState<BrandingAdminScreen> {
                           AppTextField(
                             label: 'Institution legal name',
                             enabled: canEdit,
-                            controller:
-                                TextEditingController(text: d.institutionName),
-                            onChanged: (v) =>
-                                _draft = d.copyWith(institutionName: v),
+                            controller: _institutionNameCtrl,
+                            onChanged: (v) => _mutateDraft(
+                              (cur) => cur.copyWith(institutionName: v),
+                            ),
                           ),
                           SizedBox(height: s.sm),
                           AppTextField(
                             label: 'Short label',
                             enabled: canEdit,
-                            controller: TextEditingController(text: d.shortName),
-                            onChanged: (v) => _draft = d.copyWith(shortName: v),
+                            controller: _shortNameCtrl,
+                            onChanged: (v) => _mutateDraft(
+                              (cur) => cur.copyWith(shortName: v),
+                            ),
                           ),
                           SizedBox(height: s.sm),
                           AppTextArea(
                             label: 'Campus address',
                             enabled: canEdit,
-                            controller: TextEditingController(text: d.address),
-                            onChanged: (v) => _draft = d.copyWith(address: v),
+                            controller: _addressCtrl,
+                            onChanged: (v) => _mutateDraft(
+                              (cur) => cur.copyWith(address: v),
+                            ),
                           ),
                           SizedBox(height: s.sm),
                           AppTextField(
                             label: 'GST invoice header',
                             enabled: canEdit,
-                            controller: TextEditingController(text: d.gstHeader),
-                            onChanged: (v) => _draft = d.copyWith(gstHeader: v),
+                            controller: _gstHeaderCtrl,
+                            onChanged: (v) => _mutateDraft(
+                              (cur) => cur.copyWith(gstHeader: v),
+                            ),
                           ),
                           SizedBox(height: s.sm),
                           AppTextField(
                             label: 'Invoice footer note',
                             enabled: canEdit,
-                            controller: TextEditingController(text: d.gstFooter),
-                            onChanged: (v) => _draft = d.copyWith(gstFooter: v),
+                            controller: _gstFooterCtrl,
+                            onChanged: (v) => _mutateDraft(
+                              (cur) => cur.copyWith(gstFooter: v),
+                            ),
                           ),
                           SizedBox(height: s.md),
                           Text(
@@ -100,9 +160,8 @@ class _BrandingAdminScreenState extends ConsumerState<BrandingAdminScreen> {
                                 selected: d.accentPaletteKey == 'brass',
                                 onSelected: () {
                                   if (!canEdit) return;
-                                  setState(
-                                    () => _draft =
-                                        d.copyWith(accentPaletteKey: 'brass'),
+                                  _mutateDraft(
+                                    (cur) => cur.copyWith(accentPaletteKey: 'brass'),
                                   );
                                 },
                               ),
@@ -111,9 +170,8 @@ class _BrandingAdminScreenState extends ConsumerState<BrandingAdminScreen> {
                                 selected: d.accentPaletteKey == 'navy',
                                 onSelected: () {
                                   if (!canEdit) return;
-                                  setState(
-                                    () => _draft =
-                                        d.copyWith(accentPaletteKey: 'navy'),
+                                  _mutateDraft(
+                                    (cur) => cur.copyWith(accentPaletteKey: 'navy'),
                                   );
                                 },
                               ),
@@ -122,8 +180,8 @@ class _BrandingAdminScreenState extends ConsumerState<BrandingAdminScreen> {
                                 selected: d.accentPaletteKey == 'deep_navy',
                                 onSelected: () {
                                   if (!canEdit) return;
-                                  setState(
-                                    () => _draft = d.copyWith(
+                                  _mutateDraft(
+                                    (cur) => cur.copyWith(
                                       accentPaletteKey: 'deep_navy',
                                     ),
                                   );
@@ -136,22 +194,7 @@ class _BrandingAdminScreenState extends ConsumerState<BrandingAdminScreen> {
                             if (d.logoUrl != null && d.logoUrl!.isNotEmpty) ...[
                               Row(
                                 children: [
-                                  ClipRRect(
-                                    borderRadius: context.radii.smBorder,
-                                    child: SizedBox(
-                                      width: 48,
-                                      height: 48,
-                                      child: (d.logoUrl!.startsWith('http://') ||
-                                              d.logoUrl!.startsWith('https://'))
-                                          ? SjbNetworkImage(
-                                              url: d.logoUrl!,
-                                              fit: BoxFit.contain,
-                                            )
-                                          : const Center(
-                                              child: BrandMark(size: 36),
-                                            ),
-                                    ),
-                                  ),
+                                  _logoPreviewWidget(d.logoUrl, size: 48),
                                   SizedBox(width: s.sm),
                                   Expanded(
                                     child: Text(
@@ -172,6 +215,8 @@ class _BrandingAdminScreenState extends ConsumerState<BrandingAdminScreen> {
                               onFilesPicked: (files) async {
                                 if (files.isEmpty) return;
                                 final f = files.first;
+                                final currentName =
+                                    _draft?.institutionName ?? d.institutionName;
                                 final res = await ref
                                     .read(adminRepositoryProvider)
                                     .uploadGenericMedia(
@@ -179,13 +224,13 @@ class _BrandingAdminScreenState extends ConsumerState<BrandingAdminScreen> {
                                       fileName: f.name,
                                       mimeType: f.mime,
                                       bytes: f.bytes,
-                                      altText: '${d.institutionName} crest',
+                                      altText: '$currentName crest',
                                     );
                                 if (!context.mounted) return;
                                 res.fold(
                                   ok: (url) {
-                                    setState(
-                                      () => _draft = d.copyWith(logoUrl: url),
+                                    _mutateDraft(
+                                      (cur) => cur.copyWith(logoUrl: url),
                                     );
                                     AppToast.show(
                                       context,
@@ -213,7 +258,7 @@ class _BrandingAdminScreenState extends ConsumerState<BrandingAdminScreen> {
                                 if (!context.mounted) return;
                                 res.fold(
                                   ok: (saved) {
-                                    setState(() => _draft = saved);
+                                    setState(() => _syncControllers(saved));
                                     ref.invalidate(adminBrandingProvider);
                                     AppToast.show(
                                       context,
@@ -246,10 +291,21 @@ class _BrandingAdminScreenState extends ConsumerState<BrandingAdminScreen> {
                                     .withColor(c.brass500),
                               ),
                               SizedBox(height: s.sm),
-                              const BrandWordmark(
-                                size: BrandWordmarkSize.compact,
-                                onDark: true,
-                                showMark: true,
+                              Row(
+                                children: [
+                                  _logoPreviewWidget(
+                                    d.logoUrl,
+                                    size: 36,
+                                    onDark: true,
+                                  ),
+                                  SizedBox(width: s.sm),
+                                  Expanded(
+                                    child: Text(
+                                      d.shortName,
+                                      style: context.text.h3.withColor(c.onNavy),
+                                    ),
+                                  ),
+                                ],
                               ),
                               SizedBox(height: s.sm),
                               Text(
@@ -270,7 +326,7 @@ class _BrandingAdminScreenState extends ConsumerState<BrandingAdminScreen> {
                           title: '${d.shortName} · Staff Console',
                           child: Row(
                             children: [
-                              const BrandMark(size: 32),
+                              _logoPreviewWidget(d.logoUrl, size: 32),
                               SizedBox(width: s.sm),
                               Expanded(
                                 child: Column(
@@ -284,6 +340,12 @@ class _BrandingAdminScreenState extends ConsumerState<BrandingAdminScreen> {
                                       d.gstHeader,
                                       style: context.text.caption,
                                     ),
+                                    if (d.gstFooter.isNotEmpty)
+                                      Text(
+                                        d.gstFooter,
+                                        style: context.text.caption
+                                            .withColor(c.inkMuted),
+                                      ),
                                   ],
                                 ),
                               ),

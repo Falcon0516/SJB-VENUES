@@ -4,9 +4,11 @@ import base64
 import copy
 import hashlib
 import hmac
+import mimetypes
 import re
 import uuid
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from fastapi import status
@@ -55,6 +57,7 @@ from app.modules.invoices.tax import (
 )
 from app.modules.invoices.template_schema import (
     DEFAULT_INVOICE_TEMPLATE_DICT,
+    InvoiceSectionType,
     InvoiceTemplateDefinition,
     build_sample_invoice_data,
     normalize_template_definition,
@@ -96,6 +99,122 @@ def _safe_optional_gstin(raw: Any) -> str | None:
         return validate_gstin(str(raw))
     except ValueError:
         return None
+
+
+_IMAGE_MIME_BY_EXT: dict[str, str] = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+    ".gif": "image/gif",
+    ".svg": "image/svg+xml",
+    ".avif": "image/avif",
+}
+
+
+def _extract_public_media_key(url_or_key: str, settings: Settings) -> str | None:
+    cleaned = url_or_key.strip()
+    if not cleaned or cleaned.startswith("data:"):
+        return None
+    bucket_seg = f"/{settings.s3_bucket.strip('/')}/"
+    for marker in (
+        f"{settings.api_prefix.rstrip('/')}/public-media/",
+        "/public-media/",
+        bucket_seg,
+    ):
+        if marker in cleaned:
+            key = cleaned.split(marker, 1)[1].split("?", 1)[0].lstrip("/")
+            return key or None
+    if not cleaned.startswith(("http://", "https://")):
+        return cleaned.lstrip("/") or None
+    return None
+
+
+def _guess_image_mime(key: str, raw_bytes: bytes) -> str:
+    ext = Path(key).suffix.lower()
+    if ext in _IMAGE_MIME_BY_EXT:
+        return _IMAGE_MIME_BY_EXT[ext]
+    if raw_bytes.startswith(b"\x89PNG"):
+        return "image/png"
+    if raw_bytes.startswith(b"\xff\xd8"):
+        return "image/jpeg"
+    if raw_bytes.startswith(b"RIFF") and b"WEBP" in raw_bytes[:16]:
+        return "image/webp"
+    if raw_bytes.lstrip().startswith((b"<svg", b"<?xml")):
+        return "image/svg+xml"
+    guessed, _ = mimetypes.guess_type(key)
+    return guessed or "image/png"
+
+
+async def _resolve_media_data_uri(
+    url_or_key: str | None,
+    *,
+    adapters: AdapterRegistry,
+    settings: Settings,
+) -> str | None:
+    if not url_or_key:
+        return None
+    cleaned = str(url_or_key).strip()
+    if not cleaned:
+        return None
+    if cleaned.startswith("data:image/"):
+        return cleaned
+    key = _extract_public_media_key(cleaned, settings)
+    if not key:
+        return None
+    try:
+        raw_bytes = await adapters.storage.get_bytes(bucket=settings.s3_bucket, key=key)
+        if not raw_bytes:
+            return None
+        mime = _guess_image_mime(key, raw_bytes)
+        encoded = base64.b64encode(raw_bytes).decode("ascii")
+        return f"data:{mime};base64,{encoded}"
+    except Exception:
+        return None
+
+
+async def _attach_invoice_media_data_uris(
+    data: dict[str, Any],
+    tpl_def: InvoiceTemplateDefinition,
+    *,
+    branding_cfg: dict[str, Any] | None = None,
+    adapters: AdapterRegistry,
+    settings: Settings,
+) -> dict[str, Any]:
+    inst = data.get("institution")
+    if not isinstance(inst, dict):
+        inst = {}
+        data["institution"] = inst
+
+    if not inst.get("logo_data_uri"):
+        logo_src = inst.get("logo_url") or (branding_cfg or {}).get("logo_url")
+        if logo_src:
+            logo_uri = await _resolve_media_data_uri(
+                str(logo_src), adapters=adapters, settings=settings
+            )
+            if logo_uri:
+                inst["logo_data_uri"] = logo_uri
+
+    if not data.get("signature_data_uri"):
+        sig_section = next(
+            (s for s in tpl_def.sections if s.type == InvoiceSectionType.SIGNATURE),
+            None,
+        )
+        sig_opts = sig_section.options if sig_section and isinstance(sig_section.options, dict) else {}
+        sig_src = (
+            data.get("signature_url")
+            or (sig_section.image_media_id if sig_section else None)
+            or sig_opts.get("signature_url")
+            or sig_opts.get("image_url")
+            or (branding_cfg or {}).get("signature_url")
+        )
+        if sig_src:
+            sig_uri = await _resolve_media_data_uri(
+                str(sig_src), adapters=adapters, settings=settings
+            )
+            if sig_uri:
+                data["signature_data_uri"] = sig_uri
+    return data
 
 
 def extract_deposit_paise(price_snapshot: dict[str, Any] | None) -> int:
@@ -409,6 +528,13 @@ async def issue_for_payment(
         "reissued_from": None,
     }
 
+    await _attach_invoice_media_data_uris(
+        data_snapshot,
+        tpl_def,
+        branding_cfg=branding_cfg,
+        adapters=adapters,
+        settings=settings,
+    )
     rendered = render_invoice_pdf(tpl_def, data_snapshot, include_page1_png=False)
     pdf_key = f"invoices/{fy}/{_safe_filename(number)}.pdf"
     await adapters.storage.put_bytes(
@@ -489,7 +615,7 @@ async def issue_credit_note_for_refund(
         orig_number = payment.receipt or booking.reference
         orig_date = to_ist(payment.created_at).strftime("%d %b %Y")
 
-    _, numbering_cfg, _ = await _load_tax_branding_numbering(db, redis)
+    _, numbering_cfg, branding_cfg = await _load_tax_branding_numbering(db, redis)
     fy_start_month = int(numbering_cfg.get("fy_start_month") or 4)
     cn_pattern = tpl_def.numbering.credit_note_pattern or "SJB/CN/{FY}/{SEQ:5}"
     now = utc_now()
@@ -567,6 +693,13 @@ async def issue_credit_note_for_refund(
     }
     cn_data["is_intra_state"] = is_intra
 
+    await _attach_invoice_media_data_uris(
+        cn_data,
+        tpl_def,
+        branding_cfg=branding_cfg,
+        adapters=adapters,
+        settings=settings,
+    )
     rendered = render_invoice_pdf(tpl_def, cn_data, include_page1_png=False)
     pdf_key = f"invoices/{fy}/{_safe_filename(cn_number)}.pdf"
     await adapters.storage.put_bytes(
@@ -639,7 +772,7 @@ async def reissue_invoice(
 
     tpl_row = await ensure_default_invoice_template(db)
     tpl_def = normalize_template_definition(tpl_row.definition)
-    tax_cfg, numbering_cfg, _ = await _load_tax_branding_numbering(db, redis)
+    tax_cfg, numbering_cfg, branding_cfg = await _load_tax_branding_numbering(db, redis)
     fy_start_month = int(numbering_cfg.get("fy_start_month") or 4)
     pattern = str(numbering_cfg.get("pattern") or tpl_def.numbering.pattern or "SJB/{FY}/{SEQ:5}")
 
@@ -705,6 +838,13 @@ async def reissue_invoice(
         }
     )
 
+    await _attach_invoice_media_data_uris(
+        new_data,
+        tpl_def,
+        branding_cfg=branding_cfg,
+        adapters=adapters,
+        settings=settings,
+    )
     rendered = render_invoice_pdf(tpl_def, new_data, include_page1_png=False)
     pdf_key = f"invoices/{fy}/{_safe_filename(new_number)}.pdf"
     await adapters.storage.put_bytes(
@@ -1086,7 +1226,7 @@ async def get_invoice_pdf_bytes(
         if inv.template_snapshot
         else normalize_template_definition((await ensure_default_invoice_template(db)).definition)
     )
-    render_data = inv.data_snapshot
+    render_data = copy.deepcopy(inv.data_snapshot) if isinstance(inv.data_snapshot, dict) else {}
     if not _snapshot_is_complete(render_data):
         booking, user, profile, venue, addons = await repository.load_booking_invoice_context(
             db, inv.booking_id
@@ -1123,6 +1263,14 @@ async def get_invoice_pdf_bytes(
                 raw_totals=inv.totals,
                 credit_note_ref=cn_ref,
             )
+    branding_cfg = await _read_setting_or_db(db, redis, "branding")
+    await _attach_invoice_media_data_uris(
+        render_data,
+        tpl_def,
+        branding_cfg=branding_cfg,
+        adapters=adapters,
+        settings=settings,
+    )
     rendered = render_invoice_pdf(tpl_def, render_data, include_page1_png=False)
     return inv.number, rendered.pdf_bytes
 
@@ -1232,6 +1380,14 @@ async def get_booking_invoice_pdf_bytes(
             invoice_number=booking.reference,
             issued_at=booking.confirmed_at or booking.created_at,
         )
+        branding_cfg = await _read_setting_or_db(db, redis, "branding")
+        await _attach_invoice_media_data_uris(
+            snapshot,
+            tpl_def,
+            branding_cfg=branding_cfg,
+            adapters=adapters,
+            settings=settings,
+        )
         rendered = render_invoice_pdf(tpl_def, snapshot, include_page1_png=False)
         return booking.reference, rendered.pdf_bytes
 
@@ -1284,12 +1440,37 @@ async def list_templates(
     return [InvoiceTemplateRead.model_validate(r) for r in rows]
 
 
+async def build_preview_sample_data(
+    db: AsyncSession,
+    redis: Redis,
+    settings: Settings,
+    adapters: AdapterRegistry,
+    definition: dict[str, Any],
+) -> dict[str, Any]:
+    tpl_def = validate_template_definition(definition)
+    sample_data = build_sample_invoice_data()
+    branding_cfg = await _read_setting_or_db(db, redis, "branding")
+    if branding_cfg.get("logo_url"):
+        sample_data["institution"]["logo_url"] = branding_cfg.get("logo_url")
+    await _attach_invoice_media_data_uris(
+        sample_data,
+        tpl_def,
+        branding_cfg=branding_cfg,
+        adapters=adapters,
+        settings=settings,
+    )
+    return sample_data
+
+
 def preview_template(
-    definition: dict[str, Any], *, include_png: bool = True
+    definition: dict[str, Any],
+    *,
+    include_png: bool = True,
+    sample_data: dict[str, Any] | None = None,
 ) -> InvoiceTemplatePreviewResponse:
     tpl_def: InvoiceTemplateDefinition = validate_template_definition(definition)
-    sample_data = build_sample_invoice_data()
-    rendered = render_invoice_pdf(tpl_def, sample_data, include_page1_png=include_png)
+    data = sample_data if sample_data is not None else build_sample_invoice_data()
+    rendered = render_invoice_pdf(tpl_def, data, include_page1_png=include_png)
     return InvoiceTemplatePreviewResponse(
         page_count=rendered.page_count,
         pdf_base64=base64.b64encode(rendered.pdf_bytes).decode("ascii"),
@@ -1302,12 +1483,15 @@ def preview_template(
 
 
 def render_preview_raw(
-    definition: dict[str, Any], *, output_format: str
+    definition: dict[str, Any],
+    *,
+    output_format: str,
+    sample_data: dict[str, Any] | None = None,
 ) -> tuple[bytes, str]:
     tpl_def = validate_template_definition(definition)
-    sample_data = build_sample_invoice_data()
+    data = sample_data if sample_data is not None else build_sample_invoice_data()
     rendered = render_invoice_pdf(
-        tpl_def, sample_data, include_page1_png=(output_format == "png")
+        tpl_def, data, include_page1_png=(output_format == "png")
     )
     if output_format == "png":
         return (rendered.png_page1_bytes or b""), "image/png"

@@ -30,12 +30,53 @@ class _InvoiceTemplateDesignerScreenState
   bool _loadingPreview = false;
   String? _expandedSectionId;
   double _zoom = 1;
+  final TextEditingController _invoicePatternCtrl = TextEditingController();
+  final TextEditingController _creditNotePatternCtrl = TextEditingController();
+  final TextEditingController _invoiceNumberLabelCtrl = TextEditingController();
+  final Map<String, TextEditingController> _sectionLabelCtrls = {};
+  final Map<String, TextEditingController> _sectionTextCtrls = {};
 
   @override
   void dispose() {
     _previewDebouncer.dispose();
+    _invoicePatternCtrl.dispose();
+    _creditNotePatternCtrl.dispose();
+    _invoiceNumberLabelCtrl.dispose();
+    for (final ctrl in _sectionLabelCtrls.values) {
+      ctrl.dispose();
+    }
+    for (final ctrl in _sectionTextCtrls.values) {
+      ctrl.dispose();
+    }
     super.dispose();
   }
+
+  void _syncControllers(InvoiceTemplateDefinitionModel def) {
+    _draft = def;
+    _invoicePatternCtrl.text = def.invoicePattern;
+    _creditNotePatternCtrl.text = def.creditNotePattern;
+    _invoiceNumberLabelCtrl.text = def.labels['invoice_number'] ?? 'Invoice No.';
+    for (final sec in def.sections) {
+      _sectionLabelCtrls
+          .putIfAbsent(sec.id, TextEditingController.new)
+          .text = sec.label ?? '';
+      _sectionTextCtrls
+          .putIfAbsent(sec.id, TextEditingController.new)
+          .text = sec.text ?? '';
+    }
+  }
+
+  TextEditingController _labelCtrlFor(InvoiceSectionItem sec) =>
+      _sectionLabelCtrls.putIfAbsent(
+        sec.id,
+        () => TextEditingController(text: sec.label ?? ''),
+      );
+
+  TextEditingController _textCtrlFor(InvoiceSectionItem sec) =>
+      _sectionTextCtrls.putIfAbsent(
+        sec.id,
+        () => TextEditingController(text: sec.text ?? ''),
+      );
 
   void _updateDraft(InvoiceTemplateDefinitionModel next) {
     setState(() => _draft = next);
@@ -67,7 +108,9 @@ class _InvoiceTemplateDesignerScreenState
       loading: const KpiTileSkeleton(),
       onRetry: () => ref.invalidate(invoiceTemplatesProvider),
       data: (templates) {
-        _draft ??= templates.first;
+        if (_draft == null && templates.isNotEmpty) {
+          _syncControllers(templates.first);
+        }
         final def = _draft!;
 
         return Column(
@@ -149,13 +192,22 @@ class _InvoiceTemplateDesignerScreenState
                                 .resetInvoiceTemplateToDefault();
                             res.fold(
                               ok: (resetDef) {
+                                _syncControllers(resetDef);
                                 _updateDraft(resetDef);
+                                ref.invalidate(invoiceTemplatesProvider);
                                 AppToast.show(
                                   context,
                                   message: 'Reset draft to default template.',
                                 );
                               },
-                              err: (_) {},
+                              err: (f) {
+                                if (!context.mounted) return;
+                                AppToast.show(
+                                  context,
+                                  message: f.message,
+                                  tone: AppToastTone.danger,
+                                );
+                              },
                             );
                           },
                         ),
@@ -367,8 +419,7 @@ class _InvoiceTemplateDesignerScreenState
                       child: AppTextField(
                         label: 'Section heading label',
                         enabled: widget.canEdit,
-                        controller:
-                            TextEditingController(text: sec.label ?? ''),
+                        controller: _labelCtrlFor(sec),
                         onChanged: (v) => _replaceSection(
                           def,
                           sec.copyWith(label: v),
@@ -381,9 +432,7 @@ class _InvoiceTemplateDesignerScreenState
                       child: AppTextField(
                         label: 'Relabel "Invoice No."',
                         enabled: widget.canEdit,
-                        controller: TextEditingController(
-                          text: def.labels['invoice_number'] ?? 'Invoice No.',
-                        ),
+                        controller: _invoiceNumberLabelCtrl,
                         onChanged: (v) {
                           final labels = Map<String, String>.from(def.labels);
                           labels['invoice_number'] = v;
@@ -436,7 +485,7 @@ class _InvoiceTemplateDesignerScreenState
                     AppTextArea(
                       label: 'Section text',
                       enabled: widget.canEdit,
-                      controller: TextEditingController(text: sec.text ?? ''),
+                      controller: _textCtrlFor(sec),
                       onChanged: (v) => _replaceSection(
                         def,
                         sec.copyWith(text: v),
@@ -698,14 +747,14 @@ class _InvoiceTemplateDesignerScreenState
           AppTextField(
             label: 'Invoice numbering pattern',
             enabled: widget.canEdit,
-            controller: TextEditingController(text: def.invoicePattern),
+            controller: _invoicePatternCtrl,
             onChanged: (v) => _updateDraft(def.copyWith(invoicePattern: v)),
           ),
           SizedBox(height: s.sm),
           AppTextField(
             label: 'Credit note pattern',
             enabled: widget.canEdit,
-            controller: TextEditingController(text: def.creditNotePattern),
+            controller: _creditNotePatternCtrl,
             onChanged: (v) => _updateDraft(def.copyWith(creditNotePattern: v)),
           ),
         ],
@@ -765,7 +814,7 @@ class _InvoiceTemplateDesignerScreenState
                               .restoreInvoiceTemplateVersion(t.key, t.version);
                           res.fold(
                             ok: (restored) {
-                              setState(() => _draft = restored);
+                              setState(() => _syncControllers(restored));
                               ref.invalidate(invoiceTemplatesProvider);
                             },
                             err: (_) {},

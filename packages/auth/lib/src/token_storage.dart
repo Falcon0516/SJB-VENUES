@@ -24,25 +24,39 @@ abstract interface class TokenStorage {
 /// - Mobile/Desktop: `flutter_secure_storage` for both tokens.
 /// - Web: access token stays strictly in memory; refresh token uses guarded web storage.
 class SecureTokenStorage implements TokenStorage {
-  SecureTokenStorage({FlutterSecureStorage? secureStorage})
-      : _secureStorage = secureStorage ?? const FlutterSecureStorage();
+  SecureTokenStorage({
+    FlutterSecureStorage? secureStorage,
+    this.namespace = 'default',
+    @visibleForTesting bool? isWebOverride,
+  })  : _secureStorage = secureStorage ?? const FlutterSecureStorage(),
+        _isWebOverride = isWebOverride;
 
-  static const String _accessKey = 'sjb_access_token';
-  static const String _refreshKey = 'sjb_refresh_token';
-
+  final String namespace;
   final FlutterSecureStorage _secureStorage;
+  final bool? _isWebOverride;
   String? _inMemoryAccessToken;
+
+  bool get _isWeb => _isWebOverride ?? kIsWeb;
+
+  String get _accessKey => 'sjb_${namespace}_access_token';
+  String get _refreshKey => 'sjb_${namespace}_refresh_token';
+
+  @visibleForTesting
+  String get accessStorageKey => _accessKey;
+
+  @visibleForTesting
+  String get refreshStorageKey => _refreshKey;
 
   @override
   Future<String?> readAccessToken() async {
     if (_inMemoryAccessToken != null) return _inMemoryAccessToken;
-    if (kIsWeb) return null;
+    if (_isWeb) return null;
     return _inMemoryAccessToken = await _secureStorage.read(key: _accessKey);
   }
 
   @override
   Future<String?> readRefreshToken() async {
-    if (kIsWeb) {
+    if (_isWeb) {
       final prefs = await SharedPreferences.getInstance();
       return prefs.getString(_refreshKey);
     }
@@ -52,7 +66,7 @@ class SecureTokenStorage implements TokenStorage {
   @override
   Future<void> saveTokens(StoredTokens tokens) async {
     _inMemoryAccessToken = tokens.accessToken;
-    if (kIsWeb) {
+    if (_isWeb) {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_refreshKey, tokens.refreshToken);
       return;
@@ -64,7 +78,7 @@ class SecureTokenStorage implements TokenStorage {
   @override
   Future<void> clear() async {
     _inMemoryAccessToken = null;
-    if (kIsWeb) {
+    if (_isWeb) {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(_refreshKey);
       return;

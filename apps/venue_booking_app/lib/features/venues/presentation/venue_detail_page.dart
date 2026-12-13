@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:venue_booking_app/bootstrap/app_bootstrap.dart';
+import 'package:venue_booking_app/core/cms_text_utils.dart';
 import 'package:venue_booking_app/features/booking_flow/presentation/widgets/addon_detail_sheet.dart';
 import 'package:venue_booking_app/features/explore/presentation/explore_providers.dart';
 import 'package:venue_booking_app/features/splash/splash.dart';
@@ -812,6 +814,7 @@ void _showFacilityModal(BuildContext context, FacilityDto facility) {
   final c = context.colors;
   final s = context.space;
   final t = context.text;
+  final desc = facility.description?.trim();
   AppDialog.show<void>(
     context,
     icon: resolveVenueIconKey(facility.iconKey),
@@ -826,7 +829,9 @@ void _showFacilityModal(BuildContext context, FacilityDto facility) {
         ),
         SizedBox(height: s.sm),
         Text(
-          'Provided on-site with standard setup and technical handover prior to your booked window.',
+          (desc != null && desc.isNotEmpty)
+              ? desc
+              : 'Provided on-site with standard setup and technical handover prior to your booked window.',
           style: t.body.withColor(c.inkMuted),
         ),
       ],
@@ -1075,7 +1080,7 @@ class _VenueTabBody extends ConsumerWidget {
           useFakeApi: useFakeApi,
           onAddonChanged: onAddonChanged,
         ),
-      3 => _RulesTab(detail: bundle.detail),
+      3 => _RulesTab(bundle: bundle),
       _ => _ReviewsTab(
           slug: bundle.detail.summary.slug,
           ratingAvg: bundle.detail.summary.rating,
@@ -1741,16 +1746,24 @@ class _AddonsTab extends StatelessWidget {
   }
 }
 
-class _RulesTab extends StatelessWidget {
-  const _RulesTab({required this.detail});
+class _RulesTab extends ConsumerWidget {
+  const _RulesTab({required this.bundle});
 
-  final VenueDetailDto detail;
+  final VenueDetailBundle bundle;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final c = context.colors;
     final s = context.space;
     final t = context.text;
+    final detail = bundle.detail;
+    final overrideTiers = bundle.extras.cancellationOverrideTiers;
+    final settingsTiers =
+        ref.watch(publicSettingsProvider).valueOrNull?.cancellationTiers ??
+            const <Map<String, dynamic>>[];
+    final rawTiers =
+        overrideTiers.isNotEmpty ? overrideTiers : settingsTiers;
+    final tierRows = formatCancellationTierRows(rawTiers);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1794,20 +1807,30 @@ class _RulesTab extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  '7 days or more before start: 100% rental refund',
-                  style: t.body.semibold,
-                ),
-                SizedBox(height: s.xs),
-                Text(
-                  '48 hours to 7 days before start: 50% rental refund',
-                  style: t.body,
-                ),
-                SizedBox(height: s.xs),
-                Text(
-                  'Within 48 hours of start: no rental refund',
-                  style: t.body,
-                ),
+                if (tierRows.isNotEmpty)
+                  for (var i = 0; i < tierRows.length; i++) ...[
+                    Text(
+                      '${tierRows[i].window}: ${tierRows[i].refund}',
+                      style: i == 0 ? t.body.semibold : t.body,
+                    ),
+                    if (i < tierRows.length - 1) SizedBox(height: s.xs),
+                  ]
+                else ...[
+                  Text(
+                    '7 days or more before start: 100% rental refund',
+                    style: t.body.semibold,
+                  ),
+                  SizedBox(height: s.xs),
+                  Text(
+                    '48 hours to 7 days before start: 50% rental refund',
+                    style: t.body,
+                  ),
+                  SizedBox(height: s.xs),
+                  Text(
+                    'Within 48 hours of start: no rental refund',
+                    style: t.body,
+                  ),
+                ],
                 SizedBox(height: s.sm),
                 Text(
                   'Refundable security deposit (not taxed) is released after post-event inspection.',

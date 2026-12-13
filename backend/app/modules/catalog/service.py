@@ -549,6 +549,13 @@ async def update_addon(
             f"Add-on slug '{row.slug}' already exists.",
             status_code=status.HTTP_409_CONFLICT,
         ) from exc
+    await EntityPublishingService.sync_published_snapshot(
+        db,
+        entity_type="addon",
+        entity_id=str(row.id),
+        snapshot=_addon_snapshot(row),
+        actor=actor,
+    )
     out = AddonRead.model_validate(row)
     await audit_service.log(
         db,
@@ -562,7 +569,9 @@ async def update_addon(
         request_id=request_id,
     )
     await db.commit()
-    await invalidate_caches(redis, exact_keys=["catalog:addons"], prefixes=["venue:"])
+    await invalidate_caches(
+        redis, exact_keys=["catalog:addons"], prefixes=["venue:", "venues:list:"]
+    )
     return out
 
 

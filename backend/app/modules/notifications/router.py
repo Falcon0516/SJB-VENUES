@@ -12,7 +12,7 @@ from app.core.enums import ErrorCode, PermissionCode
 from app.core.errors import AppError
 from app.core.models.auth import User
 from app.core.pagination import CursorPage, PaginationParams
-from app.modules.auth.deps import get_current_user
+from app.modules.auth.deps import get_renter_user
 from app.modules.notifications import service
 from app.modules.notifications.schemas import (
     DeviceRead,
@@ -65,7 +65,7 @@ async def get_email_asset(filename: str) -> Response:
 async def list_my_notifications(
     unread_only: bool = Query(default=False),
     pagination: PaginationParams = Depends(),
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_renter_user),
     db: AsyncSession = Depends(get_db),
 ) -> CursorPage[NotificationLogRead]:
     """List authenticated user's in-app notifications."""
@@ -80,7 +80,7 @@ async def list_my_notifications(
 
 @me_router.get("/notifications/unread-count", response_model=NotificationUnreadCountResponse)
 async def get_my_unread_count(
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_renter_user),
     db: AsyncSession = Depends(get_db),
 ) -> NotificationUnreadCountResponse:
     count = await service.get_unread_count(db, user_id=user.id)
@@ -90,7 +90,7 @@ async def get_my_unread_count(
 @me_router.post("/notifications/{notification_id}/read", response_model=NotificationLogRead)
 async def mark_my_notification_read(
     notification_id: uuid.UUID,
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_renter_user),
     db: AsyncSession = Depends(get_db),
 ) -> NotificationLogRead:
     return await service.mark_notification_read(
@@ -100,7 +100,7 @@ async def mark_my_notification_read(
 
 @me_router.post("/notifications/read-all")
 async def mark_all_my_notifications_read(
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_renter_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, int]:
     updated = await service.mark_all_read(db, user_id=user.id)
@@ -109,7 +109,7 @@ async def mark_all_my_notifications_read(
 
 @me_router.get("/notification-preferences", response_model=NotificationPreferencesPayload)
 async def get_my_notification_preferences(
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_renter_user),
     db: AsyncSession = Depends(get_db),
 ) -> NotificationPreferencesPayload:
     return await service.get_preferences(db, user_id=user.id)
@@ -118,7 +118,7 @@ async def get_my_notification_preferences(
 @me_router.put("/notification-preferences", response_model=NotificationPreferencesPayload)
 async def update_my_notification_preferences(
     payload: NotificationPreferencesPayload,
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_renter_user),
     db: AsyncSession = Depends(get_db),
 ) -> NotificationPreferencesPayload:
     return await service.update_preferences(db, user_id=user.id, payload=payload)
@@ -127,7 +127,7 @@ async def update_my_notification_preferences(
 @me_router.post("/devices", response_model=list[DeviceRead])
 async def register_device_token(
     payload: DeviceRegisterRequest,
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_renter_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[DeviceRead]:
     """Register an FCM device token for push notifications."""
@@ -137,7 +137,7 @@ async def register_device_token(
 @me_router.delete("/devices/{token}", status_code=status.HTTP_204_NO_CONTENT)
 async def unregister_device_token(
     token: str,
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_renter_user),
     db: AsyncSession = Depends(get_db),
 ) -> None:
     await service.unregister_device(db, user_id=user.id, token=token)

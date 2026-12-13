@@ -205,12 +205,17 @@ class HttpAuthRepository implements AuthRepository {
 
   @override
   Future<Result<TokenSessionDto, AppFailure>> refreshSession(
-    String refreshToken,
-  ) =>
+    String refreshToken, {
+    String? appScope,
+  }) =>
       guardHttpCall(() async {
         final res = await _authDio.post<dynamic>(
           resolveV1Path(_authDio, '/auth/refresh'),
-          data: {'refresh_token': refreshToken},
+          data: {
+            'refresh_token': refreshToken,
+            if (appScope != null && appScope.trim().isNotEmpty)
+              'app_scope': appScope.trim(),
+          },
         );
         return _captureSession(res.data);
       });

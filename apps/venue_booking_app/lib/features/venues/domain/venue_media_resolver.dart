@@ -65,6 +65,12 @@ abstract final class VenueMediaResolver {
     return 'assets/venues/main_auditorium@card.webp';
   }
 
+  static bool _isRealUploadedUrl(String url) {
+    final trimmed = url.trim();
+    if (trimmed.isEmpty) return false;
+    return !trimmed.startsWith('asset://');
+  }
+
   /// Normalizes any `VenueMediaDto` URL into a loadable local `asset://` URL when
   /// pointing to non-bundled `_01/_02` or local host placeholders, preserving real
   /// live HTTP/HTTPS backend URLs when [useFakeApi] is false.
@@ -73,25 +79,29 @@ abstract final class VenueMediaResolver {
     required String venueSlug,
     required bool useFakeApi,
     String? category,
+    String? originBaseUrl,
   }) {
     final trimmed = rawUrl.trim();
     if (trimmed.isEmpty) {
       return 'asset://${resolveVenuePosterAsset(slug: venueSlug, category: category)}';
     }
+    final normalized =
+        (originBaseUrl != null && originBaseUrl.trim().isNotEmpty)
+            ? normalizeRemoteUrl(trimmed, originBaseUrl: originBaseUrl)
+            : trimmed;
     if (!useFakeApi &&
-        (trimmed.startsWith('http://') || trimmed.startsWith('https://')) &&
-        !trimmed.contains('localhost') &&
-        !trimmed.contains('127.0.0.1')) {
-      return trimmed;
+        (normalized.startsWith('http://') ||
+            normalized.startsWith('https://'))) {
+      return normalized;
     }
-    if (trimmed.startsWith('asset://')) {
-      final path = trimmed.substring('asset://'.length);
+    if (normalized.startsWith('asset://')) {
+      final path = normalized.substring('asset://'.length);
       if (path.contains('@card.webp') &&
           !RegExp(r'_\d{2}@card\.webp').hasMatch(path)) {
-        return trimmed;
+        return normalized;
       }
     }
-    return 'asset://${resolveVenuePosterAsset(slug: venueSlug, category: category, rawUrl: trimmed)}';
+    return 'asset://${resolveVenuePosterAsset(slug: venueSlug, category: category, rawUrl: normalized)}';
   }
 
   /// Builds a rich multi-photo swipeable gallery for venue cards and lightboxes.
@@ -106,9 +116,28 @@ abstract final class VenueMediaResolver {
     final out = <VenueMediaDto>[];
     final seenUrls = <String>{};
 
+    final hasRealBackendGallery = !useFakeApi &&
+        ((coverMedia != null &&
+                (_isRealUploadedUrl(coverMedia.cardUrl) ||
+                    _isRealUploadedUrl(coverMedia.heroUrl) ||
+                    _isRealUploadedUrl(coverMedia.fullUrl))) ||
+            media.any(
+              (m) =>
+                  m.kind == MediaKind.photo &&
+                  (_isRealUploadedUrl(m.cardUrl) ||
+                      _isRealUploadedUrl(m.heroUrl) ||
+                      _isRealUploadedUrl(m.fullUrl)),
+            ));
+
     void addItem(VenueMediaDto raw) {
+      final candidate = raw.cardUrl.isNotEmpty
+          ? raw.cardUrl
+          : (raw.heroUrl.isNotEmpty ? raw.heroUrl : raw.fullUrl);
+      if (hasRealBackendGallery && !_isRealUploadedUrl(candidate)) {
+        return;
+      }
       final url = resolveMediaUrl(
-        raw.cardUrl.isNotEmpty ? raw.cardUrl : raw.heroUrl,
+        candidate,
         venueSlug: slug,
         useFakeApi: useFakeApi,
         category: category,
@@ -118,7 +147,14 @@ abstract final class VenueMediaResolver {
         VenueMediaDto(
           id: raw.id,
           kind: raw.kind,
-          thumbUrl: url,
+          thumbUrl: raw.thumbUrl.isNotEmpty
+              ? resolveMediaUrl(
+                  raw.thumbUrl,
+                  venueSlug: slug,
+                  useFakeApi: useFakeApi,
+                  category: category,
+                )
+              : url,
           cardUrl: url,
           heroUrl: resolveMediaUrl(
             raw.heroUrl.isNotEmpty ? raw.heroUrl : url,
@@ -143,6 +179,10 @@ abstract final class VenueMediaResolver {
     if (coverMedia != null) addItem(coverMedia);
     for (final item in media) {
       if (item.kind == MediaKind.photo) addItem(item);
+    }
+
+    if (hasRealBackendGallery && out.isNotEmpty) {
+      return out;
     }
 
     // Ensure every venue card exposes >= 3 tactile architectural angles for
@@ -277,12 +317,13 @@ abstract final class VenueMediaResolver {
     };
   }
 
-  /// Returns an error-safe [ImageProvider] for [AppAvatar], ensuring local tests
-  /// and offline/localhost fake URLs never fire crashing `NetworkImage` fetches.
+  /// Returns an error-safe [ImageProvider] for [AppAvatar], supporting memory previews,
+  /// bundled assets, data URIs, and normalized local/remote URLs.
   static ImageProvider? resolveAvatarProvider({
     required bool useFakeApi,
     String? photoUrl,
     List<int>? memoryBytes,
+    String? originBaseUrl,
   }) {
     if (memoryBytes != null && memoryBytes.isNotEmpty) {
       return MemoryImage(
@@ -293,8 +334,12 @@ abstract final class VenueMediaResolver {
     }
     final raw = photoUrl?.trim();
     if (raw == null || raw.isEmpty) return null;
-    if (raw.startsWith('asset://')) {
-      final path = raw.substring('asset://'.length);
+    final normalized =
+        (originBaseUrl != null && originBaseUrl.trim().isNotEmpty)
+            ? normalizeRemoteUrl(raw, originBaseUrl: originBaseUrl)
+            : raw;
+    if (normalized.startsWith('asset://')) {
+      final path = normalized.substring('asset://'.length);
       if (path.startsWith('packages/design_system/')) {
         return AssetImage(
           path.substring('packages/design_system/'.length),
@@ -303,11 +348,20 @@ abstract final class VenueMediaResolver {
       }
       return AssetImage(path);
     }
-    if (!useFakeApi &&
-        (raw.startsWith('http://') || raw.startsWith('https://')) &&
-        !raw.contains('localhost') &&
-        !raw.contains('127.0.0.1')) {
-      return NetworkImage(raw);
+    if (normalized.startsWith('data:')) {
+      try {
+        final data = Uri.parse(normalized).data;
+        if (data != null) {
+          return MemoryImage(data.contentAsBytes());
+        }
+      } catch (_) {}
+    }
+    if (normalized.startsWith('http://') || normalized.startsWith('https://')) {
+      if (!useFakeApi ||
+          (!normalized.contains('localhost') &&
+              !normalized.contains('127.0.0.1'))) {
+        return NetworkImage(normalized);
+      }
     }
     return null;
   }

@@ -16,8 +16,9 @@ class PolicyViewerPage extends ConsumerWidget {
   final String policyKey;
 
   String get _title => switch (policyKey) {
-        'privacy' => 'Privacy notice',
-        'cancellation' => 'Cancellation & refund policy',
+        'privacy' || 'privacy_policy' => 'Privacy notice',
+        'cancellation' || 'cancellation_policy' => 'Cancellation & refund policy',
+        'faq' || 'faqs' => 'Frequently asked questions',
         _ => 'Venue booking terms',
       };
 
@@ -27,6 +28,18 @@ class PolicyViewerPage extends ConsumerWidget {
     final s = context.space;
     final t = context.text;
     final bodyAsync = ref.watch(policyDocumentProvider(policyKey));
+    final settings = ref.watch(publicSettingsProvider).valueOrNull;
+    final brandingName = settings?.branding?.institutionName?.trim() ?? '';
+    final settingsName = settings?.institutionName.trim() ?? '';
+    final instName = brandingName.isNotEmpty
+        ? brandingName
+        : (settingsName.isNotEmpty
+            ? settingsName
+            : 'SJB Institute of Technology');
+    final addr = settings?.branding?.address?.trim();
+    final subtitle = (addr != null && addr.isNotEmpty)
+        ? '$instName · $addr'
+        : '$instName · Kengeri, Bengaluru';
 
     return Scaffold(
       backgroundColor: c.ivory50,
@@ -39,7 +52,7 @@ class PolicyViewerPage extends ConsumerWidget {
               children: [
                 PageHeader(
                   title: _title,
-                  description: 'SJB Institute of Technology · Kengeri, Bengaluru',
+                  description: subtitle,
                   primaryAction: AppSecondaryButton(
                     label: 'Back',
                     leadingIcon: AppIcons.back,
