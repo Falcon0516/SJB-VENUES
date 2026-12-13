@@ -314,7 +314,15 @@ class _VenueDetailPageState extends ConsumerState<VenueDetailPage> {
                                       .contains('open ground') ||
                                   detail.summary.name
                                       .toLowerCase()
-                                      .contains('cricket'))
+                                      .contains('cricket') ||
+                                  detail.summary.slug == 'indoor-stadium' ||
+                                  detail.summary.category == 'sports' ||
+                                  detail.summary.name
+                                      .toLowerCase()
+                                      .contains('indoor') ||
+                                  detail.summary.name
+                                      .toLowerCase()
+                                      .contains('badminton'))
                                 HeroGalleryItem(
                                   id: detail.summary.name
                                           .toLowerCase()
@@ -331,7 +339,18 @@ class _VenueDetailPageState extends ConsumerState<VenueDetailPage> {
                                                   .toLowerCase()
                                                   .contains('cricket'))
                                           ? 'outdoor-360'
-                                          : 'csc-seminar-360'),
+                                          : ((detail.summary.slug ==
+                                                      'indoor-stadium' ||
+                                                  detail.summary.category ==
+                                                      'sports' ||
+                                                  detail.summary.name
+                                                      .toLowerCase()
+                                                      .contains('indoor') ||
+                                                  detail.summary.name
+                                                      .toLowerCase()
+                                                      .contains('badminton'))
+                                              ? 'indoor-stadium-360'
+                                              : 'csc-seminar-360')),
                                   caption: 'Click here to view in 360 degree',
                                   child: Stack(
                                     fit: StackFit.expand,
@@ -354,7 +373,21 @@ class _VenueDetailPageState extends ConsumerState<VenueDetailPage> {
                                                         .toLowerCase()
                                                         .contains('cricket'))
                                                 ? 'assets/open_ground_360/SJBIT_OpenGround02_full360/frames/frame_'
-                                                : 'assets/csc_seminar_360/sjbit_seminar_hall_full360/frames/frame_'),
+                                                : ((detail.summary.slug ==
+                                                            'indoor-stadium' ||
+                                                        detail.summary
+                                                                .category ==
+                                                            'sports' ||
+                                                        detail.summary.name
+                                                            .toLowerCase()
+                                                            .contains(
+                                                                'indoor') ||
+                                                        detail.summary.name
+                                                            .toLowerCase()
+                                                            .contains(
+                                                                'badminton'))
+                                                    ? 'assets/indoor_stadium_360/sjbit_indoor_badminton_full360_flutter/frames/frame_'
+                                                    : 'assets/csc_seminar_360/sjbit_seminar_hall_full360/frames/frame_')),
                                       ),
                                       Positioned(
                                         left: 12,
@@ -393,7 +426,21 @@ class _VenueDetailPageState extends ConsumerState<VenueDetailPage> {
                                                             .contains(
                                                                 'cricket'))
                                                     ? 'assets/open_ground_360/SJBIT_OpenGround02_full360/frames/frame_'
-                                                    : 'assets/csc_seminar_360/sjbit_seminar_hall_full360/frames/frame_');
+                                                    : ((detail.summary.slug ==
+                                                                'indoor-stadium' ||
+                                                            detail.summary
+                                                                    .category ==
+                                                                'sports' ||
+                                                            detail.summary.name
+                                                                .toLowerCase()
+                                                                .contains(
+                                                                    'indoor') ||
+                                                            detail.summary.name
+                                                                .toLowerCase()
+                                                                .contains(
+                                                                    'badminton'))
+                                                        ? 'assets/indoor_stadium_360/sjbit_indoor_badminton_full360_flutter/frames/frame_'
+                                                        : 'assets/csc_seminar_360/sjbit_seminar_hall_full360/frames/frame_'));
                                             Navigator.of(context).push(
                                               MaterialPageRoute<void>(
                                                 builder: (_) => Scaffold(
@@ -446,7 +493,21 @@ class _VenueDetailPageState extends ConsumerState<VenueDetailPage> {
                                                         .toLowerCase()
                                                         .contains('cricket'))
                                                 ? 'assets/open_ground_360/SJBIT_OpenGround02_full360/frames/frame_001.webp'
-                                                : 'assets/csc_seminar_360/sjbit_seminar_hall_full360/frames/frame_001.webp'),
+                                                : ((detail.summary.slug ==
+                                                            'indoor-stadium' ||
+                                                        detail.summary
+                                                                .category ==
+                                                            'sports' ||
+                                                        detail.summary.name
+                                                            .toLowerCase()
+                                                            .contains(
+                                                                'indoor') ||
+                                                        detail.summary.name
+                                                            .toLowerCase()
+                                                            .contains(
+                                                                'badminton'))
+                                                    ? 'assets/indoor_stadium_360/sjbit_indoor_badminton_full360_flutter/frames/frame_001.webp'
+                                                    : 'assets/csc_seminar_360/sjbit_seminar_hall_full360/frames/frame_001.webp')),
                                         fit: BoxFit.cover,
                                       ),
                                       Center(
