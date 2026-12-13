@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:api_client/api_client.dart';
@@ -27,6 +28,7 @@ class ProfileController extends Notifier<ProfileState> {
   ProfileService get _service => ref.read(profileServiceProvider);
   String? _lastSignedInUserId;
   bool _isSigningOut = false;
+  int _mutationSeq = 0;
 
   @override
   ProfileState build() {
@@ -106,10 +108,46 @@ class ProfileController extends Notifier<ProfileState> {
     overridesNotifier.state = overrides;
   }
 
+  Future<void> _syncAuthDraftOverrides(RenterProfileData synced) async {
+    final user = ref.read(authControllerProvider).user;
+    if (user == null || user.roleType != UserRoleType.renter) return;
+    final draft = RenterProfileDraft(
+      name: synced.name.trim().isNotEmpty ? synced.name.trim() : user.name,
+      renterType: synced.renterType,
+      organisationName: synced.organisationName.trim().isEmpty
+          ? null
+          : synced.organisationName.trim(),
+      profession:
+          synced.profession.trim().isEmpty ? null : synced.profession.trim(),
+      organisationDescription: synced.organisationDescription.trim().isEmpty
+          ? null
+          : synced.organisationDescription.trim(),
+      gstin: synced.gstin.trim().isEmpty ? null : synced.gstin.trim(),
+      billingAddress: synced.billingAddress.trim().isEmpty
+          ? null
+          : synced.billingAddress.trim(),
+      photoUrl: synced.avatarUrl,
+      bannerUrl: synced.customBannerUrl,
+      extraAnswers: synced.extraAnswers,
+    );
+    try {
+      await ref.read(sharedPreferencesProvider).setString(
+            'sjb_renter_profile_${user.id}',
+            jsonEncode(draft.toJson()),
+          );
+    } catch (_) {}
+    final current = Map<String, RenterProfileDraft>.from(
+      ref.read(renterProfileOverridesProvider),
+    );
+    current[user.id] = draft;
+    ref.read(renterProfileOverridesProvider.notifier).state = current;
+  }
+
   Future<void> loadAll() async {
     if (_isSigningOut) return;
     final auth = ref.read(authControllerProvider);
     final startedUserId = auth.isSignedIn ? auth.user?.id : null;
+    final startMutationSeq = _mutationSeq;
     final useFake = ref.read(apiConfigProvider).useFakeApi;
     final service = _service;
     if (auth.isSignedIn && !auth.isRenter) {
@@ -142,8 +180,15 @@ class ProfileController extends Notifier<ProfileState> {
       return;
     }
 
+    final keepMutatedProfile = _mutationSeq != startMutationSeq;
+    final nextProfile = keepMutatedProfile
+        ? state.profile
+        : (profileRes.getOrNull ?? state.profile);
+    if (!keepMutatedProfile && profileRes.getOrNull != null) {
+      await _syncAuthDraftOverrides(nextProfile);
+    }
     state = state.copyWith(
-      profile: profileRes.getOrNull ?? state.profile,
+      profile: nextProfile,
       documents: docsRes.getOrNull ?? state.documents,
       profileFormSchema: schemaRes.getOrNull ?? state.profileFormSchema,
       payments: paymentsRes.getOrNull ?? state.payments,
@@ -155,15 +200,24 @@ class ProfileController extends Notifier<ProfileState> {
   }
 
   Future<void> saveProfile(RenterProfileData next) async {
-    state = state.copyWith(profile: next, isSaving: true, clearError: true);
-    final res = await _service.saveRemoteProfile(next);
-    res.fold(
-      ok: (synced) => state = state.copyWith(profile: synced, isSaving: false),
-      err: (f) => state = state.copyWith(isSaving: false, error: f),
+    _mutationSeq++;
+    final fallbackName = ref.read(authControllerProvider).user?.name ?? '';
+    final effectiveName =
+        next.name.trim().isNotEmpty ? next.name.trim() : fallbackName.trim();
+    final sanitized = next.copyWith(name: effectiveName);
+    state = state.copyWith(profile: sanitized, isSaving: true, clearError: true);
+    final res = await _service.saveRemoteProfile(sanitized);
+    await res.fold(
+      ok: (synced) async {
+        await _syncAuthDraftOverrides(synced);
+        state = state.copyWith(profile: synced, isSaving: false);
+      },
+      err: (f) async => state = state.copyWith(isSaving: false, error: f),
     );
   }
 
   Future<void> setBannerStyle(ProfileBannerStyle style) async {
+    _mutationSeq++;
     final prev = ref.read(renterPreviewBytesProvider);
     ref.read(renterPreviewBytesProvider.notifier).state = (
       userId: prev.userId,
@@ -181,6 +235,7 @@ class ProfileController extends Notifier<ProfileState> {
     required Uint8List bytes,
     required String url,
   }) async {
+    _mutationSeq++;
     final userId = ref.read(authControllerProvider).user?.id;
     final currentPreview = ref.read(renterPreviewBytesProvider);
     ref.read(renterPreviewBytesProvider.notifier).state = (
@@ -197,6 +252,7 @@ class ProfileController extends Notifier<ProfileState> {
       profile: nextProfile,
     );
     await _service.saveLocalProfile(nextProfile, userId: userId);
+    await _syncAuthDraftOverrides(nextProfile);
   }
 
   Future<void> uploadBannerBytes(
@@ -204,6 +260,7 @@ class ProfileController extends Notifier<ProfileState> {
     String mime,
     Uint8List bytes,
   ) async {
+    _mutationSeq++;
     final userId = ref.read(authControllerProvider).user?.id;
     final prev = ref.read(renterPreviewBytesProvider);
     ref.read(renterPreviewBytesProvider.notifier).state = (
@@ -229,6 +286,7 @@ class ProfileController extends Notifier<ProfileState> {
     String mime,
     Uint8List bytes,
   ) async {
+    _mutationSeq++;
     final userId = ref.read(authControllerProvider).user?.id;
     final prev = ref.read(renterPreviewBytesProvider);
     ref.read(renterPreviewBytesProvider.notifier).state = (
@@ -249,10 +307,11 @@ class ProfileController extends Notifier<ProfileState> {
   }
 
   Future<void> updateExtraFields(Map<String, dynamic> extra) async {
+    _mutationSeq++;
     final remaining = Map<String, dynamic>.from(extra);
     String? takeString(String key) {
-      final val = remaining.remove(key)?.toString();
-      return val;
+      if (!remaining.containsKey(key)) return null;
+      return remaining.remove(key)?.toString();
     }
 
     final orgAlias1 = takeString('organisation');
@@ -261,8 +320,40 @@ class ProfileController extends Notifier<ProfileState> {
     final orgDescription = takeString('org_description');
     final gstin = takeString('gstin');
     final billingAddress = takeString('billing_address');
-    final photoUrl = takeString('photo_url');
-    final bannerUrl = takeString('banner_url');
+
+    final hasPhotoAlias = remaining.containsKey('photo_url') ||
+        remaining.containsKey('avatar_url') ||
+        remaining.containsKey('profile_photo');
+    final photoUrl = takeString('photo_url') ??
+        takeString('avatar_url') ??
+        takeString('profile_photo');
+
+    final hasBannerAlias = remaining.containsKey('banner_url') ||
+        remaining.containsKey('institution_banner') ||
+        remaining.containsKey('custom_banner_url');
+    final bannerUrl = takeString('banner_url') ??
+        takeString('institution_banner') ??
+        takeString('custom_banner_url');
+
+    final clearPhoto = hasPhotoAlias && (photoUrl == null || photoUrl.trim().isEmpty);
+    final clearBanner =
+        hasBannerAlias && (bannerUrl == null || bannerUrl.trim().isEmpty);
+
+    if (clearPhoto || clearBanner) {
+      final userId = ref.read(authControllerProvider).user?.id;
+      final prev = ref.read(renterPreviewBytesProvider);
+      ref.read(renterPreviewBytesProvider.notifier).state = (
+        userId: userId,
+        avatarBytes: clearPhoto ? null : prev.avatarBytes,
+        bannerBytes: clearBanner ? null : prev.bannerBytes,
+      );
+      if (clearPhoto || clearBanner) {
+        state = state.copyWith(
+          clearAvatarPreviewBytes: clearPhoto,
+          clearBannerPreviewBytes: clearBanner,
+        );
+      }
+    }
 
     final nextOrg = orgAlias1 ?? orgAlias2;
     final nextProfile = state.profile.copyWith(
@@ -272,12 +363,15 @@ class ProfileController extends Notifier<ProfileState> {
           orgDescription ?? state.profile.organisationDescription,
       gstin: gstin ?? state.profile.gstin,
       billingAddress: billingAddress ?? state.profile.billingAddress,
-      avatarUrl: (photoUrl != null && photoUrl.isNotEmpty)
-          ? photoUrl
+      avatarUrl: !clearPhoto && photoUrl != null && photoUrl.trim().isNotEmpty
+          ? photoUrl.trim()
           : state.profile.avatarUrl,
-      customBannerUrl: (bannerUrl != null && bannerUrl.isNotEmpty)
-          ? bannerUrl
-          : state.profile.customBannerUrl,
+      clearAvatar: clearPhoto,
+      customBannerUrl:
+          !clearBanner && bannerUrl != null && bannerUrl.trim().isNotEmpty
+              ? bannerUrl.trim()
+              : state.profile.customBannerUrl,
+      clearCustomBanner: clearBanner,
       extraAnswers: remaining,
     );
     await saveProfile(nextProfile);

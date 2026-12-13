@@ -1019,8 +1019,24 @@ async def delete_venue_media(
     if settings is not None:
         keys_to_delete.extend(_collect_variant_keys(media.url_variants, settings))
 
+    was_cover = bool(media.is_cover)
     before = venue_media_to_read(media).model_dump(mode="json")
     await db.execute(delete(VenueMedia).where(VenueMedia.id == media_id))
+    if was_cover:
+        replacement = (
+            await db.execute(
+                select(VenueMedia)
+                .where(
+                    VenueMedia.venue_id == venue_id,
+                    VenueMedia.kind == "photo",
+                    VenueMedia.archived_at.is_(None),
+                )
+                .order_by(VenueMedia.sort_order.asc(), VenueMedia.created_at.asc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if replacement is not None:
+            replacement.is_cover = True
     await audit_service.log(
         db,
         actor,

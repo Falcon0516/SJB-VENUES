@@ -221,6 +221,8 @@ class MediaUploadPicker extends StatefulWidget {
   const MediaUploadPicker({
     required this.onFilesPicked,
     this.allowDocuments = false,
+    this.allowMultiple = true,
+    this.acceptRasterOnly = false,
     this.label = 'Upload photo',
     this.subtitle = 'WebP, PNG, or JPEG up to 10 MB',
     this.onPickError,
@@ -230,6 +232,8 @@ class MediaUploadPicker extends StatefulWidget {
   final void Function(List<({String name, String mime, Uint8List bytes})> files)
       onFilesPicked;
   final bool allowDocuments;
+  final bool allowMultiple;
+  final bool acceptRasterOnly;
   final String label;
   final String subtitle;
   final void Function(String message)? onPickError;
@@ -239,7 +243,12 @@ class MediaUploadPicker extends StatefulWidget {
 }
 
 class _MediaUploadPickerState extends State<MediaUploadPicker> {
+  String? _inlineError;
+
   void _reportPickError(String message) {
+    if (mounted) {
+      setState(() => _inlineError = message);
+    }
     if (widget.onPickError != null) {
       widget.onPickError!(message);
       return;
@@ -253,6 +262,9 @@ class _MediaUploadPickerState extends State<MediaUploadPicker> {
   }
 
   Future<void> _pickFromCamera() async {
+    if (mounted && _inlineError != null) {
+      setState(() => _inlineError = null);
+    }
     try {
       final picker = ImagePicker();
       final file = await picker.pickImage(
@@ -269,7 +281,12 @@ class _MediaUploadPickerState extends State<MediaUploadPicker> {
       widget.onFilesPicked([
         (
           name: name,
-          mime: detectMimeTypeFromFileName(name),
+          mime: detectMimeTypeFromFileName(
+            name,
+            fallback: (file.mimeType?.isNotEmpty ?? false)
+                ? file.mimeType!
+                : 'image/jpeg',
+          ),
           bytes: bytes,
         ),
       ]);
@@ -281,15 +298,13 @@ class _MediaUploadPickerState extends State<MediaUploadPicker> {
   void _notifyCameraUnavailable() {
     const message =
         'Camera unavailable on this device. Choose Gallery or Files.';
-    if (widget.onPickError != null) {
-      widget.onPickError!(message);
-      return;
-    }
-    if (!mounted) return;
-    AppToast.show(context, message: message);
+    _reportPickError(message);
   }
 
   Future<void> _pickFromGallery() async {
+    if (mounted && _inlineError != null) {
+      setState(() => _inlineError = null);
+    }
     try {
       final picker = ImagePicker();
       final file = await picker.pickImage(
@@ -306,23 +321,31 @@ class _MediaUploadPickerState extends State<MediaUploadPicker> {
       widget.onFilesPicked([
         (
           name: name,
-          mime: detectMimeTypeFromFileName(name),
+          mime: detectMimeTypeFromFileName(
+            name,
+            fallback: (file.mimeType?.isNotEmpty ?? false)
+                ? file.mimeType!
+                : 'image/jpeg',
+          ),
           bytes: bytes,
         ),
       ]);
-    } on PlatformException catch (err) {
-      _reportPickError(err.message ?? 'Could not open photo library.');
+    } on PlatformException {
+      await _pickFile();
     } on MissingPluginException {
-      _reportPickError(
-        'Photo library unavailable here. Use Choose File instead.',
-      );
+      await _pickFile();
+    } on Exception {
+      await _pickFile();
     }
   }
 
   Future<void> _pickFile() async {
+    if (mounted && _inlineError != null) {
+      setState(() => _inlineError = null);
+    }
     try {
       final res = await FilePicker.platform.pickFiles(
-        allowMultiple: true,
+        allowMultiple: widget.allowMultiple,
         withData: true,
         type: FileType.custom,
         allowedExtensions: widget.allowDocuments
@@ -337,7 +360,9 @@ class _MediaUploadPickerState extends State<MediaUploadPicker> {
                 'doc',
                 'docx',
               ]
-            : const ['png', 'jpg', 'jpeg', 'webp', 'avif', 'svg'],
+            : widget.acceptRasterOnly
+                ? const ['png', 'jpg', 'jpeg', 'webp', 'avif']
+                : const ['png', 'jpg', 'jpeg', 'webp', 'avif', 'svg'],
       );
       if (res == null) return;
       final picked = <({String name, String mime, Uint8List bytes})>[];
@@ -426,6 +451,14 @@ class _MediaUploadPickerState extends State<MediaUploadPicker> {
               ),
             ],
           ),
+          if (_inlineError != null) ...[
+            SizedBox(height: s.sm),
+            Text(
+              _inlineError!,
+              style: t.caption.withColor(c.danger),
+              textAlign: TextAlign.center,
+            ),
+          ],
         ],
       ),
     );

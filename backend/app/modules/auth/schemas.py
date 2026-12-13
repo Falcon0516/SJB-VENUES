@@ -220,6 +220,7 @@ class ProfileRead(BaseModel):
 class ProfileUpdateRequest(BaseModel):
     full_name: str | None = Field(default=None, min_length=1, max_length=200)
     phone: str | None = Field(default=None, max_length=20)
+    renter_type: RenterType | None = None
     photo_url: str | None = Field(default=None, max_length=1000)
     banner_url: str | None = Field(default=None, max_length=1000)
     profession: str | None = Field(default=None, max_length=200)

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:api_client/api_client.dart';
+import 'package:api_client/src/http/http_common.dart';
 import 'package:core/core.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -1065,6 +1066,41 @@ void main() {
       expect(
         adminMultipart.publicUrl,
         'http://100.91.58.36:9000/public-media/venues/hero.webp',
+      );
+
+      final derivedDetail = mapVenueDetail(
+        {
+          'id': 'ven-2',
+          'slug': 'csc-seminar-hall',
+          'name': 'CSC Seminar Hall',
+          'category': 'seminar_hall',
+          'capacity': 120,
+          'media': [
+            {
+              'id': 'm-non-cover',
+              'kind': 'photo',
+              'url_variants': {
+                'card': 'https://sjb.example.com/public-media/workshop.webp',
+              },
+              'is_cover': false,
+              'sort_order': 0,
+            },
+            {
+              'id': 'm-cover',
+              'kind': 'photo',
+              'url_variants': {
+                'card': 'https://sjb.example.com/public-media/ohr.webp',
+              },
+              'is_cover': true,
+              'sort_order': 1,
+            },
+          ],
+        },
+      );
+      expect(derivedDetail.summary.coverMedia.id, 'm-cover');
+      expect(
+        derivedDetail.summary.coverMedia.cardUrl,
+        'https://sjb.example.com/public-media/ohr.webp',
       );
     });
   });

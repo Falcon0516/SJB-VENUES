@@ -219,6 +219,7 @@ class VenueDetailRead(BaseModel):
     sort_order: int
     video_url: str | None = None
     tour_360_url: str | None = None
+    cover_media: VenueMediaRead | None = None
     floorplan_media: VenueMediaRead | None = None
     media: list[VenueMediaRead] = Field(default_factory=list)
     facilities: list[VenueFacilityRead] = Field(default_factory=list)

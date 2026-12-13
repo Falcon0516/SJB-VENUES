@@ -361,3 +361,123 @@ async def test_invoice_branding_logo_and_signature_data_uri_embedding(
     assert "signature_data_uri" not in sample_missing
     pdf_missing, _ = render_preview_raw(defn_missing, output_format="pdf", sample_data=sample_missing)
     assert pdf_missing.startswith(b"%PDF-")
+
+
+async def test_venue_detail_cover_media_delete_promotes_cover_and_disables_http_cache(
+    api_client: AsyncClient,
+    seeded_db: AsyncSession,
+) -> None:
+    await run_seed_catalog(seeded_db)
+    headers = await _staff_headers(api_client)
+
+    csc_res = await api_client.get("/api/v1/venues/csc-seminar-hall")
+    assert csc_res.status_code == 200
+    assert "no-store" in csc_res.headers.get("cache-control", "")
+    venue_id = csc_res.json()["id"]
+
+    # Upload 2 photos: photo_1 (cover) and photo_2 (non-cover)
+    png_1 = io.BytesIO()
+    Image.new("RGB", (1280, 720), (30, 50, 80)).save(png_1, format="PNG")
+    png_2 = io.BytesIO()
+    Image.new("RGB", (1280, 720), (90, 60, 40)).save(png_2, format="PNG")
+
+    up1 = await api_client.post(
+        "/api/v1/admin/media/upload",
+        data={"purpose": "venue_photo", "venue_id": venue_id, "is_cover": "true", "caption": "Old cover"},
+        files={"file": ("old_cover.png", png_1.getvalue(), "image/png")},
+        headers=headers,
+    )
+    assert up1.status_code == 200, up1.text
+    id1 = up1.json()["venue_media"]["id"]
+
+    up2 = await api_client.post(
+        "/api/v1/admin/media/upload",
+        data={"purpose": "venue_photo", "venue_id": venue_id, "is_cover": "false", "caption": "New workshop"},
+        files={"file": ("workshop.png", png_2.getvalue(), "image/png")},
+        headers=headers,
+    )
+    assert up2.status_code == 200, up2.text
+    id2 = up2.json()["venue_media"]["id"]
+
+    detail_before = await api_client.get("/api/v1/venues/csc-seminar-hall")
+    assert detail_before.status_code == 200
+    assert detail_before.json()["cover_media"]["id"] == id1
+    assert detail_before.json()["media"][0]["id"] == id1
+
+    # Delete the cover photo -> id1 must be gone completely and id2 promoted to cover
+    del_resp = await api_client.delete(
+        f"/api/v1/admin/venues/{venue_id}/media/{id1}",
+        headers=headers,
+    )
+    assert del_resp.status_code == 200, del_resp.text
+
+    detail_after = await api_client.get("/api/v1/venues/csc-seminar-hall")
+    assert detail_after.status_code == 200
+    after_ids = [m["id"] for m in detail_after.json()["media"]]
+    assert id1 not in after_ids
+    assert detail_after.json()["cover_media"]["id"] == id2
+    assert detail_after.json()["media"][0]["id"] == id2
+
+    list_after = await api_client.get("/api/v1/venues")
+    assert list_after.status_code == 200
+    csc_summary = next(v for v in list_after.json()["items"] if v["slug"] == "csc-seminar-hall")
+    assert csc_summary["cover_media"]["id"] == id2
+
+
+async def test_renter_profile_media_min_dimensions_and_renter_type_update(
+    api_client: AsyncClient,
+    seeded_db: AsyncSession,
+) -> None:
+    _ = seeded_db
+    otp_req = await api_client.post(
+        "/api/v1/auth/email/request-otp",
+        json={"email": "akshay.test@example.com"},
+    )
+    assert otp_req.status_code == 200
+
+    # Verify with email directly via dev OTP helper? Use seed renter user via login
+    login_resp = await api_client.post(
+        "/api/v1/auth/login",
+        json={"identifier": "renter.org@example.com", "password": "SjbRenter@2026!"},
+    )
+    assert login_resp.status_code == 200, login_resp.text
+    token = login_resp.json()["access_token"]
+    renter_headers = {"Authorization": f"Bearer {token}"}
+
+    # Upload a compact 96x96 profile photo and 160x160 banner (previously rejected under 128/320)
+    small_avatar = io.BytesIO()
+    Image.new("RGBA", (96, 96), (20, 40, 80, 255)).save(small_avatar, format="PNG")
+    up_avatar = await api_client.post(
+        "/api/v1/me/media/upload",
+        data={"purpose": "profile_photo"},
+        files={"file": ("avatar.png", small_avatar.getvalue(), "image/png")},
+        headers=renter_headers,
+    )
+    assert up_avatar.status_code == 200, up_avatar.text
+
+    small_banner = io.BytesIO()
+    Image.new("RGBA", (160, 120), (40, 80, 120, 255)).save(small_banner, format="PNG")
+    up_banner = await api_client.post(
+        "/api/v1/me/media/upload",
+        data={"purpose": "institution_banner"},
+        files={"file": ("banner.png", small_banner.getvalue(), "image/png")},
+        headers=renter_headers,
+    )
+    assert up_banner.status_code == 200, up_banner.text
+
+    patch_resp = await api_client.patch(
+        "/api/v1/me/profile",
+        json={
+            "renter_type": "external_individual",
+            "organisation": "Akshay Robotics Lab",
+            "profession": "Founder",
+            "extra": {"website_url": "https://akshay.example.org"},
+        },
+        headers=renter_headers,
+    )
+    assert patch_resp.status_code == 200, patch_resp.text
+    prof = patch_resp.json()
+    assert prof["renter_type"] == "external_individual"
+    assert prof["organisation"] == "Akshay Robotics Lab"
+    assert prof["profession"] == "Founder"
+    assert prof["extra"]["website_url"] == "https://akshay.example.org"

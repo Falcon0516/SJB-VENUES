@@ -230,6 +230,8 @@ class HostAwareUrlRewriteMiddleware(BaseHTTPMiddleware):
         for k, v in response.headers.items():
             if k.lower() not in {"content-length", "content-type"}:
                 new_response.headers.append(k, v)
+        if "cache-control" not in new_response.headers:
+            new_response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
         return new_response
 
 

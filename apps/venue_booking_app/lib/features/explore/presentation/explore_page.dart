@@ -18,6 +18,7 @@ import 'package:venue_booking_app/features/explore/presentation/widgets/explore_
 import 'package:venue_booking_app/features/profile/controllers/profile_controller.dart';
 import 'package:venue_booking_app/features/splash/splash.dart';
 import 'package:venue_booking_app/features/venues/domain/venue_media_resolver.dart';
+import 'package:venue_booking_app/features/venues/presentation/venue_detail_providers.dart';
 import 'package:venue_booking_app/l10n/app_localizations.dart';
 
 class ExplorePage extends ConsumerStatefulWidget {
@@ -612,6 +613,7 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
   }
 
   void _openVenue(String slug, ExploreFilterState filter) {
+    ref.invalidate(venueDetailProvider(slug));
     final qp = <String, String>{};
     if (filter.selectedDate != null) {
       final d = filter.selectedDate!;

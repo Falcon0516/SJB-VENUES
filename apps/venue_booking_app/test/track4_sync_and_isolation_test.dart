@@ -952,5 +952,49 @@ void main() {
         findsOneWidget,
       );
     });
+
+    test(
+      'VenueMediaResolver ignores .local placeholders and puts isCover photo first',
+      () {
+        final gallery = VenueMediaResolver.buildVenueGallery(
+          slug: 'csc-seminar-hall',
+          name: 'CSC Seminar Hall',
+          useFakeApi: false,
+          coverMedia: const VenueMediaDto(
+            id: 'fallback-csc',
+            kind: MediaKind.photo,
+            thumbUrl: 'https://assets.local/venues/csc_seminar_01@card.webp',
+            cardUrl: 'https://assets.local/venues/csc_seminar_01@card.webp',
+            heroUrl: 'https://assets.local/venues/csc_seminar_01.webp',
+            fullUrl: 'https://assets.local/venues/csc_seminar_01.webp',
+            blurhash: '',
+            isCover: true,
+          ),
+          media: const [
+            VenueMediaDto(
+              id: 'm1',
+              kind: MediaKind.photo,
+              thumbUrl: 'https://sjb.example.com/public-media/workshop.webp',
+              cardUrl: 'https://sjb.example.com/public-media/workshop.webp',
+              heroUrl: 'https://sjb.example.com/public-media/workshop.webp',
+              fullUrl: 'https://sjb.example.com/public-media/workshop.webp',
+              blurhash: '',
+            ),
+            VenueMediaDto(
+              id: 'm2',
+              kind: MediaKind.photo,
+              thumbUrl: 'https://sjb.example.com/public-media/ohr.webp',
+              cardUrl: 'https://sjb.example.com/public-media/ohr.webp',
+              heroUrl: 'https://sjb.example.com/public-media/ohr.webp',
+              fullUrl: 'https://sjb.example.com/public-media/ohr.webp',
+              blurhash: '',
+              sortOrder: 1,
+              isCover: true,
+            ),
+          ],
+        );
+        expect(gallery.map((g) => g.id).toList(), ['m2', 'm1']);
+      },
+    );
   });
 }

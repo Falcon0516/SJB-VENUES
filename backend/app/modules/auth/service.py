@@ -1108,6 +1108,14 @@ async def update_my_profile(
                 )
         user.phone = new_phone
 
+    if (
+        "renter_type" in data
+        and data["renter_type"] is not None
+        and user.role_type == UserRoleType.RENTER.value
+    ):
+        rt = data["renter_type"]
+        user.renter_type = rt.value if hasattr(rt, "value") else str(rt)
+
     for field in (
         "photo_url",
         "banner_url",
@@ -1207,7 +1215,7 @@ async def _process_and_save_me_media(
             details={"size_bytes": len(raw_bytes), "max_bytes": MAX_ME_MEDIA_BYTES},
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
         )
-    min_side = 128 if purpose == "profile_photo" else 320
+    min_side = 64 if purpose == "profile_photo" else 128
     processed = await process_image_to_storage(
         raw_bytes,
         prefix_key=f"media/users/{user.id}/{purpose}",

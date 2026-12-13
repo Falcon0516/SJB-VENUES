@@ -67,8 +67,12 @@ abstract final class VenueMediaResolver {
 
   static bool _isRealUploadedUrl(String url) {
     final trimmed = url.trim();
-    if (trimmed.isEmpty) return false;
-    return !trimmed.startsWith('asset://');
+    if (trimmed.isEmpty || trimmed.startsWith('asset://')) return false;
+    final uri = Uri.tryParse(trimmed);
+    if (uri != null && uri.host.toLowerCase() == 'assets.local') {
+      return false;
+    }
+    return true;
   }
 
   /// Normalizes any `VenueMediaDto` URL into a loadable local `asset://` URL when
@@ -174,6 +178,25 @@ abstract final class VenueMediaResolver {
           isCover: raw.isCover,
         ),
       );
+    }
+
+    if (hasRealBackendGallery) {
+      if (coverMedia != null && coverMedia.kind == MediaKind.photo) {
+        addItem(coverMedia);
+      }
+      for (final item in media) {
+        if (item.kind == MediaKind.photo && item.isCover) {
+          addItem(item);
+        }
+      }
+      for (final item in media) {
+        if (item.kind == MediaKind.photo) {
+          addItem(item);
+        }
+      }
+      if (out.isNotEmpty) {
+        return out;
+      }
     }
 
     if (coverMedia != null) addItem(coverMedia);

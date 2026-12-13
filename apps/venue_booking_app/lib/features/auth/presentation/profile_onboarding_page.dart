@@ -113,8 +113,12 @@ class _ProfileOnboardingPageState extends ConsumerState<ProfileOnboardingPage> {
       organisationDescription: nonEmpty(_dynamicAnswers['org_description']),
       gstin: nonEmpty(rawGstin),
       billingAddress: nonEmpty(_dynamicAnswers['billing_address']),
-      photoUrl: nonEmpty(_dynamicAnswers['photo_url']),
-      bannerUrl: nonEmpty(_dynamicAnswers['banner_url']),
+      photoUrl: nonEmpty(_dynamicAnswers['photo_url']) ??
+          nonEmpty(_dynamicAnswers['avatar_url']) ??
+          nonEmpty(_dynamicAnswers['profile_photo']),
+      bannerUrl: nonEmpty(_dynamicAnswers['banner_url']) ??
+          nonEmpty(_dynamicAnswers['institution_banner']) ??
+          nonEmpty(_dynamicAnswers['custom_banner_url']),
       extraAnswers: _dynamicAnswers,
     );
 
@@ -133,21 +137,48 @@ class _ProfileOnboardingPageState extends ConsumerState<ProfileOnboardingPage> {
   }
 
   Future<String?> _pickImage(DynamicFormField field) async {
-    final picked = await AppBottomSheet.show<
+    final completer =
+        Completer<({String name, String mime, Uint8List bytes})?>();
+    final sheetFuture = AppBottomSheet.show<
         ({String name, String mime, Uint8List bytes})?>(
       context,
       title: field.label,
       subtitle: 'Take a photo or choose an image from your device.',
+      onClose: () {
+        if (!completer.isCompleted) completer.complete(null);
+      },
       child: Builder(
         builder: (sheetCtx) => MediaUploadPicker(
           label: 'Select image',
+          allowMultiple: false,
+          acceptRasterOnly: true,
+          subtitle: 'PNG, JPEG, WebP, or AVIF up to 10 MB',
           onFilesPicked: (files) {
-            Navigator.of(sheetCtx).pop(files.isEmpty ? null : files.first);
+            final picked = files.isEmpty ? null : files.first;
+            if (!completer.isCompleted) {
+              completer.complete(picked);
+            }
+            if (sheetCtx.mounted && Navigator.of(sheetCtx).canPop()) {
+              Navigator.of(sheetCtx).pop(picked);
+            }
           },
         ),
       ),
     );
+    final sheetResult = await sheetFuture;
+    if (!completer.isCompleted) {
+      completer.complete(sheetResult);
+    }
+    final picked = await completer.future;
     if (picked == null || !mounted) return null;
+    if (picked.bytes.length > 10 * 1024 * 1024) {
+      AppToast.show(
+        context,
+        message: '${picked.name} exceeds the 10 MB image upload limit.',
+        tone: AppToastTone.danger,
+      );
+      return null;
+    }
 
     final isBanner = field.key.contains('banner');
     final purpose = isBanner ? 'institution_banner' : 'profile_photo';

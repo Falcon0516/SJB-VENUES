@@ -99,6 +99,7 @@ class RenterProfileData {
     String? customBannerUrl,
     bool clearCustomBanner = false,
     String? avatarUrl,
+    bool clearAvatar = false,
     Map<String, dynamic>? extraAnswers,
   }) {
     return RenterProfileData(
@@ -117,7 +118,7 @@ class RenterProfileData {
       customBannerUrl: clearCustomBanner
           ? null
           : (customBannerUrl ?? this.customBannerUrl),
-      avatarUrl: avatarUrl ?? this.avatarUrl,
+      avatarUrl: clearAvatar ? null : (avatarUrl ?? this.avatarUrl),
       extraAnswers: extraAnswers ?? this.extraAnswers,
     );
   }
@@ -285,6 +286,7 @@ class ProfileState {
     List<PaymentHistoryEntry>? payments,
     List<CmsPolicyDocument>? policies,
     Uint8List? avatarPreviewBytes,
+    bool clearAvatarPreviewBytes = false,
     Uint8List? bannerPreviewBytes,
     bool clearBannerPreviewBytes = false,
     bool? isLoading,
@@ -300,7 +302,9 @@ class ProfileState {
       documents: documents ?? this.documents,
       payments: payments ?? this.payments,
       policies: policies ?? this.policies,
-      avatarPreviewBytes: avatarPreviewBytes ?? this.avatarPreviewBytes,
+      avatarPreviewBytes: clearAvatarPreviewBytes
+          ? null
+          : (avatarPreviewBytes ?? this.avatarPreviewBytes),
       bannerPreviewBytes: clearBannerPreviewBytes
           ? null
           : (bannerPreviewBytes ?? this.bannerPreviewBytes),

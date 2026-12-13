@@ -123,6 +123,9 @@ class _VenueMediaManagerPanelState
     setState(() => _uploading = false);
     if (added.isNotEmpty) {
       widget.onChanged([...widget.media, ...added]);
+      if (widget.venueId != null && widget.venueId!.isNotEmpty) {
+        ref.invalidate(adminVenuesProvider);
+      }
       AppToast.show(
         context,
         message: 'Uploaded ${added.length} media file(s).',
@@ -168,6 +171,9 @@ class _VenueMediaManagerPanelState
         ok: (created) {
           _linkUrlCtrl.clear();
           widget.onChanged([...widget.media, created]);
+          if (widget.venueId != null && widget.venueId!.isNotEmpty) {
+            ref.invalidate(adminVenuesProvider);
+          }
           AppToast.show(
             context,
             message: 'Attached external media link.',
@@ -287,6 +293,7 @@ class _VenueMediaManagerPanelState
             for (final m in widget.media)
               if (m.id == updated.id) updated else m,
           ]);
+          ref.invalidate(adminVenuesProvider);
         },
         err: (err) {
           setState(() => _errorBanner = err.message);
@@ -419,13 +426,29 @@ class _VenueMediaManagerPanelState
                 for (var i = 0; i < list.length; i++)
                   list[i].copyWith(sortOrder: i + 1),
               ];
-              widget.onChanged(updated);
               if (widget.venueId != null && widget.venueId!.isNotEmpty) {
-                await ref.read(adminRepositoryProvider).reorderVenueMedia(
+                final res = await ref.read(adminRepositoryProvider).reorderVenueMedia(
                       venueId: widget.venueId!,
                       mediaIds: [for (final m in updated) m.id],
                     );
+                if (!context.mounted) return;
+                res.fold(
+                  ok: (_) {
+                    widget.onChanged(updated);
+                    ref.invalidate(adminVenuesProvider);
+                  },
+                  err: (err) {
+                    setState(() => _errorBanner = err.message);
+                    AppToast.show(
+                      context,
+                      message: err.message,
+                      tone: AppToastTone.danger,
+                    );
+                  },
+                );
+                return;
               }
+              widget.onChanged(updated);
             },
             itemBuilder: (context, index) {
               final item = widget.media[index];
@@ -528,19 +551,41 @@ class _VenueMediaManagerPanelState
                         AppTextButton(
                           label: 'Set cover',
                           onPressed: () async {
-                            widget.onChanged([
+                            final nextMedia = [
                               for (final m in widget.media)
                                 m.copyWith(isCover: m.id == item.id),
-                            ]);
+                            ];
                             if (widget.venueId != null &&
                                 widget.venueId!.isNotEmpty) {
-                              await ref
+                              final res = await ref
                                   .read(adminRepositoryProvider)
                                   .setVenueCoverMedia(
                                     venueId: widget.venueId!,
                                     mediaId: item.id,
                                   );
+                              if (!context.mounted) return;
+                              res.fold(
+                                ok: (_) {
+                                  widget.onChanged(nextMedia);
+                                  ref.invalidate(adminVenuesProvider);
+                                  AppToast.show(
+                                    context,
+                                    message: 'Cover photo updated.',
+                                    tone: AppToastTone.success,
+                                  );
+                                },
+                                err: (err) {
+                                  setState(() => _errorBanner = err.message);
+                                  AppToast.show(
+                                    context,
+                                    message: err.message,
+                                    tone: AppToastTone.danger,
+                                  );
+                                },
+                              );
+                              return;
                             }
+                            widget.onChanged(nextMedia);
                           },
                         ),
                       AppIconButton(
@@ -557,25 +602,60 @@ class _VenueMediaManagerPanelState
                             context,
                             title: 'Remove this media item?',
                             consequenceText:
-                                'It will be removed from the venue gallery after publishing.',
+                                'It will be removed immediately from this venue gallery and public view.',
                             confirmLabel: 'Remove',
                             destructive: true,
                           );
-                          if (!ok) return;
+                          if (!ok || !context.mounted) return;
+                          final remaining = widget.media
+                              .where((m) => m.id != item.id)
+                              .toList();
+                          final promotedId = item.isCover
+                              ? remaining
+                                  .where((m) => m.kind == MediaKind.photo)
+                                  .firstOrNull
+                                  ?.id
+                              : null;
+                          final nextMedia = promotedId == null
+                              ? remaining
+                              : [
+                                  for (final m in remaining)
+                                    if (m.id == promotedId)
+                                      m.copyWith(isCover: true)
+                                    else
+                                      m,
+                                ];
                           if (widget.venueId != null &&
                               widget.venueId!.isNotEmpty) {
-                            await ref
+                            final res = await ref
                                 .read(adminRepositoryProvider)
                                 .deleteVenueMedia(
                                   venueId: widget.venueId!,
                                   mediaId: item.id,
                                 );
+                            if (!context.mounted) return;
+                            res.fold(
+                              ok: (_) {
+                                widget.onChanged(nextMedia);
+                                ref.invalidate(adminVenuesProvider);
+                                AppToast.show(
+                                  context,
+                                  message: 'Media item removed.',
+                                  tone: AppToastTone.success,
+                                );
+                              },
+                              err: (err) {
+                                setState(() => _errorBanner = err.message);
+                                AppToast.show(
+                                  context,
+                                  message: err.message,
+                                  tone: AppToastTone.danger,
+                                );
+                              },
+                            );
+                            return;
                           }
-                          widget.onChanged(
-                            widget.media
-                                .where((m) => m.id != item.id)
-                                .toList(),
-                          );
+                          widget.onChanged(nextMedia);
                         },
                       ),
                     ],

@@ -353,7 +353,11 @@ async def list_public_venues(
                 continue
 
         v_media = media_map.get(v.id, [])
-        cover = next((m for m in v_media if m.is_cover), v_media[0] if v_media else None)
+        photo_media = [m for m in v_media if m.kind == "photo"]
+        cover = next(
+            (m for m in photo_media if m.is_cover),
+            photo_media[0] if photo_media else None,
+        )
         pub_meta = await _get_venue_published_meta(db, v.id)
         rating_avg, review_count = rating_map.get(v.id, (None, 0))
         summaries.append(
@@ -464,6 +468,13 @@ async def _serialize_venue_detail(
         )
 
     media_reads = [venue_media_to_read(m) for m in media_rows]
+    photo_reads = [m for m in media_reads if m.kind == "photo"]
+    cover_media = next(
+        (m for m in photo_reads if m.is_cover),
+        photo_reads[0] if photo_reads else None,
+    )
+    if cover_media is not None:
+        media_reads = [cover_media, *[m for m in media_reads if m.id != cover_media.id]]
     floorplan = next((m for m in media_reads if m.kind == "floorplan"), None)
     video_media = next((m for m in media_reads if m.kind == "video"), None)
     tour_media = next((m for m in media_reads if m.kind == "360"), None)
@@ -498,6 +509,7 @@ async def _serialize_venue_detail(
         sort_order=int(pub_meta.get("sort_order", venue.sort_order)),
         video_url=video_url,
         tour_360_url=tour_360_url,
+        cover_media=cover_media,
         floorplan_media=floorplan,
         media=media_reads,
         facilities=[
@@ -1477,7 +1489,11 @@ async def list_favourites(db: AsyncSession, *, user: User) -> list[VenueSummaryR
     out: list[VenueSummaryRead] = []
     for v in venues:
         v_media = media_map.get(v.id, [])
-        cover = next((m for m in v_media if m.is_cover), v_media[0] if v_media else None)
+        photo_media = [m for m in v_media if m.kind == "photo"]
+        cover = next(
+            (m for m in photo_media if m.is_cover),
+            photo_media[0] if photo_media else None,
+        )
         r_avg, r_cnt = rating_map.get(v.id, (None, 0))
         out.append(
             VenueSummaryRead(

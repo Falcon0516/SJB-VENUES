@@ -35,19 +35,63 @@ class ProfilePage extends ConsumerWidget {
   final VoidCallback onOpenHelp;
   final VoidCallback onSignedOut;
 
-  Future<void> _pickAvatar(BuildContext context, WidgetRef ref) async {
-    final picked = await AppBottomSheet.show<
+  Future<({String name, String mime, Uint8List bytes})?> _pickSingleImage(
+    BuildContext context, {
+    required String title,
+    required String pickerLabel,
+    String? subtitle,
+  }) async {
+    final completer = Completer<({String name, String mime, Uint8List bytes})?>();
+    final sheetFuture = AppBottomSheet.show<
         ({String name, String mime, Uint8List bytes})?>(
       context,
-      title: 'Update profile photo',
+      title: title,
+      subtitle: subtitle,
+      onClose: () {
+        if (!completer.isCompleted) completer.complete(null);
+      },
       child: Builder(
         builder: (sheetCtx) => MediaUploadPicker(
-          label: 'Choose photo',
+          label: pickerLabel,
+          allowMultiple: false,
+          acceptRasterOnly: true,
+          subtitle: 'PNG, JPEG, WebP, or AVIF up to 10 MB',
           onFilesPicked: (files) {
-            Navigator.of(sheetCtx).pop(files.isEmpty ? null : files.first);
+            final picked = files.isEmpty ? null : files.first;
+            if (!completer.isCompleted) {
+              completer.complete(picked);
+            }
+            if (sheetCtx.mounted && Navigator.of(sheetCtx).canPop()) {
+              Navigator.of(sheetCtx).pop(picked);
+            }
           },
         ),
       ),
+    );
+    final sheetResult = await sheetFuture;
+    if (!completer.isCompleted) {
+      completer.complete(sheetResult);
+    }
+    final picked = await completer.future;
+    if (picked == null) return null;
+    if (picked.bytes.length > 10 * 1024 * 1024) {
+      if (context.mounted) {
+        AppToast.show(
+          context,
+          message: '${picked.name} exceeds the 10 MB image upload limit.',
+          tone: AppToastTone.danger,
+        );
+      }
+      return null;
+    }
+    return picked;
+  }
+
+  Future<void> _pickAvatar(BuildContext context, WidgetRef ref) async {
+    final picked = await _pickSingleImage(
+      context,
+      title: 'Update profile photo',
+      pickerLabel: 'Choose photo',
     );
     if (picked == null) return;
     await ref
@@ -60,18 +104,10 @@ class ProfilePage extends ConsumerWidget {
   }
 
   Future<void> _pickBanner(BuildContext context, WidgetRef ref) async {
-    final picked = await AppBottomSheet.show<
-        ({String name, String mime, Uint8List bytes})?>(
+    final picked = await _pickSingleImage(
       context,
       title: 'Upload profile banner',
-      child: Builder(
-        builder: (sheetCtx) => MediaUploadPicker(
-          label: 'Choose banner image',
-          onFilesPicked: (files) {
-            Navigator.of(sheetCtx).pop(files.isEmpty ? null : files.first);
-          },
-        ),
-      ),
+      pickerLabel: 'Choose banner image',
     );
     if (picked == null) return;
     await ref
@@ -88,19 +124,11 @@ class ProfilePage extends ConsumerWidget {
     WidgetRef ref,
     DynamicFormField field,
   ) async {
-    final picked = await AppBottomSheet.show<
-        ({String name, String mime, Uint8List bytes})?>(
+    final picked = await _pickSingleImage(
       context,
       title: field.label,
       subtitle: 'Take a photo or choose an image from your device.',
-      child: Builder(
-        builder: (sheetCtx) => MediaUploadPicker(
-          label: 'Select image',
-          onFilesPicked: (files) {
-            Navigator.of(sheetCtx).pop(files.isEmpty ? null : files.first);
-          },
-        ),
-      ),
+      pickerLabel: 'Select image',
     );
     if (picked == null) return null;
 
@@ -121,6 +149,15 @@ class ProfilePage extends ConsumerWidget {
               bytes: picked.bytes,
               url: url,
             );
+        if (context.mounted) {
+          AppToast.show(
+            context,
+            message: isBanner
+                ? 'Institution banner uploaded.'
+                : 'Profile photo uploaded.',
+            tone: AppToastTone.success,
+          );
+        }
         return url;
       },
       err: (failure) async {
@@ -354,18 +391,29 @@ class ProfilePage extends ConsumerWidget {
                 schema: state.profileFormSchema!,
                 answers: {
                   ...profile.extraAnswers,
-                  'organisation': profile.organisationName,
-                  'organisation_name': profile.organisationName,
-                  'profession': profile.profession,
-                  'org_description': profile.organisationDescription,
-                  'gstin': profile.gstin,
+                  if (profile.organisationName.isNotEmpty) ...{
+                    'organisation': profile.organisationName,
+                    'organisation_name': profile.organisationName,
+                  },
+                  if (profile.profession.isNotEmpty)
+                    'profession': profile.profession,
+                  if (profile.organisationDescription.isNotEmpty)
+                    'org_description': profile.organisationDescription,
+                  if (profile.gstin.isNotEmpty) 'gstin': profile.gstin,
                   if (profile.billingAddress.isNotEmpty)
                     'billing_address': profile.billingAddress,
-                  if (profile.avatarUrl != null && profile.avatarUrl!.isNotEmpty)
+                  if (profile.avatarUrl != null &&
+                      profile.avatarUrl!.isNotEmpty) ...{
                     'photo_url': profile.avatarUrl,
+                    'avatar_url': profile.avatarUrl,
+                    'profile_photo': profile.avatarUrl,
+                  },
                   if (profile.customBannerUrl != null &&
-                      profile.customBannerUrl!.isNotEmpty)
+                      profile.customBannerUrl!.isNotEmpty) ...{
                     'banner_url': profile.customBannerUrl,
+                    'institution_banner': profile.customBannerUrl,
+                    'custom_banner_url': profile.customBannerUrl,
+                  },
                 },
                 submitLabel: 'Save extra details',
                 onPickImageAsync: (field) =>

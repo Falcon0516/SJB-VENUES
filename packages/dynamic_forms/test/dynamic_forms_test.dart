@@ -167,4 +167,68 @@ void main() {
     await tester.pumpAndSettle();
     expect(schema.sections.first.fields.length, 2);
   });
+
+  testWidgets(
+      'DynamicFormRenderer updates empty text controllers when external answers load',
+      (tester) async {
+    var answers = <String, dynamic>{};
+    late StateSetter outerSetState;
+    const schema = DynamicFormSchema(
+      key: FormKey.profile,
+      version: 1,
+      title: 'Profile',
+      sections: [
+        DynamicFormSectionSchema(
+          id: 'org',
+          title: 'Organisation',
+          fields: [
+            DynamicFieldSchema(
+              key: 'organisation',
+              type: DynamicFieldType.text,
+              label: 'Organisation / Institution name',
+            ),
+            DynamicFieldSchema(
+              key: 'profession',
+              type: DynamicFieldType.text,
+              label: 'Role / Profession',
+            ),
+          ],
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setState) {
+              outerSetState = setState;
+              return SingleChildScrollView(
+                child: DynamicFormRenderer(
+                  schema: schema,
+                  answers: answers,
+                  onChanged: (next) => setState(() => answers = next),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Akshay Robotics Lab'), findsNothing);
+
+    outerSetState(() {
+      answers = <String, dynamic>{
+        'organisation': 'Akshay Robotics Lab',
+        'profession': 'Founder',
+      };
+    });
+    await tester.pumpAndSettle();
+
+    expect(find.text('Akshay Robotics Lab'), findsOneWidget);
+    expect(find.text('Founder'), findsOneWidget);
+  });
 }

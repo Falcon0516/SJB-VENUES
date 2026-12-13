@@ -37,16 +37,47 @@ class _DynamicFormRendererState extends State<DynamicFormRenderer> {
   int _sectionIndex = 0;
   final Map<String, String?> _errors = {};
   final Map<String, TextEditingController> _textControllers = {};
+  final Map<String, String> _lastSyncedAnswers = {};
+
+  @override
+  void didUpdateWidget(covariant DynamicFormRenderer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    for (final entry in _textControllers.entries) {
+      final key = entry.key;
+      final ctrl = entry.value;
+      final nextText = widget.answers[key]?.toString() ?? '';
+      final prevSynced = _lastSyncedAnswers[key];
+      if (nextText != prevSynced) {
+        _lastSyncedAnswers[key] = nextText;
+        if (ctrl.text != nextText) {
+          ctrl.value = ctrl.value.copyWith(
+            text: nextText,
+            selection: TextSelection.collapsed(offset: nextText.length),
+            composing: TextRange.empty,
+          );
+        }
+      }
+    }
+  }
 
   TextEditingController _controllerFor(String key, Object? initialValue) {
     final text = initialValue?.toString() ?? '';
     final existing = _textControllers[key];
     if (existing != null) {
-      if (existing.text != text && text.isEmpty && existing.text.isNotEmpty) {
-        existing.text = text;
+      final prevSynced = _lastSyncedAnswers[key];
+      if (text != prevSynced) {
+        _lastSyncedAnswers[key] = text;
+        if (existing.text != text) {
+          existing.value = existing.value.copyWith(
+            text: text,
+            selection: TextSelection.collapsed(offset: text.length),
+            composing: TextRange.empty,
+          );
+        }
       }
       return existing;
     }
+    _lastSyncedAnswers[key] = text;
     return _textControllers[key] = TextEditingController(text: text);
   }
 
@@ -596,6 +627,19 @@ class _ImageUploadFieldState extends State<_ImageUploadField> {
       return Image.network(
         url,
         fit: BoxFit.cover,
+        loadingBuilder: (_, child, progress) {
+          if (progress == null) return child;
+          return ColoredBox(
+            color: context.colors.ivory100,
+            child: const Center(
+              child: SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            ),
+          );
+        },
         errorBuilder: (_, __, ___) => _thumbFallback(context),
       );
     }
@@ -765,7 +809,7 @@ class _ImageUploadFieldState extends State<_ImageUploadField> {
                       tooltip: 'Remove image',
                       color: c.danger,
                       onPressed:
-                          _isUploading ? null : () => widget.onChanged(null),
+                          _isUploading ? null : () => widget.onChanged(''),
                     ),
                   ],
                 ),

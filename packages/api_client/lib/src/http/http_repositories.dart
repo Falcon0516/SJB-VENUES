@@ -557,7 +557,7 @@ class HttpProfileRepository implements ProfileRepository {
   }) =>
       guardHttpCall(() async {
         final payload = <String, dynamic>{
-          if (name != null) 'full_name': name,
+          if (name != null && name.trim().isNotEmpty) 'full_name': name.trim(),
           if (email != null) 'email': email,
           if (phone != null) 'phone': phone,
           if (renterType != null) 'renter_type': renterType.wireValue,

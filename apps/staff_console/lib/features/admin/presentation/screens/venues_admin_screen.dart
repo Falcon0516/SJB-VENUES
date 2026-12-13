@@ -519,8 +519,16 @@ class _VenuesAdminBodyState extends ConsumerState<_VenuesAdminBody> {
                     venueName: venue.name,
                     media: venue.media,
                     canEdit: widget.canEdit,
-                    onChanged: (nextMedia) =>
-                        _updateDraft(venue.copyWith(media: nextMedia)),
+                    onChanged: (nextMedia) {
+                      setState(() {
+                        _draftVenue =
+                            (_draftVenue ?? venue).copyWith(media: nextMedia);
+                        if (!_hasUnsavedLocalEdits) {
+                          _publishedSnapshot =
+                              _publishedSnapshot?.copyWith(media: nextMedia);
+                        }
+                      });
+                    },
                   ),
                 5 => _VenueAddonsTab(
                     venue: venue,

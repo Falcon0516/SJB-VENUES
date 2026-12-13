@@ -322,6 +322,7 @@ VenueSummaryDto mapVenueSummary(
   Map<String, dynamic> json, {
   List<Map<String, dynamic>>? rateCards,
   String? originBaseUrl,
+  VenueMediaDto? coverOverride,
 }) {
   final cards = rateCards ?? asJsonMapList(json['rate_cards']);
   final primaryCard = _pickPrimaryRateCard(cards);
@@ -335,13 +336,14 @@ VenueSummaryDto mapVenueSummary(
 
   final slug = (json['slug'] as String?) ?? json['id'].toString();
   final coverJson = json['cover_media'] ?? json['cover'];
-  final coverMedia = coverJson is Map
-      ? mapVenueMedia(
-          asJsonMap(coverJson),
-          fallbackSlug: slug,
-          originBaseUrl: originBaseUrl,
-        )
-      : fallbackCoverMediaForSlug(slug);
+  final coverMedia = coverOverride ??
+      (coverJson is Map
+          ? mapVenueMedia(
+              asJsonMap(coverJson),
+              fallbackSlug: slug,
+              originBaseUrl: originBaseUrl,
+            )
+          : fallbackCoverMediaForSlug(slug));
 
   final hint = json['availability_hint'];
   final hintStatus = hint is Map ? hint['status']?.toString() : null;
@@ -495,10 +497,32 @@ VenueDetailDto mapVenueDetail(
   String? originBaseUrl,
 }) {
   final rateCards = asJsonMapList(json['rate_cards']);
+  final slug = (json['slug'] as String?) ?? json['id'].toString();
+  final media = asJsonMapList(json['media'])
+      .map(
+        (m) => mapVenueMedia(
+          m,
+          fallbackSlug: slug,
+          originBaseUrl: originBaseUrl,
+        ),
+      )
+      .toList();
+  final photoMedia = media
+      .where((m) => m.kind == MediaKind.photo)
+      .toList(growable: false);
+  final derivedCover = json['cover_media'] is Map || json['cover'] is Map
+      ? null
+      : (photoMedia.isNotEmpty
+          ? photoMedia.firstWhere(
+              (m) => m.isCover,
+              orElse: () => photoMedia.first,
+            )
+          : null);
   final summary = mapVenueSummary(
     json,
     rateCards: rateCards,
     originBaseUrl: originBaseUrl,
+    coverOverride: derivedCover,
   );
   final primaryCard = _pickPrimaryRateCard(rateCards);
   final weekendRule = primaryCard?['weekend_rule'];
@@ -518,15 +542,6 @@ VenueDetailDto mapVenueDetail(
       .where((line) => line.isNotEmpty)
       .toList(growable: false);
 
-  final media = asJsonMapList(json['media'])
-      .map(
-        (m) => mapVenueMedia(
-          m,
-          fallbackSlug: summary.slug,
-          originBaseUrl: originBaseUrl,
-        ),
-      )
-      .toList();
   final facilities = asJsonMapList(json['facilities'])
       .map(
         (f) => FacilityDto(
