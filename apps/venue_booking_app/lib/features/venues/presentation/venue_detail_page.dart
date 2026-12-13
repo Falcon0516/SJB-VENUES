@@ -298,9 +298,13 @@ class _VenueDetailPageState extends ConsumerState<VenueDetailPage> {
                                       .toLowerCase()
                                       .contains('gallery') ||
                                   detail.summary.slug == 'csc-seminar-hall' ||
+                                  detail.summary.slug == 'cse-seminar-hall' ||
                                   detail.summary.name
                                       .toLowerCase()
-                                      .contains('csc seminar'))
+                                      .contains('csc seminar') ||
+                                  detail.summary.name
+                                      .toLowerCase()
+                                      .contains('cse seminar'))
                                 HeroGalleryItem(
                                   id: detail.summary.name
                                           .toLowerCase()
