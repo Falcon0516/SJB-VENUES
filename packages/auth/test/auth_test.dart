@@ -134,7 +134,7 @@ void main() {
 
       final controller = container.read(authControllerProvider.notifier);
       final challengeOk = await controller.signInStaff(
-        email: 'principal@sjbit.local',
+        email: 'principal@sjbit.edu.in',
         password: 'Password123!',
       );
       expect(challengeOk, isTrue);
@@ -162,7 +162,7 @@ void main() {
       addTearDown(container.dispose);
 
       final router = GoRouter(
-        initialLocation: '/admin/pricing',
+        initialLocation: '/admin/roles',
         refreshListenable: container.read(authRefreshListenableProvider),
         redirect: (context, state) {
           final auth = container.read(authControllerProvider);
@@ -170,11 +170,11 @@ void main() {
               state.matchedLocation == '/forbidden') {
             return null;
           }
-          if (state.matchedLocation == '/admin/pricing') {
+          if (state.matchedLocation == '/admin/roles') {
             return AuthRouteGuards.requiresPermission(
               auth,
               state,
-              PermissionCode.pricingEdit,
+              PermissionCode.rolesManage,
             );
           }
           if (state.matchedLocation == '/admin/audit') {
@@ -196,8 +196,8 @@ void main() {
             builder: (_, __) => const Text('ForbiddenScreen'),
           ),
           GoRoute(
-            path: '/admin/pricing',
-            builder: (_, __) => const Text('PricingScreen'),
+            path: '/admin/roles',
+            builder: (_, __) => const Text('RolesScreen'),
           ),
           GoRoute(
             path: '/admin/audit',
@@ -210,15 +210,15 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('LoginScreen'), findsOneWidget);
 
-      // Sign in as Principal (has audit.view, does NOT have pricing.edit)
+      // Sign in as Principal (has audit.view, does NOT have roles.manage)
       final ctrl = container.read(authControllerProvider.notifier);
       await ctrl.signInStaff(
-        email: 'principal@sjbit.local',
+        email: 'principal@sjbit.edu.in',
         password: 'Password123!',
       );
       await ctrl.verifyStaffTwoFactor('000000');
 
-      router.go('/admin/pricing');
+      router.go('/admin/roles');
       await tester.pumpAndSettle();
       expect(find.text('ForbiddenScreen'), findsOneWidget);
 
@@ -327,7 +327,7 @@ void main() {
       final ctrl = container.read(authControllerProvider.notifier);
       // Backing out of Staff 2FA resets locally without revoking backend session.
       await ctrl.signInStaff(
-        email: 'principal@sjbit.local',
+        email: 'principal@sjbit.edu.in',
         password: 'pw',
       );
       expect(
@@ -400,7 +400,7 @@ void main() {
       // Sign in as staff -> even public /explore redirects cleanly to /login.
       final ctrl = container.read(authControllerProvider.notifier);
       await ctrl.signInStaff(
-        email: 'principal@sjbit.local',
+        email: 'principal@sjbit.edu.in',
         password: 'pw',
       );
       await ctrl.verifyStaffTwoFactor('000000');

@@ -109,7 +109,7 @@ void main() {
   testWidgets(
       'Decision screen renders cleanly & captures compact (390x844) and expanded (1280x900) screenshots',
       (tester) async {
-    final container = await _signIn('principal@sjbit.local');
+    final container = await _signIn('principal@sjbit.edu.in');
     addTearDown(container.dispose);
 
     await _captureWidgetPng(
@@ -143,7 +143,7 @@ void main() {
   testWidgets(
       'Goldens for Dashboard (Principal & Administration), Queue, Calendar, and Mobile Approvals',
       (tester) async {
-    final principalContainer = await _signIn('principal@sjbit.local');
+    final principalContainer = await _signIn('principal@sjbit.edu.in');
     addTearDown(principalContainer.dispose);
 
     await _captureWidgetPng(
@@ -182,7 +182,7 @@ void main() {
       child: MobileCompanionScreen(onOpenRequest: (_) {}),
     );
 
-    final adminContainer = await _signIn('admin@sjbit.local');
+    final adminContainer = await _signIn('super@sjbit.edu.in');
     addTearDown(adminContainer.dispose);
 
     await _captureWidgetPng(

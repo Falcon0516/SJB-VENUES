@@ -36,15 +36,9 @@ logger = get_logger("app.core.seed")
 
 # Deterministic base32 dev TOTP secrets so staff accounts work with pyotp OR dev bypass 000000
 DEV_STAFF_ACCOUNTS: list[tuple[str, str, StaffRoleName, str]] = [
-    ("super@sjbit.local", "Super Admin (SJBIT)", StaffRoleName.SUPER_ADMIN, "SjbSuper@2026!"),
-    (
-        "admin@sjbit.local",
-        "College Administration Office",
-        StaffRoleName.ADMINISTRATION,
-        "SjbAdmin@2026!",
-    ),
-    ("principal@sjbit.local", "Principal (SJBIT)", StaffRoleName.PRINCIPAL, "SjbPrincipal@2026!"),
-    ("finance@sjbit.local", "Finance Office (SJBIT)", StaffRoleName.FINANCE, "SjbFinance@2026!"),
+    ("super@sjbit.edu.in", "Super Admin (SJBIT)", StaffRoleName.SUPER_ADMIN, "SjbSuper@2026!"),
+    ("principal@sjbit.edu.in", "Principal (SJBIT)", StaffRoleName.PRINCIPAL, "SjbPrincipal@2026!"),
+    ("finance@sjbit.edu.in", "Finance Office (SJBIT)", StaffRoleName.FINANCE, "SjbFinance@2026!"),
 ]
 
 DEV_RENTER_ACCOUNTS: list[tuple[str, str, str, RenterType, str, str]] = [

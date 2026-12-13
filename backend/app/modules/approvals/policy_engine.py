@@ -96,12 +96,12 @@ def evaluate_progress(
 
     ordered_records = sorted(records, key=lambda r: (r.step_order, str(r.id or "")))
     if not ordered_records:
-        raw_steps = snap.get("steps") or [{"order": 1, "role": StaffRoleName.ADMINISTRATION.value}]
+        raw_steps = snap.get("steps") or [{"order": 1, "role": StaffRoleName.PRINCIPAL.value}]
         ordered_records = [
             ApprovalStepRecord(
                 id=None,
                 step_order=int(s.get("order", 1)),
-                required_role=str(s.get("role", StaffRoleName.ADMINISTRATION.value)),
+                required_role=str(s.get("role", StaffRoleName.PRINCIPAL.value)),
             )
             for s in raw_steps
         ]
@@ -480,8 +480,11 @@ def assert_actor_can_decide(
     if matching_roles:
         return matching_roles[0]
 
-    # Blueprint/prompt §3.1: Principal may always act on any request unless sequential step explicitly gates
-    if is_principal and progress.mode != ApprovalPolicyMode.SEQUENTIAL.value:
+    # Single Principal access supersedes standalone Administration steps, including legacy sequential snapshots.
+    if is_principal and (
+        progress.mode != ApprovalPolicyMode.SEQUENTIAL.value
+        or StaffRoleName.ADMINISTRATION.value in progress.allowed_roles_now
+    ):
         return StaffRoleName.PRINCIPAL.value
 
     raise AppError(

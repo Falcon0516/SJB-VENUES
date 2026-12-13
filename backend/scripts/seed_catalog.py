@@ -107,7 +107,7 @@ def _venues_spec() -> list[dict[str, Any]]:
             "capacity": 1000,
             "location_text": "Central Academic Block, Ground Floor, SJBIT Campus, Kengeri",
             "booking_mode": BookingMode.REQUEST.value,
-            "policy_name": "Administration then Principal",
+            "policy_name": "Principal only",
             "status": VenueStatus.ACTIVE.value,
             "buffer_minutes": 45,
             "min_lead_hours": 48,
@@ -733,7 +733,7 @@ async def seed_coordinator_and_profile_updates(db: AsyncSession) -> None:
         )
     ).scalar_one()
 
-    coord_email = "coordinator@sjbit.local"
+    coord_email = "coordinator@sjbit.edu.in"
     coord_user = (
         await db.execute(select(User).where(User.email == coord_email))
     ).scalar_one_or_none()
@@ -915,9 +915,9 @@ async def seed_venues_and_rates(
             )
         venue_map[slug] = venue
 
-    # Assign coordinator@sjbit.local to CSC Seminar Hall
+    # Assign coordinator@sjbit.edu.in to CSC Seminar Hall
     coord_user = (
-        await db.execute(select(User).where(User.email == "coordinator@sjbit.local"))
+        await db.execute(select(User).where(User.email == "coordinator@sjbit.edu.in"))
     ).scalar_one_or_none()
     csc_venue = venue_map.get("csc-seminar-hall")
     if coord_user is not None and csc_venue is not None:

@@ -85,8 +85,8 @@ async def test_booking_approval_hod_hooks_coordinator_fanout_and_delayed_undo_di
 
     async with await _make_client(seeded_db, redis_client, test_settings, fake_adapters) as client:
         renter_tok = await login_renter(client)
-        admin_tok = await login_staff(client, "admin@sjbit.local", "SjbAdmin@2026!")
-        principal_tok = await login_staff(client, "principal@sjbit.local", "SjbPrincipal@2026!")
+        admin_tok = await login_staff(client, "principal@sjbit.edu.in", "SjbPrincipal@2026!")
+        principal_tok = admin_tok
 
         # 1. Create booking -> renter BOOKING_REQUESTED, staff+coordinator REQUEST_RECEIVED_STAFF, HOD SMS queued
         s1, e1 = future_ist_slot(days_ahead=6, start_hour_ist=10, duration_hours=3)
@@ -149,7 +149,7 @@ async def test_booking_approval_hod_hooks_coordinator_fanout_and_delayed_undo_di
         )
         assert fwd_resp.status_code == 200
         principal_user = (
-            await seeded_db.execute(select(User).where(User.email == "principal@sjbit.local"))
+            await seeded_db.execute(select(User).where(User.email == "principal@sjbit.edu.in"))
         ).scalar_one()
         principal_notifs = (
             await seeded_db.execute(
@@ -344,9 +344,9 @@ async def test_renter_sse_stream_filtering_and_principal_broadcast_api_and_venue
 
     async with await _make_client(seeded_db, redis_client, cfg, adapters) as client:
         renter_tok = await login_renter(client)
-        principal_tok = await login_staff(client, "principal@sjbit.local", "SjbPrincipal@2026!")
-        admin_tok = await login_staff(client, "admin@sjbit.local", "SjbAdmin@2026!")
-        finance_tok = await login_staff(client, "finance@sjbit.local", "SjbFinance@2026!")
+        principal_tok = await login_staff(client, "principal@sjbit.edu.in", "SjbPrincipal@2026!")
+        admin_tok = principal_tok
+        finance_tok = await login_staff(client, "finance@sjbit.edu.in", "SjbFinance@2026!")
 
         # 1. Venue HOD schema update & AdminVenueRead exposure (hidden from public detail)
         patch_venue = await client.patch(
@@ -532,7 +532,7 @@ async def test_combined_broadcast_all_renters_plus_custom_phones_and_validation(
     await seeded_db.commit()
 
     async with await _make_client(seeded_db, redis_client, test_settings, fake_adapters) as client:
-        principal_tok = await login_staff(client, "principal@sjbit.local", "SjbPrincipal@2026!")
+        principal_tok = await login_staff(client, "principal@sjbit.edu.in", "SjbPrincipal@2026!")
 
         # Invalid custom phone with all_renters audience must fail with 422
         bad_resp = await client.post(
@@ -603,14 +603,14 @@ async def test_hod_directory_rbac_persistence_draft_publish_and_booking_sms_rout
     await seeded_db.commit()
 
     async with await _make_client(seeded_db, redis_client, test_settings, fake_adapters) as client:
-        super_tok = await login_staff(client, "super@sjbit.local", "SjbSuper@2026!")
-        admin_tok = await login_staff(client, "admin@sjbit.local", "SjbAdmin@2026!")
-        finance_tok = await login_staff(client, "finance@sjbit.local", "SjbFinance@2026!")
-        principal_tok = await login_staff(client, "principal@sjbit.local", "SjbPrincipal@2026!")
+        super_tok = await login_staff(client, "super@sjbit.edu.in", "SjbSuper@2026!")
+        admin_tok = await login_staff(client, "principal@sjbit.edu.in", "SjbPrincipal@2026!")
+        finance_tok = await login_staff(client, "finance@sjbit.edu.in", "SjbFinance@2026!")
+        principal_tok = admin_tok
         renter_tok = await login_renter(client)
 
-        # 1. RBAC: Only Super Admin allowed; Admin, Coordinator, Finance, Principal, Renter denied 403
-        for denied_tok in (admin_tok, coord_tok, finance_tok, principal_tok, renter_tok):
+        # 1. RBAC: Only Super Admin allowed; Coordinator, Finance, Principal, Renter denied 403
+        for denied_tok in (coord_tok, finance_tok, principal_tok, renter_tok):
             g = await client.get(
                 "/api/v1/staff/notifications/hod-directory",
                 headers={"Authorization": f"Bearer {denied_tok}"},

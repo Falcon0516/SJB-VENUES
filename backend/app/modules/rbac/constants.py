@@ -66,16 +66,11 @@ DEFAULT_ROLE_DEFINITIONS: dict[StaffRoleName, tuple[str, str, list[str]]] = {
     ),
     StaffRoleName.PRINCIPAL: (
         "Principal",
-        "Request approvals, overrides, priority reservations, and executive reports.",
+        "Combined campus operations and Principal governance: approvals, overrides, priority reservations, venues, pricing, content, users, payments view, and executive reports.",
         [
-            PermissionCode.BOOKINGS_VIEW.value,
-            PermissionCode.BOOKINGS_APPROVE.value,
-            PermissionCode.BOOKINGS_OVERRIDE.value,
-            PermissionCode.PRIORITY_RESERVE.value,
-            PermissionCode.REPORTS_VIEW.value,
-            PermissionCode.REPORTS_EXECUTIVE.value,
-            PermissionCode.VENUES_VIEW.value,
-            PermissionCode.AUDIT_VIEW.value,
+            p
+            for p in _ALL_PERMS
+            if not p.startswith("config.") and p != PermissionCode.ROLES_MANAGE.value
         ],
     ),
     StaffRoleName.FINANCE: (

@@ -88,8 +88,8 @@ async def test_full_admin_api_venue_creation_draft_preview_publish_restore_and_c
     fake_adapters: FakeAdapterBundle,
     test_settings: Settings,
 ) -> None:
-    admin_tok = await _staff_token(a02_client, "admin@sjbit.local", "SjbAdmin@2026!")
-    super_tok = await _staff_token(a02_client, "super@sjbit.local", "SjbSuper@2026!")
+    admin_tok = await _staff_token(a02_client, "principal@sjbit.edu.in", "SjbPrincipal@2026!")
+    super_tok = await _staff_token(a02_client, "super@sjbit.edu.in", "SjbSuper@2026!")
     headers = {"Authorization": f"Bearer {admin_tok}"}
 
     policy = (
@@ -312,7 +312,7 @@ async def test_archive_vs_delete_and_time_aware_addon_stock(
     seeded_db: AsyncSession,
 ) -> None:
     await run_seed_catalog(seeded_db)
-    admin_tok = await _staff_token(a02_client, "admin@sjbit.local", "SjbAdmin@2026!")
+    admin_tok = await _staff_token(a02_client, "principal@sjbit.edu.in", "SjbPrincipal@2026!")
     headers = {"Authorization": f"Bearer {admin_tok}"}
 
     renter = (
@@ -455,7 +455,7 @@ async def test_public_search_filters_reviews_favourites_and_coordinator_rbac(
     assert rev_list.json()["rating_avg"] == 5.0
 
     # Coordinator venue-scope RBAC & Finance 403 across admin venue/catalog routes
-    coord_tok = await _staff_token(a02_client, "coordinator@sjbit.local", "SjbCoord@2026!")
+    coord_tok = await _staff_token(a02_client, "coordinator@sjbit.edu.in", "SjbCoord@2026!")
     coord_venues = await a02_client.get(
         "/api/v1/admin/venues", headers={"Authorization": f"Bearer {coord_tok}"}
     )
@@ -468,7 +468,7 @@ async def test_public_search_filters_reviews_favourites_and_coordinator_rbac(
         )
     ).status_code == 403
 
-    fin_tok = await _staff_token(a02_client, "finance@sjbit.local", "SjbFinance@2026!")
+    fin_tok = await _staff_token(a02_client, "finance@sjbit.edu.in", "SjbFinance@2026!")
     for path in ("/api/v1/admin/venues", "/api/v1/admin/facilities", "/api/v1/admin/addons"):
         assert (
             await a02_client.get(path, headers={"Authorization": f"Bearer {fin_tok}"})

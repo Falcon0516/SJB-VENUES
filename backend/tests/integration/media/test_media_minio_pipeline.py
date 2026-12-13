@@ -84,7 +84,7 @@ async def test_real_minio_presign_upload_worker_variants_and_reorder(
 
     login = await client.post(
         "/api/v1/staff/auth/login",
-        json={"email": "admin@sjbit.local", "password": "SjbAdmin@2026!"},
+        json={"email": "principal@sjbit.edu.in", "password": "SjbPrincipal@2026!"},
     )
     verify = await client.post(
         "/api/v1/staff/auth/2fa/verify",

@@ -463,7 +463,7 @@ async def run_sla_nudges(
         if recent_nudge is not None:
             continue
 
-        target_email = "principal@sjbit.local" if booking.needs_principal else "admin@sjbit.local"
+        target_email = "principal@sjbit.edu.in"
         await pricing_bridge.enqueue_booking_notification(
             db,
             adapters,

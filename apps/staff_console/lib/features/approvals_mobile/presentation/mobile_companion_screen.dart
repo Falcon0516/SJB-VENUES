@@ -731,13 +731,14 @@ class _MobileTodayTabState extends ConsumerState<_MobileTodayTab> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Row(
+                                Wrap(
+                                  spacing: s.xs,
+                                  runSpacing: s.xxs,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
                                   children: [
-                                    Expanded(
-                                      child: Text(
-                                        ev.venueName,
-                                        style: t.caption.semibold,
-                                      ),
+                                    Text(
+                                      ev.venueName,
+                                      style: t.caption.semibold,
                                     ),
                                     StatusPill(
                                       label: ev.colorKey.label,

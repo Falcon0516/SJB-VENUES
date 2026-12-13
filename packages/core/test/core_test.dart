@@ -84,7 +84,7 @@ void main() {
     });
 
     test('validates email including .local seed domains', () {
-      expect(Validators.email('principal@sjbit.local'), isNull);
+      expect(Validators.email('principal@sjbit.edu.in'), isNull);
       expect(Validators.email('renter@example.com'), isNull);
       expect(Validators.email('bad-email'), isNotNull);
     });

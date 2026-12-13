@@ -249,10 +249,15 @@ class _MasterCalendarScreenState extends ConsumerState<MasterCalendarScreen> {
                           description:
                               'Drag across any open row to create an internal booking or block (IST).',
                           primaryAction: context.isExpanded
-                              ? Wrap(
-                                  spacing: s.xs,
-                                  runSpacing: s.xs,
-                                  children: actionButtons,
+                              ? ConstrainedBox(
+                                  constraints:
+                                      const BoxConstraints(maxWidth: 480),
+                                  child: Wrap(
+                                    alignment: WrapAlignment.end,
+                                    spacing: s.xs,
+                                    runSpacing: s.xs,
+                                    children: actionButtons,
+                                  ),
                                 )
                               : null,
                         ),

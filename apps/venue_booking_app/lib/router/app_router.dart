@@ -7,8 +7,10 @@ import 'package:design_system/design_system.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:venue_booking_app/bootstrap/app_bootstrap.dart';
 import 'package:venue_booking_app/features/auth/auth.dart';
 import 'package:venue_booking_app/features/booking_flow/booking_flow.dart';
+import 'package:venue_booking_app/features/bookings/controllers/bookings_controller.dart';
 import 'package:venue_booking_app/features/explore/explore.dart';
 import 'package:venue_booking_app/features/intro/intro.dart';
 import 'package:venue_booking_app/features/notifications/notifications.dart';
@@ -20,6 +22,11 @@ import 'package:venue_booking_app/l10n/app_localizations.dart';
 
 /// Optional initial location override for widget/integration tests.
 final routerInitialLocationProvider = Provider<String>((ref) => '/splash');
+
+/// Foreground background auto-refresh interval for Venue Hub (defaults to 5s).
+final renterAutoRefreshIntervalProvider = Provider<Duration?>(
+  (ref) => const Duration(seconds: 5),
+);
 
 final renterRouterProvider = Provider<GoRouter>((ref) {
   final refreshListenable = ref.watch(authRefreshListenableProvider);
@@ -194,6 +201,7 @@ final renterRouterProvider = Provider<GoRouter>((ref) {
                   return _RenterRealtimeNotificationHost(
                     isSignedIn: user != null,
                     useFakeApi: ref.watch(appEnvProvider).useFakeApi,
+                    currentLocation: loc,
                     onOpenNotification: (item) {
                       ref
                           .read(notificationsControllerProvider.notifier)
@@ -421,12 +429,14 @@ class _RenterRealtimeNotificationHost extends ConsumerStatefulWidget {
   const _RenterRealtimeNotificationHost({
     required this.isSignedIn,
     required this.useFakeApi,
+    required this.currentLocation,
     required this.onOpenNotification,
     required this.child,
   });
 
   final bool isSignedIn;
   final bool useFakeApi;
+  final String currentLocation;
   final ValueChanged<RenterNotificationItem> onOpenNotification;
   final Widget child;
 
@@ -439,6 +449,8 @@ class _RenterRealtimeNotificationHostState
     extends ConsumerState<_RenterRealtimeNotificationHost>
     with WidgetsBindingObserver {
   Timer? _bannerTimer;
+  Timer? _autoRefreshTimer;
+  bool _isForeground = true;
   int _lastShownSeq = 0;
   RenterNotificationItem? _activeBanner;
 
@@ -447,6 +459,7 @@ class _RenterRealtimeNotificationHostState
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _syncRealtimeSubscription();
+    _scheduleAutoRefreshTimer();
   }
 
   @override
@@ -461,9 +474,69 @@ class _RenterRealtimeNotificationHostState
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final isForeground = state == AppLifecycleState.resumed;
+    _isForeground = isForeground;
     ref
         .read(notificationsControllerProvider.notifier)
         .setForeground(isForeground: isForeground);
+    if (isForeground) {
+      _refreshVisibleScreens();
+    }
+  }
+
+  void _scheduleAutoRefreshTimer() {
+    _autoRefreshTimer?.cancel();
+    final interval = ref.read(renterAutoRefreshIntervalProvider);
+    if (interval == null || interval <= Duration.zero) return;
+    _autoRefreshTimer =
+        Timer.periodic(interval, (_) => _refreshVisibleScreens());
+  }
+
+  void _refreshVisibleScreens() {
+    if (!mounted || !_isForeground) return;
+    final loc = widget.currentLocation.split('?').first;
+
+    ref.invalidate(publicSettingsProvider);
+
+    if (loc.startsWith('/explore') || loc == '/customise') {
+      ref
+        ..invalidate(exploreFeedProvider)
+        ..invalidate(exploreAllActiveVenuesProvider)
+        ..invalidate(exploreBannersProvider);
+    } else if (loc.startsWith('/venues/')) {
+      ref
+        ..invalidate(venueDetailProvider)
+        ..invalidate(venueAvailabilityProvider);
+    }
+
+    if (widget.isSignedIn) {
+      ref
+        ..invalidate(upcomingBookingProvider)
+        ..invalidate(unreadNotificationCountProvider);
+      unawaited(
+        ref.read(notificationsControllerProvider.notifier).refreshSilently(),
+      );
+      if (loc.startsWith('/bookings/')) {
+        final bookingId = loc.substring('/bookings/'.length);
+        unawaited(
+          ref.read(bookingsListControllerProvider.notifier).refreshSilently(),
+        );
+        if (bookingId.isNotEmpty) {
+          unawaited(
+            ref
+                .read(bookingDetailControllerProvider(bookingId).notifier)
+                .refreshSilently(),
+          );
+        }
+      } else if (loc.startsWith('/bookings')) {
+        unawaited(
+          ref.read(bookingsListControllerProvider.notifier).refreshSilently(),
+        );
+      } else if (loc.startsWith('/profile')) {
+        unawaited(
+          ref.read(profileControllerProvider.notifier).refreshSilently(),
+        );
+      }
+    }
   }
 
   void _syncRealtimeSubscription() {
@@ -474,7 +547,7 @@ class _RenterRealtimeNotificationHostState
         notifier.startRealtimeSync(
           onRemoteChange: () {
             if (mounted) {
-              ref.invalidate(unreadNotificationCountProvider);
+              _refreshVisibleScreens();
             }
           },
         );
@@ -505,12 +578,16 @@ class _RenterRealtimeNotificationHostState
   @override
   void dispose() {
     _bannerTimer?.cancel();
+    _autoRefreshTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<Duration?>(renterAutoRefreshIntervalProvider, (prev, next) {
+      if (prev != next) _scheduleAutoRefreshTimer();
+    });
     ref.listen<NotificationsState>(notificationsControllerProvider, (prev, next) {
       final banner = next.incomingBanner;
       if (banner != null && next.bannerSeq > _lastShownSeq) {

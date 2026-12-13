@@ -92,8 +92,8 @@ async def test_pricing_api_quote_worked_example_and_config_endpoints(
     assert q["total_paise"] == 4_880_800
 
     # Super Admin config endpoints + permission separation
-    admin_tok = await _staff_token(a02_client, "admin@sjbit.local", "SjbAdmin@2026!")
-    super_tok = await _staff_token(a02_client, "super@sjbit.local", "SjbSuper@2026!")
+    admin_tok = await _staff_token(a02_client, "principal@sjbit.edu.in", "SjbPrincipal@2026!")
+    super_tok = await _staff_token(a02_client, "super@sjbit.edu.in", "SjbSuper@2026!")
 
     assert (
         await a02_client.get(
@@ -147,7 +147,7 @@ async def test_cms_forms_contact_and_blackouts_lifecycle(
     seeded_db: AsyncSession,
 ) -> None:
     await run_seed_catalog(seeded_db)
-    admin_tok = await _staff_token(a02_client, "admin@sjbit.local", "SjbAdmin@2026!")
+    admin_tok = await _staff_token(a02_client, "principal@sjbit.edu.in", "SjbPrincipal@2026!")
     headers = {"Authorization": f"Bearer {admin_tok}"}
 
     # 1. CMS public reads + internal key protection + cancellation policy live tier table

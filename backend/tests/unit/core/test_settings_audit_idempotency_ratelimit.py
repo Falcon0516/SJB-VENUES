@@ -13,7 +13,7 @@ from app.core.rate_limit import consume_rate_limit
 async def _super_token(client: AsyncClient) -> str:
     login = await client.post(
         "/api/v1/staff/auth/login",
-        json={"email": "super@sjbit.local", "password": "SjbSuper@2026!"},
+        json={"email": "super@sjbit.edu.in", "password": "SjbSuper@2026!"},
     )
     verify = await client.post(
         "/api/v1/staff/auth/2fa/verify",

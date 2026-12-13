@@ -105,7 +105,7 @@ Future<void> runStaffConsoleBootstrap({
       if (env.useFakeApi && !container.read(authControllerProvider).isStaff) {
         final auth = container.read(authControllerProvider.notifier);
         await auth.signInStaff(
-          email: 'principal@sjbit.local',
+          email: 'principal@sjbit.edu.in',
           password: 'demo-local-password',
         );
         await auth.verifyStaffTwoFactor('000000');

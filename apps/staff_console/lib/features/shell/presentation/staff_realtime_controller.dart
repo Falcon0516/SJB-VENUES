@@ -34,6 +34,10 @@ class StaffRealtimeStatus {
   }
 }
 
+final staffAutoRefreshIntervalProvider = Provider<Duration?>(
+  (ref) => const Duration(seconds: 5),
+);
+
 final staffRealtimeControllerProvider =
     NotifierProvider<StaffRealtimeController, StaffRealtimeStatus>(
   StaffRealtimeController.new,

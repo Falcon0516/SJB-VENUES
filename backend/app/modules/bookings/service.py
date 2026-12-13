@@ -200,7 +200,6 @@ async def _resolve_policy_and_escalation(
         list(chosen_policy.steps)
         if chosen_policy and chosen_policy.steps
         else [
-            {"order": 1, "role": StaffRoleName.ADMINISTRATION.value},
             {"order": 1, "role": StaffRoleName.PRINCIPAL.value},
         ]
     )
@@ -240,7 +239,7 @@ def _create_approval_rows_for_snapshot(
             Approval(
                 booking_id=booking_id,
                 step_order=int(step.get("order", 1)),
-                required_role=str(step.get("role", StaffRoleName.ADMINISTRATION.value)),
+                required_role=str(step.get("role", StaffRoleName.PRINCIPAL.value)),
                 version=1,
             )
         )
@@ -649,7 +648,7 @@ async def create_booking(
                     user_id=None,
                     booking_id=booking.id,
                     event=NotificationEvent.REQUEST_RECEIVED_STAFF,
-                    recipient_email="admin@sjbit.local",
+                    recipient_email="principal@sjbit.edu.in",
                     subject=f"New booking request {booking.reference} ({venue.name})",
                     body=f"{user.name} requested {venue.name} ({booking.reference}).",
                 )
@@ -1160,7 +1159,7 @@ async def submit_booking(
             user_id=None,
             booking_id=booking.id,
             event=NotificationEvent.REQUEST_RECEIVED_STAFF,
-            recipient_email="admin@sjbit.local",
+            recipient_email="principal@sjbit.edu.in",
             subject=f"Booking request {booking.reference} submitted ({venue.name})",
             body=f"{user.name} submitted {venue.name} ({booking.reference}).",
         )
@@ -1913,7 +1912,7 @@ async def request_callback(
         user_id=None,
         booking_id=booking.id,
         event=NotificationEvent.CALLBACK_REQUESTED,
-        recipient_email="admin@sjbit.local",
+        recipient_email="principal@sjbit.edu.in",
         subject=f"Callback requested for {booking.reference}",
         body=f"{cb.name} ({cb.phone}) requested a callback for booking {booking.reference}.",
     )
@@ -2129,7 +2128,7 @@ async def create_internal_booking(
         user_id=None,
         booking_id=booking.id,
         event=NotificationEvent.REQUEST_RECEIVED_STAFF,
-        recipient_email="admin@sjbit.local",
+        recipient_email="principal@sjbit.edu.in",
         subject=f"Internal booking created: {booking.reference} ({venue.name})",
         body=f"{staff.user.name} booked internal event '{payload.title}' at {venue.name}.",
     )
@@ -2520,7 +2519,7 @@ async def override_booking(
         user_id=None,
         booking_id=booking.id,
         event=NotificationEvent.REQUEST_RECEIVED_STAFF,
-        recipient_email="admin@sjbit.local",
+        recipient_email="principal@sjbit.edu.in",
         subject=f"Principal override ({ov_label}): {booking.reference}",
         body=f"Principal applied {ov_label} to {booking.reference} ({venue.name}): {reason_text}",
         context={"reason": reason_text},

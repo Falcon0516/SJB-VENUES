@@ -180,7 +180,7 @@ async def test_escalation_rules_crud_tester_and_snapshot_isolation(
     await seeded_db.commit()
 
     async with await open_a03_client(app) as client:
-        super_tok = await login_staff(client, "super@sjbit.local", "SjbSuper@2026!")
+        super_tok = await login_staff(client, "super@sjbit.edu.in", "SjbSuper@2026!")
         renter_tok = await login_renter(client)
 
         # List seeded rules

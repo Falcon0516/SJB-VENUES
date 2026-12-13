@@ -36,33 +36,46 @@ class _StaffLoginScreenState extends ConsumerState<StaffLoginScreen> {
   String? _twoFactorError;
   bool _useRecoveryCode = false;
   bool _emailCodeSent = false;
+  bool _isDemoSigningIn = false;
 
   static const List<({String label, String email, String password})>
       _localAccounts = [
     (
       label: 'Principal',
-      email: 'principal@sjbit.local',
+      email: 'principal@sjbit.edu.in',
       password: 'SjbPrincipal@2026!',
     ),
     (
-      label: 'Administration',
-      email: 'admin@sjbit.local',
-      password: 'SjbAdmin@2026!',
-    ),
-    (
       label: 'Super Admin',
-      email: 'super@sjbit.local',
+      email: 'super@sjbit.edu.in',
       password: 'SjbSuper@2026!',
     ),
     (
       label: 'Finance',
-      email: 'finance@sjbit.local',
+      email: 'finance@sjbit.edu.in',
       password: 'SjbFinance@2026!',
     ),
     (
       label: 'Coordinator',
-      email: 'coordinator@sjbit.local',
+      email: 'coordinator@sjbit.edu.in',
       password: 'SjbCoordinator@2026!',
+    ),
+  ];
+
+  static const List<
+      ({String label, String subtitle, String email, String password})>
+      _demoLoginOptions = [
+    (
+      label: 'Principal login',
+      subtitle: 'principal@sjbit.edu.in · Venues, bookings, approvals & reports',
+      email: 'principal@sjbit.edu.in',
+      password: 'SjbPrincipal@2026!',
+    ),
+    (
+      label: 'Super Admin login',
+      subtitle: 'super@sjbit.edu.in · Full governance, roles, setup & audit',
+      email: 'super@sjbit.edu.in',
+      password: 'SjbSuper@2026!',
     ),
   ];
 
@@ -118,6 +131,93 @@ class _StaffLoginScreenState extends ConsumerState<StaffLoginScreen> {
     }
   }
 
+  /// Temporary non-production testing helper: asks whether to sign in as
+  /// Principal or Super Admin and redirects straight into the dashboard.
+  Future<void> _openDemoFillPicker() async {
+    if (_isDemoSigningIn) return;
+    final chosen = await AppDialog.show<
+        ({String label, String subtitle, String email, String password})>(
+      context,
+      title: 'Demo fill · Choose login',
+      icon: AppIcons.userCheck,
+      body: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Select which staff account you want to sign in with for testing:',
+            style: context.text.body.withColor(context.colors.inkMuted),
+          ),
+          SizedBox(height: context.space.md),
+          for (var i = 0; i < _demoLoginOptions.length; i++) ...[
+            if (i > 0) SizedBox(height: context.space.sm),
+            _DemoAccountChoiceTile(
+              title: _demoLoginOptions[i].label,
+              subtitle: _demoLoginOptions[i].subtitle,
+              onTap: () => Navigator.of(context).pop(_demoLoginOptions[i]),
+            ),
+          ],
+        ],
+      ),
+      actions: [
+        AppSecondaryButton(
+          label: 'Cancel',
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+      ],
+    );
+    if (chosen == null || !mounted) return;
+    await _demoSignInAs(chosen);
+  }
+
+  Future<void> _demoSignInAs(
+    ({String label, String subtitle, String email, String password}) account,
+  ) async {
+    setState(() {
+      _isDemoSigningIn = true;
+      _emailController.text = account.email;
+      _passwordController.text = account.password;
+      _emailError = null;
+      _passwordError = null;
+      _twoFactorError = null;
+      _emailCodeSent = false;
+      _useRecoveryCode = false;
+    });
+
+    try {
+      final authNotifier = ref.read(authControllerProvider.notifier);
+      await authNotifier.signInStaff(
+        email: account.email,
+        password: account.password,
+      );
+      if (!mounted) return;
+      final afterLogin = ref.read(authControllerProvider);
+      if (afterLogin.status == AuthStatus.twoFactorPending) {
+        final verified = await authNotifier.verifyStaffTwoFactor('000000');
+        if (!mounted) return;
+        if (verified) {
+          widget.onSignedIn?.call();
+          return;
+        }
+      } else if (afterLogin.isStaff) {
+        widget.onSignedIn?.call();
+        return;
+      }
+      final err = ref.read(authControllerProvider).error;
+      if (err != null) {
+        AppToast.show(
+          context,
+          message: err.message,
+          tone: AppToastTone.danger,
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isDemoSigningIn = false);
+      }
+    }
+  }
+
   Future<void> _sendEmailFallbackCode() async {
     final temp = ref.read(authControllerProvider).tempToken;
     if (temp == null) return;
@@ -168,7 +268,7 @@ class _StaffLoginScreenState extends ConsumerState<StaffLoginScreen> {
                 AppTextField(
                   controller: emailCtrl,
                   label: 'Official staff email',
-                  hintText: 'principal@sjbit.local',
+                  hintText: 'principal@sjbit.edu.in',
                   prefixIcon: AppIcons.mail,
                   errorText: error,
                 ),
@@ -396,7 +496,7 @@ class _StaffLoginScreenState extends ConsumerState<StaffLoginScreen> {
         AppTextField(
           controller: _emailController,
           label: 'Official email',
-          hintText: 'name@sjbit.local',
+          hintText: 'name@sjbit.edu.in',
           prefixIcon: AppIcons.mail,
           keyboardType: TextInputType.emailAddress,
           textInputAction: TextInputAction.next,
@@ -426,9 +526,20 @@ class _StaffLoginScreenState extends ConsumerState<StaffLoginScreen> {
         AppPrimaryButton(
           label: 'Continue to 2FA',
           expanded: true,
-          isLoading: auth.isBusy,
-          onPressed: _submitCredentials,
+          isLoading: auth.isBusy && !_isDemoSigningIn,
+          onPressed: _isDemoSigningIn ? null : _submitCredentials,
         ),
+        if (!ref.watch(appEnvProvider).isProduction) ...[
+          SizedBox(height: s.sm),
+          AppSecondaryButton(
+            label: _isDemoSigningIn ? 'Signing in...' : 'Demo fill',
+            leadingIcon: AppIcons.edit,
+            expanded: true,
+            isLoading: _isDemoSigningIn,
+            onPressed:
+                (_isDemoSigningIn || auth.isBusy) ? null : _openDemoFillPicker,
+          ),
+        ],
         if (showDevHelpers) ...[
           SizedBox(height: s.lg),
           Divider(color: c.line, height: 1),
@@ -728,4 +839,59 @@ class _HairlineTimeGridPainter extends CustomPainter {
   @override
   bool shouldRepaint(_HairlineTimeGridPainter oldDelegate) =>
       oldDelegate.lineColor != lineColor;
+}
+
+class _DemoAccountChoiceTile extends StatelessWidget {
+  const _DemoAccountChoiceTile({
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.text;
+    final s = context.space;
+    final r = context.radii;
+
+    return Material(
+      color: c.surface,
+      borderRadius: r.mdBorder,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: r.mdBorder,
+        child: Container(
+          padding: EdgeInsets.all(s.md),
+          decoration: BoxDecoration(
+            borderRadius: r.mdBorder,
+            border: Border.all(color: c.line),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: t.h3),
+                    SizedBox(height: s.xxs),
+                    Text(
+                      subtitle,
+                      style: t.caption.withColor(c.inkMuted),
+                    ),
+                  ],
+                ),
+              ),
+              SizedBox(width: s.sm),
+              AppIcon(AppIcons.forward, size: 18, color: c.navy900),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

@@ -16,11 +16,15 @@ from app.core.enums import (
     InvoiceKind,
     PaymentStatus,
     RefundStatus,
+    StaffRoleName,
+    UserRoleType,
 )
 from app.core.models.auth import User
 from app.core.models.bookings import BookingEvent
 from app.core.models.payments import Deposit, Invoice, Payment, Refund
+from app.core.models.rbac import StaffRole, UserRole
 from app.core.models.system import AuditLog
+from app.core.security import hash_password
 from app.modules.payments.refunds import RefundService, compute_cancellation_refund
 from tests.conftest import BookingFactory, VenueFactory
 from tests.unit.payments.conftest import auth_headers_for_user
@@ -101,15 +105,32 @@ async def test_manual_partial_refunds_credit_notes_and_permissions(
         await seeded_db.execute(select(User).where(User.email == "renter.org@example.com"))
     ).scalar_one()
     finance = (
-        await seeded_db.execute(select(User).where(User.email == "finance@sjbit.local"))
+        await seeded_db.execute(select(User).where(User.email == "finance@sjbit.edu.in"))
     ).scalar_one()
     principal_user = (
-        await seeded_db.execute(select(User).where(User.email == "principal@sjbit.local"))
+        await seeded_db.execute(select(User).where(User.email == "principal@sjbit.edu.in"))
     ).scalar_one()
+
+    coord = User(
+        name="Refunds Test Coordinator",
+        email="coord.refunds@sjbit.edu.in",
+        role_type=UserRoleType.STAFF.value,
+        password_hash=hash_password("Coord@2026!"),
+        is_verified=True,
+    )
+    seeded_db.add(coord)
+    await seeded_db.flush()
+    coord_role = (
+        await seeded_db.execute(
+            select(StaffRole).where(StaffRole.name == StaffRoleName.VENUE_COORDINATOR.value)
+        )
+    ).scalar_one()
+    seeded_db.add(UserRole(user_id=coord.id, role_id=coord_role.id))
+    await seeded_db.flush()
 
     r_headers = auth_headers_for_user(renter)
     f_headers = auth_headers_for_user(finance)
-    p_headers = auth_headers_for_user(principal_user)
+    c_headers = auth_headers_for_user(coord)
 
     venue = VenueFactory.build(name="SJBIT Gallery", booking_mode="instant")
     seeded_db.add(venue)
@@ -138,8 +159,8 @@ async def test_manual_partial_refunds_credit_notes_and_permissions(
         await seeded_db.execute(select(Payment).where(Payment.booking_id == booking.id))
     ).scalar_one()
 
-    # Permission checks: renter & principal cannot issue refunds
-    for bad_headers in (r_headers, p_headers):
+    # Permission checks: renter & venue_coordinator cannot issue refunds
+    for bad_headers in (r_headers, c_headers):
         deny = await a04_client.post(
             f"/api/v1/staff/payments/{payment.id}/refund",
             headers=bad_headers,
@@ -215,15 +236,32 @@ async def test_deposit_due_release_with_deductions_and_forfeit(
         await seeded_db.execute(select(User).where(User.email == "renter.person@example.com"))
     ).scalar_one()
     finance = (
-        await seeded_db.execute(select(User).where(User.email == "finance@sjbit.local"))
+        await seeded_db.execute(select(User).where(User.email == "finance@sjbit.edu.in"))
     ).scalar_one()
     principal_user = (
-        await seeded_db.execute(select(User).where(User.email == "principal@sjbit.local"))
+        await seeded_db.execute(select(User).where(User.email == "principal@sjbit.edu.in"))
     ).scalar_one()
+
+    coord = User(
+        name="Deposits Test Coordinator",
+        email="coord.deposits@sjbit.edu.in",
+        role_type=UserRoleType.STAFF.value,
+        password_hash=hash_password("Coord@2026!"),
+        is_verified=True,
+    )
+    seeded_db.add(coord)
+    await seeded_db.flush()
+    coord_role = (
+        await seeded_db.execute(
+            select(StaffRole).where(StaffRole.name == StaffRoleName.VENUE_COORDINATOR.value)
+        )
+    ).scalar_one()
+    seeded_db.add(UserRole(user_id=coord.id, role_id=coord_role.id))
+    await seeded_db.flush()
 
     r_headers = auth_headers_for_user(renter)
     f_headers = auth_headers_for_user(finance)
-    p_headers = auth_headers_for_user(principal_user)
+    c_headers = auth_headers_for_user(coord)
 
     venue = VenueFactory.build(name="Indoor Stadium", booking_mode="instant")
     seeded_db.add(venue)
@@ -264,8 +302,8 @@ async def test_deposit_due_release_with_deductions_and_forfeit(
             f"/api/v1/dev/mock-checkout/{oid}/complete", json={"action": "upi_success"}
         )
 
-    # Permission check: principal lacks deposits.release
-    deny = await a04_client.get("/api/v1/staff/deposits/due", headers=p_headers)
+    # Permission check: coordinator lacks deposits.release
+    deny = await a04_client.get("/api/v1/staff/deposits/due", headers=c_headers)
     assert deny.status_code == 403
 
     due_resp = await a04_client.get("/api/v1/staff/deposits/due", headers=f_headers)

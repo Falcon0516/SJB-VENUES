@@ -20,7 +20,7 @@ from scripts.seed_catalog import run_seed_catalog
 from tests.conftest import FakeAdapterBundle
 
 
-async def _staff_headers(client: AsyncClient, email: str = "super@sjbit.local", password: str = "SjbSuper@2026!") -> dict[str, str]:
+async def _staff_headers(client: AsyncClient, email: str = "super@sjbit.edu.in", password: str = "SjbSuper@2026!") -> dict[str, str]:
     login = await client.post(
         "/api/v1/staff/auth/login", json={"email": email, "password": password}
     )

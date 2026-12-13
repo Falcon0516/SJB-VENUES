@@ -102,6 +102,17 @@ class BookingsListController extends Notifier<BookingsListState> {
 
   Future<void> refresh() async {
     state = state.copyWith(isLoading: true, clearError: true);
+    await _fetchBookings();
+  }
+
+  /// Refreshes bookings silently in the background without triggering loading
+  /// skeletons or discarding active filters/tabs.
+  Future<void> refreshSilently() async {
+    if (state.isLoading) return;
+    await _fetchBookings();
+  }
+
+  Future<void> _fetchBookings() async {
     final res = await _service.listBookings();
     res.fold(
       ok: (items) {
@@ -119,7 +130,7 @@ class BookingsListController extends Notifier<BookingsListState> {
             isLoading: false,
             isOffline: true,
           );
-        } else {
+        } else if (state.items.isEmpty) {
           state = state.copyWith(
             isLoading: false,
             isOffline: failure is NetworkFailure || failure is OfflineFailure,
@@ -205,6 +216,16 @@ class BookingDetailController
 
   Future<void> load() async {
     state = state.copyWith(isLoading: true, clearError: true);
+    await _fetchDetail();
+  }
+
+  /// Refreshes booking status and approval timeline silently in the background.
+  Future<void> refreshSilently() async {
+    if (state.isLoading) return;
+    await _fetchDetail();
+  }
+
+  Future<void> _fetchDetail() async {
     final res = await _service.getBookingDetail(arg);
     res.fold(
       ok: (pair) => state = state.copyWith(
@@ -212,11 +233,15 @@ class BookingDetailController
         isLoading: false,
         isOffline: pair.$2,
       ),
-      err: (failure) => state = state.copyWith(
-        isLoading: false,
-        isOffline: failure is NetworkFailure || failure is OfflineFailure,
-        error: failure,
-      ),
+      err: (failure) {
+        if (state.detail == null) {
+          state = state.copyWith(
+            isLoading: false,
+            isOffline: failure is NetworkFailure || failure is OfflineFailure,
+            error: failure,
+          );
+        }
+      },
     );
   }
 }
