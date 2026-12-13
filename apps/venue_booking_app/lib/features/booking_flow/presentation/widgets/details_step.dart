@@ -10,6 +10,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:venue_booking_app/features/booking_flow/controllers/booking_draft_controller.dart';
 import 'package:venue_booking_app/features/booking_flow/models/booking_draft.dart';
 import 'package:venue_booking_app/features/booking_flow/presentation/widgets/booking_flow_assets.dart';
+import 'package:venue_booking_app/features/booking_flow/presentation/widgets/demo_fill_helper.dart';
 import 'package:venue_booking_app/features/profile/controllers/profile_controller.dart';
 import 'package:venue_booking_app/features/profile/models/profile_models.dart';
 import 'package:venue_booking_app/features/profile/presentation/widgets/document_preview_sheet.dart';
@@ -30,6 +31,7 @@ class _DetailsStepViewState extends ConsumerState<DetailsStepView> {
   late final TextEditingController _notesCtrl;
   late final TextEditingController _billingNameCtrl;
   late final TextEditingController _gstinCtrl;
+  bool _isDemoFilling = false;
 
   @override
   void initState() {
@@ -198,6 +200,65 @@ class _DetailsStepViewState extends ConsumerState<DetailsStepView> {
     notesCtrl.dispose();
   }
 
+  Future<void> _handleDemoFill(BookingDraft draft) async {
+    if (_isDemoFilling) return;
+    setState(() => _isDemoFilling = true);
+    try {
+      final controller = ref.read(bookingDraftControllerProvider.notifier);
+      final demo = buildDemoFillValues(draft);
+
+      _eventNameCtrl.text = demo.eventName;
+      _attendeesCtrl.text = '${demo.attendees}';
+      _purposeCtrl.text = demo.purpose;
+      _notesCtrl.text = demo.organiserNotes;
+      _billingNameCtrl.text = demo.billingName;
+      _gstinCtrl.text = demo.billingGstin;
+
+      controller.updateDetails(
+        eventName: demo.eventName,
+        eventType: demo.eventType,
+        attendees: demo.attendees,
+        purpose: demo.purpose,
+        organiserNotes: demo.organiserNotes,
+        billingName: demo.billingName,
+        billingGstin: demo.billingGstin,
+        billingStateCode: demo.billingStateCode,
+        acceptedTerms: true,
+        acceptedCancellationPolicy: true,
+      );
+
+      await attachDemoDocuments(controller);
+    } finally {
+      if (mounted) {
+        setState(() => _isDemoFilling = false);
+      }
+    }
+
+    if (!mounted) return;
+    final docs = ref.read(bookingDraftControllerProvider).draft?.documents ??
+        const <DraftDocumentItem>[];
+    final orgLetterDoc = docs
+        .where((d) => d.kind == DocumentKind.orgLetter)
+        .firstOrNull;
+    final idProofDoc = docs
+        .where((d) => d.kind == DocumentKind.idProof)
+        .firstOrNull;
+    final docsReady = orgLetterDoc != null &&
+        orgLetterDoc.errorMessage == null &&
+        orgLetterDoc.isComplete &&
+        idProofDoc != null &&
+        idProofDoc.errorMessage == null &&
+        idProofDoc.isComplete;
+
+    AppToast.show(
+      context,
+      message: docsReady
+          ? 'Demo event details and supporting documents filled.'
+          : 'Demo event details filled, but one or more document uploads failed.',
+      tone: docsReady ? AppToastTone.success : AppToastTone.warning,
+    );
+  }
+
   void _previewDocument(BuildContext context, DraftDocumentItem doc) {
     DocumentPreviewSheet.show(
       context,
@@ -235,7 +296,8 @@ class _DetailsStepViewState extends ConsumerState<DetailsStepView> {
     final attendeesWarn = _attendeesWarning(draft);
     final gstinErr = Validators.gstin(draft.billingGstin);
     final contact = state.contactInfo;
-    final useFake = ref.watch(appEnvProvider).useFakeApi;
+    final env = ref.watch(appEnvProvider);
+    final useFake = env.useFakeApi;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -244,6 +306,12 @@ class _DetailsStepViewState extends ConsumerState<DetailsStepView> {
           title: 'Event details',
           subtitle: 'Used by campus administration when reviewing your booking.',
           showTopRule: false,
+          trailing: !env.isProduction
+              ? DemoFillActionButton(
+                  isLoading: _isDemoFilling,
+                  onPressed: () => _handleDemoFill(draft),
+                )
+              : null,
           child: LinenCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
