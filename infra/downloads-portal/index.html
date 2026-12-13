@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0F2238" />
+  <title>SJB Venue Hub — Android Downloads</title>
+  <style>
+    :root {
+      --navy: #0f2238;
+      --navy-card: #152c47;
+      --navy-soft: #1b3656;
+      --ivory: #faf8f4;
+      --muted: #b3c2d4;
+      --brass: #d4af66;
+      --brass-hover: #e2be76;
+      --border: rgba(212, 175, 102, 0.24);
+      --ok: #38c980;
+      --warn: #f5b942;
+      --err: #ef6363;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: radial-gradient(circle at top right, #193657 0%, var(--navy) 55%);
+      color: var(--ivory);
+      min-height: 100vh;
+      padding: 24px 16px 48px;
+    }
+
+    .container {
+      max-width: 920px;
+      margin: 0 auto;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 16px;
+      margin-bottom: 24px;
+      padding-bottom: 20px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    h1 {
+      margin: 0 0 6px;
+      font-size: 1.65rem;
+      letter-spacing: -0.02em;
+    }
+
+    .subtitle {
+      margin: 0;
+      color: var(--muted);
+      font-size: 0.95rem;
+    }
+
+    .nav-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .pill-link {
+      color: var(--ivory);
+      text-decoration: none;
+      border: 1px solid var(--border);
+      background: var(--navy-card);
+      padding: 8px 12px;
+      border-radius: 999px;
+      font-size: 0.84rem;
+      transition: background 0.15s ease;
+    }
+
+    .pill-link:hover { background: var(--navy-soft); }
+
+    .card {
+      background: var(--navy-card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px 20px;
+      margin-bottom: 18px;
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.24);
+    }
+
+    .build-panel {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .build-top {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .meta-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px 18px;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--ivory);
+    }
+
+    .badge.ok { background: rgba(56, 201, 128, 0.16); color: var(--ok); }
+    .badge.warn { background: rgba(245, 185, 66, 0.16); color: var(--warn); }
+    .badge.err { background: rgba(239, 99, 99, 0.16); color: var(--err); }
+
+    .build-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+
+    input[type="password"], input[type="text"] {
+      background: var(--navy);
+      color: var(--ivory);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 0.92rem;
+      width: 170px;
+      outline: none;
+    }
+
+    input:focus {
+      border-color: var(--brass);
+    }
+
+    .btn {
+      appearance: none;
+      border: none;
+      border-radius: 10px;
+      padding: 10px 16px;
+      font-size: 0.92rem;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition: transform 0.1s ease, background 0.15s ease, opacity 0.15s ease;
+    }
+
+    .btn:active { transform: translateY(1px); }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+
+    .btn-primary {
+      background: var(--brass);
+      color: #0e1c2e;
+    }
+
+    .btn-primary:hover:not(:disabled) { background: var(--brass-hover); }
+
+    .btn-secondary {
+      background: var(--navy-soft);
+      color: var(--ivory);
+      border: 1px solid var(--border);
+    }
+
+    .btn-secondary:hover:not(:disabled) { background: #22436a; }
+
+    .status-banner {
+      display: none;
+      border-radius: 10px;
+      padding: 12px 14px;
+      font-size: 0.88rem;
+      line-height: 1.45;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+
+    .status-banner.visible { display: block; }
+    .status-banner.running { border-color: rgba(245, 185, 66, 0.45); background: rgba(245, 185, 66, 0.10); }
+    .status-banner.success { border-color: rgba(56, 201, 128, 0.45); background: rgba(56, 201, 128, 0.10); }
+    .status-banner.error { border-color: rgba(239, 99, 99, 0.45); background: rgba(239, 99, 99, 0.10); }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+      gap: 16px;
+    }
+
+    .app-title {
+      margin: 0 0 4px;
+      font-size: 1.2rem;
+    }
+
+    .app-desc {
+      margin: 0 0 16px;
+      font-size: 0.88rem;
+      color: var(--muted);
+    }
+
+    .abi-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .abi-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding: 12px;
+      border-radius: 10px;
+      background: rgba(10, 22, 37, 0.55);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .abi-info {
+      min-width: 0;
+    }
+
+    .abi-name {
+      font-weight: 600;
+      font-size: 0.94rem;
+      margin-bottom: 2px;
+    }
+
+    .abi-meta {
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+
+    .spinner {
+      width: 14px;
+      height: 14px;
+      border: 2px solid rgba(245, 185, 66, 0.35);
+      border-top-color: var(--warn);
+      border-radius: 50%;
+      display: inline-block;
+      animation: spin 0.8s linear infinite;
+      vertical-align: middle;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      background: rgba(255, 255, 255, 0.08);
+      padding: 2px 6px;
+      border-radius: 5px;
+      font-size: 0.84em;
+    }
+
+    a.inline { color: var(--brass); }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>SJB Venue Hub — Android APKs</h1>
+        <p class="subtitle">Release builds pre-configured for <code>https://sjb.187.127.150.33.sslip.io/api/v1</code></p>
+      </div>
+      <nav class="nav-links">
+        <a class="pill-link" href="/">Renter Web App</a>
+        <a class="pill-link" href="/staff/">Staff Console Web</a>
+        <a class="pill-link" href="/docs">API Docs</a>
+      </nav>
+    </header>
+
+    <section class="card build-panel">
+      <div class="build-top">
+        <div>
+          <div style="font-weight: 600; font-size: 1.05rem; margin-bottom: 6px;">
+            Build Latest APKs (ARM64 + ARM32)
+          </div>
+          <div class="meta-row" id="repo-meta">
+            <span>Loading latest branch &amp; build info...</span>
+          </div>
+        </div>
+        <div class="build-controls">
+          <input id="pin-input" type="password" inputmode="text" placeholder="Team Build PIN" autocomplete="current-password" />
+          <button id="build-btn" class="btn btn-primary" type="button">
+            Build Latest APKs
+          </button>
+        </div>
+      </div>
+      <div id="status-banner" class="status-banner"></div>
+    </section>
+
+    <section class="grid" id="apps-grid">
+      <div class="card">Loading APK downloads...</div>
+    </section>
+  </div>
+
+  <script>
+    const PIN_STORAGE_KEY = "sjb_downloads_build_pin";
+    const pinInput = document.getElementById("pin-input");
+    const buildBtn = document.getElementById("build-btn");
+    const statusBanner = document.getElementById("status-banner");
+    const repoMeta = document.getElementById("repo-meta");
+    const appsGrid = document.getElementById("apps-grid");
+
+    pinInput.value = localStorage.getItem(PIN_STORAGE_KEY) || "";
+    let pollTimer = null;
+    let lastWasRunning = false;
+
+    function escapeHtml(str) {
+      return String(str ?? "").replace(/[&<>"']/g, (c) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;"
+      }[c]));
+    }
+
+    function formatBytes(bytes) {
+      if (!bytes) return "Not built yet";
+      const mb = bytes / (1024 * 1024);
+      return `${mb.toFixed(1)} MB`;
+    }
+
+    function formatTime(iso) {
+      if (!iso) return "—";
+      try {
+        return new Date(iso).toLocaleString();
+      } catch {
+        return iso;
+      }
+    }
+
+    function renderApps(apks, manifest) {
+      const grouped = {
+        venue_booking_app: {
+          title: "SJB Venue Booking",
+          desc: "Renter / student / organizer mobile app",
+          items: [],
+        },
+        staff_console: {
+          title: "SJB Staff Console",
+          desc: "Approvals, master calendar & staff operations app",
+          items: [],
+        },
+      };
+
+      for (const apk of apks || []) {
+        if (grouped[apk.app]) grouped[apk.app].items.push(apk);
+      }
+
+      appsGrid.innerHTML = Object.values(grouped).map((group) => `
+        <div class="card">
+          <h2 class="app-title">${escapeHtml(group.title)}</h2>
+          <p class="app-desc">${escapeHtml(group.desc)}</p>
+          <div class="abi-list">
+            ${group.items.map((apk) => `
+              <div class="abi-row">
+                <div class="abi-info">
+                  <div class="abi-name">${escapeHtml(apk.abi_label)}</div>
+                  <div class="abi-meta">
+                    ${escapeHtml(apk.abi_hint)}
+                    ${apk.exists ? ` · <strong>${formatBytes(apk.size_bytes)}</strong> · ${formatTime(apk.updated_at)}` : " · Not built yet"}
+                  </div>
+                </div>
+                ${apk.exists
+                  ? `<a class="btn btn-primary" href="${escapeHtml(apk.url)}" download="${escapeHtml(apk.filename)}">Download</a>`
+                  : `<span class="badge">Pending</span>`
+                }
+              </div>
+            `).join("")}
+          </div>
+        </div>
+      `).join("");
+    }
+
+    function showBanner(type, html) {
+      statusBanner.className = `status-banner visible ${type}`;
+      statusBanner.innerHTML = html;
+    }
+
+    function hideBanner() {
+      statusBanner.className = "status-banner";
+      statusBanner.innerHTML = "";
+    }
+
+    function schedulePoll(ms) {
+      if (pollTimer) clearTimeout(pollTimer);
+      pollTimer = setTimeout(refreshStatus, ms);
+    }
+
+    async function refreshStatus() {
+      try {
+        const res = await fetch("/downloads/api/status", { cache: "no-store" });
+        const data = await res.json();
+
+        renderApps(data.apks, data.manifest);
+
+        const latestSha = data.latest_main?.short_sha || null;
+        const builtSha = data.manifest?.short_sha || null;
+        const metaParts = [];
+        if (latestSha) {
+          metaParts.push(`<span>Latest <code>main</code>: <code>${escapeHtml(latestSha)}</code> — ${escapeHtml(data.latest_main.message)}</span>`);
+        }
+        if (builtSha) {
+          const synced = latestSha && builtSha === latestSha;
+          metaParts.push(`<span class="badge ${synced ? "ok" : "warn"}">${synced ? "APKs match latest main" : `APKs built from ${escapeHtml(builtSha)}`}</span>`);
+        } else {
+          metaParts.push(`<span class="badge warn">No APKs published yet — click Build Latest APKs</span>`);
+        }
+        repoMeta.innerHTML = metaParts.join("");
+
+        const run = data.latest_apk_run;
+        const isRunning = Boolean(data.pending_spawn || (run && (run.status === "queued" || run.status === "in_progress")));
+
+        buildBtn.disabled = isRunning;
+        buildBtn.textContent = isRunning ? "Building APKs..." : "Build Latest APKs";
+
+        if (isRunning) {
+          lastWasRunning = true;
+          const stepText = data.pending_spawn
+            ? "Dispatching GitHub Actions build..."
+            : (run?.active_step || `Status: ${run?.status || "queued"}`);
+          const link = run?.html_url
+            ? ` · <a class="inline" href="${escapeHtml(run.html_url)}" target="_blank" rel="noopener">View build logs</a>`
+            : "";
+          showBanner("running", `<span class="spinner"></span> <strong>APK build in progress</strong> (${escapeHtml(stepText)})${link}. Page updates automatically when ready (~5–7 min).`);
+          schedulePoll(8000);
+          return;
+        }
+
+        if (lastWasRunning && run && run.conclusion === "success") {
+          lastWasRunning = false;
+          showBanner("success", `<strong>Latest ARM64 &amp; ARM32 APKs are ready!</strong> Built from <code>${escapeHtml(run.head_sha)}</code>. You can download them below.`);
+        } else if (run && run.conclusion && run.conclusion !== "success" && lastWasRunning) {
+          lastWasRunning = false;
+          const link = run.html_url ? ` <a class="inline" href="${escapeHtml(run.html_url)}" target="_blank" rel="noopener">Inspect logs</a>` : "";
+          showBanner("error", `Last APK build finished with <strong>${escapeHtml(run.conclusion)}</strong>.${link}`);
+        } else if (data.error) {
+          showBanner("error", `Status note: ${escapeHtml(data.error)}`);
+        }
+
+        schedulePoll(30000);
+      } catch (err) {
+        showBanner("error", `Unable to load build status: ${escapeHtml(err.message)}`);
+        schedulePoll(15000);
+      }
+    }
+
+    buildBtn.addEventListener("click", async () => {
+      const pin = pinInput.value.trim();
+      if (!pin) {
+        showBanner("error", "Enter the Team Build PIN to start a build.");
+        pinInput.focus();
+        return;
+      }
+
+      localStorage.setItem(PIN_STORAGE_KEY, pin);
+      buildBtn.disabled = true;
+      buildBtn.textContent = "Starting build...";
+
+      try {
+        const res = await fetch("/downloads/api/build", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ pin }),
+        });
+        const body = await res.json();
+        if (!res.ok) {
+          showBanner("error", escapeHtml(body.error || `Request failed (${res.status})`));
+          buildBtn.disabled = false;
+          buildBtn.textContent = "Build Latest APKs";
+          return;
+        }
+        lastWasRunning = true;
+        showBanner("running", `<span class="spinner"></span> <strong>Build started!</strong> GitHub Actions is compiling ARM64 &amp; ARM32 APKs from <code>main</code>...`);
+        schedulePoll(3000);
+      } catch (err) {
+        showBanner("error", `Failed to trigger build: ${escapeHtml(err.message)}`);
+        buildBtn.disabled = false;
+        buildBtn.textContent = "Build Latest APKs";
+      }
+    });
+
+    refreshStatus();
+  </script>
+</body>
+</html>

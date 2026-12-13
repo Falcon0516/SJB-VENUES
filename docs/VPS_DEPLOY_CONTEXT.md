@@ -47,7 +47,7 @@ flutter build apk --release \
   --dart-define=AUTH_MODE=dev
 ```
 
-*(Or trigger **Actions → Deploy SJB Venue Hub to VPS → Run workflow** with `build_apks = true` to build both APKs on GitHub Actions and publish them to `https://sjb.187.127.150.33.sslip.io/downloads/`.)*
+*(Or open **`https://sjb.187.127.150.33.sslip.io/downloads/`** and click **Build Latest APKs** with the Team Build PIN to compile both ARM64 and ARM32 APKs on GitHub Actions and publish them directly to `/downloads/`.)*
 
 ### Build Flutter Web (automated on `main` merge)
 

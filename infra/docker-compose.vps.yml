@@ -26,9 +26,36 @@ services:
       - ../assets_src:/assets_src:ro
       - ../tools:/tools:ro
 
+  downloads-api:
+    image: sjb-venue-hub-backend:latest
+    restart: unless-stopped
+    command: ["python", "/opt/portal/server.py"]
+    depends_on:
+      api:
+        condition: service_started
+    environment:
+      GITHUB_REPO: ${GITHUB_REPO:-Falcon0516/SJB-VENUES}
+      GITHUB_WORKFLOW_TOKEN: ${GITHUB_WORKFLOW_TOKEN:-}
+      DOWNLOADS_BUILD_PIN: ${DOWNLOADS_BUILD_PIN:-}
+      DOWNLOADS_DIR: /downloads
+      PORT: "8090"
+    volumes:
+      - ./downloads-portal:/opt/portal:ro
+      - ../www/downloads:/downloads:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/downloads/api/healthz', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
   nginx:
     profiles: !override []
     ports: !override []
+    depends_on:
+      api:
+        condition: service_healthy
+      downloads-api:
+        condition: service_started
     volumes: !override
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
       - ../www/renter:/usr/share/nginx/html/renter:ro
