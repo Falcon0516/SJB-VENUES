@@ -105,3 +105,10 @@ final profileRepositoryProvider = Provider<ProfileRepository>((ref) {
   }
   return HttpProfileRepository(ref.watch(dioProvider));
 });
+
+final adminApiProvider = Provider<AdminApi>((ref) {
+  if (ref.watch(apiConfigProvider).useFakeApi) {
+    return ref.watch(fakeApiProvider);
+  }
+  return HttpAdminApi(ref.watch(dioProvider));
+});

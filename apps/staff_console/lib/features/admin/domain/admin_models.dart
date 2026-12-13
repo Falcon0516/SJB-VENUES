@@ -1020,6 +1020,7 @@ class AdminRateCardItem {
   final int cleaningFeePaise;
 
   AdminRateCardItem copyWith({
+    String? venueName,
     int? hourlyPaise,
     int? halfDayPaise,
     int? fullDayPaise,
@@ -1028,7 +1029,7 @@ class AdminRateCardItem {
     return AdminRateCardItem(
       id: id,
       venueId: venueId,
-      venueName: venueName,
+      venueName: venueName ?? this.venueName,
       renterCategory: renterCategory,
       hourlyPaise: hourlyPaise ?? this.hourlyPaise,
       halfDayPaise: halfDayPaise ?? this.halfDayPaise,

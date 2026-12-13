@@ -154,5 +154,47 @@ void main() {
         'http://localhost:8000/api/v1/bookings/bk-001/invoice/pdf',
       );
     });
+
+    test('FakeApi.createVenue creates a live bookable venue reflected across queries',
+        () async {
+      final res = await api.createVenue(
+        const AdminVenueCreateDto(
+          name: 'ECE Department Venue',
+          category: 'seminar_hall',
+          description: 'Signal processing and embedded seminar hall.',
+          capacity: 180,
+          locationText: 'ECE Block · 1st Floor',
+          bookingMode: BookingMode.instant,
+          hourlyPaise: 240000,
+          departmentCode: 'ECE',
+          hodName: 'Dr. Kavitha Rao',
+        ),
+      );
+      expect(res.isOk, isTrue);
+      final record = res.getOrNull!;
+      expect(record.detail.summary.slug, 'ece-department-venue');
+      expect(record.detail.summary.hourlyRatePaise, 240000);
+      expect(record.rawJson['department_code'], 'ECE');
+
+      final list = (await api.listVenues()).getOrNull!.items;
+      expect(list.length, 7);
+      expect(list.any((v) => v.slug == 'ece-department-venue'), isTrue);
+
+      final detail =
+          (await api.getVenueBySlug('ece-department-venue')).getOrNull!;
+      expect(detail.summary.name, 'ECE Department Venue');
+      expect(detail.summary.bookingMode, BookingMode.instant);
+
+      final quoteRes = await api.quote(
+        PriceQuoteRequestDto(
+          venueId: record.detail.summary.id,
+          renterCategory: RenterCategory.externalOrganisation,
+          startsAtUtc: DateTime.utc(2026, 2, 16, 4),
+          endsAtUtc: DateTime.utc(2026, 2, 16, 7),
+        ),
+      );
+      expect(quoteRes.isOk, isTrue);
+      expect(quoteRes.getOrNull!.totalPayablePaise, greaterThan(0));
+    });
   });
 }

@@ -65,14 +65,61 @@ abstract final class VenueMediaResolver {
     return 'assets/venues/main_auditorium@card.webp';
   }
 
-  static bool _isRealUploadedUrl(String url) {
+  /// Returns `true` when [url] points to a hosted/uploaded image rather than
+  /// an empty value, bundled `asset://`/`assets/` path, or `assets.local`
+  /// placeholder.
+  static bool isRealUploadedUrl(String url) {
     final trimmed = url.trim();
-    if (trimmed.isEmpty || trimmed.startsWith('asset://')) return false;
-    final uri = Uri.tryParse(trimmed);
-    if (uri != null && uri.host.toLowerCase() == 'assets.local') {
+    if (trimmed.isEmpty ||
+        trimmed.startsWith('asset://') ||
+        trimmed.startsWith('assets/')) {
       return false;
     }
-    return true;
+    final lower = trimmed.toLowerCase();
+    if (lower == 'assets.local' || lower.startsWith('assets.local/')) {
+      return false;
+    }
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null) return false;
+    final host = uri.host.toLowerCase();
+    if (host == 'assets.local' || host.endsWith('.assets.local')) {
+      return false;
+    }
+    if (trimmed.startsWith('/')) {
+      return !trimmed.startsWith('//') && !trimmed.startsWith('/assets/');
+    }
+    final scheme = uri.scheme.toLowerCase();
+    return (scheme == 'http' || scheme == 'https') && uri.host.isNotEmpty;
+  }
+
+  /// Resolves the best real uploaded photo URL from [media] when running against
+  /// a live backend (`!useFakeApi`), normalizing relative or loopback URLs
+  /// against [originBaseUrl]. Returns `null` when [useFakeApi] is `true` or
+  /// when [media] only contains placeholders.
+  static String? resolveUploadedCoverUrl(
+    VenueMediaDto? media, {
+    required bool useFakeApi,
+    String? originBaseUrl,
+    bool preferThumb = true,
+  }) {
+    if (useFakeApi || media == null || media.kind != MediaKind.photo) {
+      return null;
+    }
+    final candidates = preferThumb
+        ? <String>[media.thumbUrl, media.cardUrl, media.heroUrl, media.fullUrl]
+        : <String>[media.cardUrl, media.heroUrl, media.fullUrl, media.thumbUrl];
+    for (final raw in candidates) {
+      final trimmed = raw.trim();
+      if (!isRealUploadedUrl(trimmed)) continue;
+      final normalized =
+          (originBaseUrl != null && originBaseUrl.trim().isNotEmpty)
+              ? normalizeRemoteUrl(trimmed, originBaseUrl: originBaseUrl)
+              : trimmed;
+      if (isRealUploadedUrl(normalized)) {
+        return normalized;
+      }
+    }
+    return null;
   }
 
   /// Normalizes any `VenueMediaDto` URL into a loadable local `asset://` URL when
@@ -94,6 +141,7 @@ abstract final class VenueMediaResolver {
             ? normalizeRemoteUrl(trimmed, originBaseUrl: originBaseUrl)
             : trimmed;
     if (!useFakeApi &&
+        isRealUploadedUrl(normalized) &&
         (normalized.startsWith('http://') ||
             normalized.startsWith('https://'))) {
       return normalized;
@@ -114,6 +162,7 @@ abstract final class VenueMediaResolver {
     required String name,
     required bool useFakeApi,
     String? category,
+    String? originBaseUrl,
     VenueMediaDto? coverMedia,
     List<VenueMediaDto> media = const [],
   }) {
@@ -122,22 +171,26 @@ abstract final class VenueMediaResolver {
 
     final hasRealBackendGallery = !useFakeApi &&
         ((coverMedia != null &&
-                (_isRealUploadedUrl(coverMedia.cardUrl) ||
-                    _isRealUploadedUrl(coverMedia.heroUrl) ||
-                    _isRealUploadedUrl(coverMedia.fullUrl))) ||
+                (isRealUploadedUrl(coverMedia.thumbUrl) ||
+                    isRealUploadedUrl(coverMedia.cardUrl) ||
+                    isRealUploadedUrl(coverMedia.heroUrl) ||
+                    isRealUploadedUrl(coverMedia.fullUrl))) ||
             media.any(
               (m) =>
                   m.kind == MediaKind.photo &&
-                  (_isRealUploadedUrl(m.cardUrl) ||
-                      _isRealUploadedUrl(m.heroUrl) ||
-                      _isRealUploadedUrl(m.fullUrl)),
+                  (isRealUploadedUrl(m.thumbUrl) ||
+                      isRealUploadedUrl(m.cardUrl) ||
+                      isRealUploadedUrl(m.heroUrl) ||
+                      isRealUploadedUrl(m.fullUrl)),
             ));
 
     void addItem(VenueMediaDto raw) {
       final candidate = raw.cardUrl.isNotEmpty
           ? raw.cardUrl
-          : (raw.heroUrl.isNotEmpty ? raw.heroUrl : raw.fullUrl);
-      if (hasRealBackendGallery && !_isRealUploadedUrl(candidate)) {
+          : (raw.heroUrl.isNotEmpty
+              ? raw.heroUrl
+              : (raw.fullUrl.isNotEmpty ? raw.fullUrl : raw.thumbUrl));
+      if (hasRealBackendGallery && !isRealUploadedUrl(candidate)) {
         return;
       }
       final url = resolveMediaUrl(
@@ -145,6 +198,7 @@ abstract final class VenueMediaResolver {
         venueSlug: slug,
         useFakeApi: useFakeApi,
         category: category,
+        originBaseUrl: originBaseUrl,
       );
       if (!seenUrls.add(url)) return;
       out.add(
@@ -157,6 +211,7 @@ abstract final class VenueMediaResolver {
                   venueSlug: slug,
                   useFakeApi: useFakeApi,
                   category: category,
+                  originBaseUrl: originBaseUrl,
                 )
               : url,
           cardUrl: url,
@@ -165,12 +220,14 @@ abstract final class VenueMediaResolver {
             venueSlug: slug,
             useFakeApi: useFakeApi,
             category: category,
+            originBaseUrl: originBaseUrl,
           ),
           fullUrl: resolveMediaUrl(
             raw.fullUrl.isNotEmpty ? raw.fullUrl : url,
             venueSlug: slug,
             useFakeApi: useFakeApi,
             category: category,
+            originBaseUrl: originBaseUrl,
           ),
           blurhash: raw.blurhash,
           caption: raw.caption,

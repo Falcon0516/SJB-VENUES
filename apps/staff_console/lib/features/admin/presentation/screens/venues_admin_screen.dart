@@ -1,5 +1,6 @@
 import 'package:core/core.dart';
 import 'package:design_system/design_system.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:media_kit/media_kit.dart';
@@ -9,6 +10,7 @@ import 'package:staff_console/features/admin/presentation/admin_providers.dart';
 import 'package:staff_console/features/admin/presentation/widgets/admin_shared_widgets.dart';
 import 'package:staff_console/features/admin/presentation/widgets/venue_booking_mode_panel.dart';
 import 'package:staff_console/features/admin/presentation/widgets/venue_media_manager_panel.dart';
+import 'package:staff_console/features/calendar/presentation/calendar_controller.dart';
 import 'package:staff_console/features/shell/presentation/staff_ui_helpers.dart';
 
 /// Admin Panel — Venues Manager (prompt 14 §2.1).
@@ -36,8 +38,7 @@ class VenuesAdminScreen extends ConsumerWidget {
         return StaffAsyncView<List<AdminVenueItem>>(
           value: venuesAsync,
           onRetry: () => ref.invalidate(adminVenuesProvider),
-          emptyTitle: 'No venues configured yet',
-          emptyMessage: 'Create a campus hall to start accepting bookings.',
+          isEmpty: (_) => false,
           data: (venues) => _VenuesAdminBody(
             venues: venues,
             policies: policiesAsync.valueOrNull ?? const [],
@@ -73,7 +74,61 @@ class _VenuesAdminBody extends ConsumerStatefulWidget {
   ConsumerState<_VenuesAdminBody> createState() => _VenuesAdminBodyState();
 }
 
+class _StagedVenuePhoto {
+  const _StagedVenuePhoto({
+    required this.id,
+    required this.fileName,
+    required this.mimeType,
+    required this.bytes,
+    required this.caption,
+    required this.altText,
+    required this.kind,
+    required this.isCover,
+  });
+
+  final String id;
+  final String fileName;
+  final String mimeType;
+  final Uint8List bytes;
+  final String caption;
+  final String altText;
+  final MediaKind kind;
+  final bool isCover;
+
+  _StagedVenuePhoto copyWith({
+    String? caption,
+    String? altText,
+    MediaKind? kind,
+    bool? isCover,
+  }) {
+    return _StagedVenuePhoto(
+      id: id,
+      fileName: fileName,
+      mimeType: mimeType,
+      bytes: bytes,
+      caption: caption ?? this.caption,
+      altText: altText ?? this.altText,
+      kind: kind ?? this.kind,
+      isCover: isCover ?? this.isCover,
+    );
+  }
+}
+
+class _StagedExternalMedia {
+  const _StagedExternalMedia({
+    required this.url,
+    required this.kind,
+    required this.caption,
+  });
+
+  final String url;
+  final MediaKind kind;
+  final String caption;
+}
+
 class _VenuesAdminBodyState extends ConsumerState<_VenuesAdminBody> {
+  static const String _newVenueDraftId = '__new_venue__';
+
   final TextEditingController _searchCtrl = TextEditingController();
   final Debouncer _autosaveDebouncer = Debouncer();
 
@@ -81,7 +136,12 @@ class _VenuesAdminBodyState extends ConsumerState<_VenuesAdminBody> {
   String? _selectedVenueId;
   AdminVenueItem? _publishedSnapshot;
   AdminVenueItem? _draftVenue;
+  AdminVenueItem? _newVenueDraft;
+  List<_StagedVenuePhoto> _stagedPhotos = const [];
+  List<_StagedExternalMedia> _stagedExternalMedia = const [];
   int _tabIndex = 0;
+  bool _isCreatingNew = false;
+  bool _isCreatingVenue = false;
   bool _isSavingDraft = false;
   bool _hasUnsavedLocalEdits = false;
   bool _showDetailOnCompact = false;
@@ -120,10 +180,250 @@ class _VenuesAdminBodyState extends ConsumerState<_VenuesAdminBody> {
   }
 
   void _selectVenue(AdminVenueItem venue) {
+    _isCreatingNew = false;
+    _newVenueDraft = null;
+    _stagedPhotos = const [];
+    _stagedExternalMedia = const [];
     _selectedVenueId = venue.id;
     _publishedSnapshot = venue;
     _draftVenue = venue;
     _hasUnsavedLocalEdits = false;
+  }
+
+  List<VenueOperatingDayConfig> _defaultOperatingDays() => const [
+        VenueOperatingDayConfig(
+          dayKey: 'mon',
+          dayLabel: 'Monday',
+          isOpen: true,
+          openTime: '08:00',
+          closeTime: '20:00',
+        ),
+        VenueOperatingDayConfig(
+          dayKey: 'tue',
+          dayLabel: 'Tuesday',
+          isOpen: true,
+          openTime: '08:00',
+          closeTime: '20:00',
+        ),
+        VenueOperatingDayConfig(
+          dayKey: 'wed',
+          dayLabel: 'Wednesday',
+          isOpen: true,
+          openTime: '08:00',
+          closeTime: '20:00',
+        ),
+        VenueOperatingDayConfig(
+          dayKey: 'thu',
+          dayLabel: 'Thursday',
+          isOpen: true,
+          openTime: '08:00',
+          closeTime: '20:00',
+        ),
+        VenueOperatingDayConfig(
+          dayKey: 'fri',
+          dayLabel: 'Friday',
+          isOpen: true,
+          openTime: '08:00',
+          closeTime: '20:00',
+        ),
+        VenueOperatingDayConfig(
+          dayKey: 'sat',
+          dayLabel: 'Saturday',
+          isOpen: true,
+          openTime: '08:00',
+          closeTime: '20:00',
+        ),
+        VenueOperatingDayConfig(
+          dayKey: 'sun',
+          dayLabel: 'Sunday',
+          isOpen: false,
+          openTime: '08:00',
+          closeTime: '20:00',
+        ),
+      ];
+
+  void _startNewVenue() {
+    _autosaveDebouncer.cancel();
+    final defaultPolicy = widget.policies.isEmpty
+        ? null
+        : widget.policies.firstWhere(
+            (p) => p.isDefault,
+            orElse: () => widget.policies.first,
+          );
+    setState(() {
+      _isCreatingNew = true;
+      _tabIndex = 1;
+      _showDetailOnCompact = true;
+      _stagedPhotos = const [];
+      _stagedExternalMedia = const [];
+      _newVenueDraft = AdminVenueItem(
+        id: _newVenueDraftId,
+        slug: '',
+        name: '',
+        category: 'seminar_hall',
+        capacity: 120,
+        locationText: '',
+        description: '',
+        rulesText: '',
+        bookingMode: BookingMode.request,
+        approvalPolicyId: defaultPolicy?.id,
+        status: VenueStatus.active,
+        bufferMinutes: 30,
+        minLeadHours: 24,
+        maxAdvanceDays: 30,
+        maxDurationHours: 24,
+        cleaningFeePaise: 50000,
+        operatingDays: _defaultOperatingDays(),
+        facilityIds: const [],
+        media: const [],
+        addonOffers: [
+          for (final addon in widget.addons)
+            VenueAddonOffer(
+              addonId: addon.id,
+              name: addon.name,
+              unit: addon.unit,
+              defaultPricePaise: addon.unitPricePaise,
+              enabled: false,
+            ),
+        ],
+        seatingLayoutsSummary: 'Theatre: 120',
+        hourlyRatePaise: 200000,
+        halfDayRatePaise: 800000,
+        fullDayRatePaise: 1400000,
+      );
+    });
+  }
+
+  void _cancelNewVenue() {
+    setState(() {
+      _isCreatingNew = false;
+      _newVenueDraft = null;
+      _stagedPhotos = const [];
+      _stagedExternalMedia = const [];
+      _tabIndex = 0;
+      if (_draftVenue == null && widget.venues.isNotEmpty) {
+        _selectVenue(widget.venues.first);
+      } else {
+        _showDetailOnCompact = false;
+      }
+    });
+  }
+
+  Future<void> _submitNewVenue() async {
+    final draft = _newVenueDraft;
+    if (draft == null || _isCreatingVenue) return;
+
+    final name = draft.name.trim();
+    final location = draft.locationText.trim();
+    if (name.length < 2) {
+      setState(() => _tabIndex = 1);
+      AppToast.show(
+        context,
+        message: 'Enter a venue name (at least 2 characters) in Basics.',
+        tone: AppToastTone.warning,
+      );
+      return;
+    }
+    if (location.length < 2) {
+      setState(() => _tabIndex = 1);
+      AppToast.show(
+        context,
+        message: 'Enter a campus location in Basics.',
+        tone: AppToastTone.warning,
+      );
+      return;
+    }
+    if (draft.capacity < 1) {
+      setState(() => _tabIndex = 1);
+      AppToast.show(
+        context,
+        message: 'Maximum guest capacity must be at least 1.',
+        tone: AppToastTone.warning,
+      );
+      return;
+    }
+
+    setState(() => _isCreatingVenue = true);
+    final repo = ref.read(adminRepositoryProvider);
+    final createRes = await repo.createVenue(
+      draft: draft,
+      hourlyPaise: draft.hourlyRatePaise,
+      halfDayPaise: draft.halfDayRatePaise,
+      fullDayPaise: draft.fullDayRatePaise,
+    );
+    if (!mounted) return;
+
+    if (createRes.isErr) {
+      setState(() => _isCreatingVenue = false);
+      AppToast.show(
+        context,
+        message: createRes.errorOrNull!.message,
+        tone: AppToastTone.danger,
+      );
+      return;
+    }
+
+    var created = createRes.getOrNull!;
+    final uploadedMedia = <AdminVenueMediaItem>[...created.media];
+    var mediaUploadErrors = 0;
+
+    final hasExplicitCover = _stagedPhotos.any((p) => p.isCover);
+    for (var i = 0; i < _stagedPhotos.length; i++) {
+      final photo = _stagedPhotos[i];
+      final uploadRes = await repo.uploadVenueMedia(
+        venueId: created.id,
+        fileName: photo.fileName,
+        mimeType: photo.mimeType,
+        bytes: photo.bytes,
+        kind: photo.kind,
+        caption: photo.caption,
+        altText: photo.altText,
+        sortOrder: i + 1,
+        isCover: photo.isCover || (!hasExplicitCover && i == 0),
+      );
+      if (!mounted) return;
+      uploadRes.fold(
+        ok: uploadedMedia.add,
+        err: (_) => mediaUploadErrors++,
+      );
+    }
+
+    for (var i = 0; i < _stagedExternalMedia.length; i++) {
+      final link = _stagedExternalMedia[i];
+      final extRes = await repo.addVenueExternalMedia(
+        venueId: created.id,
+        externalUrl: link.url,
+        kind: link.kind,
+        caption: link.caption,
+        altText: '${created.name} ${link.kind == MediaKind.tour360 ? '360° tour' : 'video'}',
+        sortOrder: _stagedPhotos.length + i + 1,
+      );
+      if (!mounted) return;
+      extRes.fold(
+        ok: uploadedMedia.add,
+        err: (_) => mediaUploadErrors++,
+      );
+    }
+
+    created = created.copyWith(media: uploadedMedia);
+    ref
+      ..invalidate(adminVenuesProvider)
+      ..invalidate(adminRateCardsProvider)
+      ..invalidate(staffCalendarProvider);
+
+    setState(() {
+      _isCreatingVenue = false;
+      _tabIndex = 0;
+      _selectVenue(created);
+    });
+
+    AppToast.show(
+      context,
+      message: mediaUploadErrors > 0
+          ? 'Created "${created.name}", though $mediaUploadErrors media upload(s) failed — retry in the Media tab.'
+          : 'Created "${created.name}". Now live in Staff Console & Venue Hub.',
+      tone: mediaUploadErrors > 0 ? AppToastTone.warning : AppToastTone.success,
+    );
   }
 
   void _updateDraft(AdminVenueItem next) {
@@ -277,9 +577,18 @@ class _VenuesAdminBodyState extends ConsumerState<_VenuesAdminBody> {
               Text('Campus venues', style: t.h2),
               SizedBox(height: s.xs),
               Text(
-                'Toggle Instant Booking, set approval flows, and manage hall photography.',
+                'Toggle Instant Booking, add new halls, and manage photography.',
                 style: t.caption.withColor(c.inkMuted),
               ),
+              if (widget.canEdit) ...[
+                SizedBox(height: s.sm),
+                AppPrimaryButton(
+                  label: 'Add new venue',
+                  leadingIcon: AppIcons.plus,
+                  expanded: true,
+                  onPressed: _isCreatingVenue ? null : _startNewVenue,
+                ),
+              ],
               SizedBox(height: s.md),
               AppSearchField(
                 controller: _searchCtrl,
@@ -292,9 +601,13 @@ class _VenuesAdminBodyState extends ConsumerState<_VenuesAdminBody> {
         Divider(color: c.line, height: 1),
         Expanded(
           child: filtered.isEmpty
-              ? const EmptyStateView(
-                  title: 'No matching venues',
-                  message: 'Try clearing your search filter.',
+              ? EmptyStateView(
+                  title: widget.venues.isEmpty
+                      ? 'No venues configured yet'
+                      : 'No matching venues',
+                  message: widget.venues.isEmpty
+                      ? 'Add your first campus venue to publish it to Venue Hub.'
+                      : 'Try clearing your search filter.',
                 )
               : ListView.separated(
                   padding: EdgeInsets.all(s.md),
@@ -302,7 +615,7 @@ class _VenuesAdminBodyState extends ConsumerState<_VenuesAdminBody> {
                   separatorBuilder: (_, __) => SizedBox(height: s.sm),
                   itemBuilder: (context, index) {
                     final v = filtered[index];
-                    final selected = v.id == _draftVenue?.id;
+                    final selected = !_isCreatingNew && v.id == _draftVenue?.id;
                     return _VenueListCard(
                       venue: v,
                       selected: selected,
@@ -317,15 +630,21 @@ class _VenuesAdminBodyState extends ConsumerState<_VenuesAdminBody> {
       ],
     );
 
-    final detailPane = _draftVenue == null
-        ? const EmptyStateView(
-            title: 'Select a venue',
-            message: 'Choose a venue from the left list to edit its settings.',
-          )
-        : AdminKeyboardSaveScope(
-            onSave: widget.canEdit ? _persistDraft : null,
-            child: _buildDetailEditor(context, _draftVenue!),
-          );
+    final detailPane = _isCreatingNew && _newVenueDraft != null
+        ? _buildNewVenueEditor(context, _newVenueDraft!)
+        : _draftVenue == null
+            ? EmptyStateView(
+                title: widget.venues.isEmpty
+                    ? 'Create your first campus venue'
+                    : 'Select a venue',
+                message: widget.venues.isEmpty
+                    ? 'Use the Add new venue button to configure halls, hours, photos, and pricing.'
+                    : 'Choose a venue from the left list to edit its settings.',
+              )
+            : AdminKeyboardSaveScope(
+                onSave: widget.canEdit ? _persistDraft : null,
+                child: _buildDetailEditor(context, _draftVenue!),
+              );
 
     return MasterDetail(
       masterFlex: 3,
@@ -333,6 +652,191 @@ class _VenuesAdminBodyState extends ConsumerState<_VenuesAdminBody> {
       showDetailOnCompact: _showDetailOnCompact,
       master: masterPane,
       detail: detailPane,
+    );
+  }
+
+  void _updateNewDraft(AdminVenueItem next) {
+    setState(() => _newVenueDraft = next);
+  }
+
+  Widget _buildNewVenueEditor(BuildContext context, AdminVenueItem venue) {
+    final s = context.space;
+    final c = context.colors;
+    final t = context.text;
+    final displayName =
+        venue.name.trim().isEmpty ? 'Add new venue' : venue.name.trim();
+    final locationLabel = venue.locationText.trim().isEmpty
+        ? 'Configure details, photos, add-ons, and pricing before publishing.'
+        : '${venue.locationText.trim()} · ${formatPlural(venue.capacity, 'seat')}';
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (context.isCompact && _showDetailOnCompact)
+          Padding(
+            padding: EdgeInsets.fromLTRB(s.md, s.sm, s.md, 0),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: AppTextButton(
+                label: 'Back to venues',
+                leadingIcon: AppIcons.back,
+                onPressed: _isCreatingVenue ? null : _cancelNewVenue,
+              ),
+            ),
+          ),
+        Expanded(
+          child: ListView(
+            padding: EdgeInsets.all(s.lg),
+            children: [
+              PageHeader(
+                title: displayName,
+                description: locationLabel,
+                primaryAction: const StatusPill(
+                  label: 'New campus venue',
+                  tone: StatusTone.info,
+                  icon: AppIcons.plus,
+                ),
+              ),
+              LinenCard(
+                padding: EdgeInsets.all(s.md),
+                child: Wrap(
+                  spacing: s.md,
+                  runSpacing: s.sm,
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        AppIcon(AppIcons.venueAdmin, size: 18, color: c.brassInk),
+                        SizedBox(width: s.xs),
+                        Flexible(
+                          child: Text(
+                            'All 7 configuration tabs match existing halls and sync straight to Venue Hub.',
+                            style: t.caption.withColor(c.inkMuted),
+                          ),
+                        ),
+                      ],
+                    ),
+                    Wrap(
+                      spacing: s.sm,
+                      runSpacing: s.xs,
+                      children: [
+                        AppSecondaryButton(
+                          label: 'Cancel',
+                          onPressed: _isCreatingVenue ? null : _cancelNewVenue,
+                        ),
+                        AppPrimaryButton(
+                          label: 'Create & publish venue',
+                          leadingIcon: AppIcons.check,
+                          isLoading: _isCreatingVenue,
+                          onPressed: _isCreatingVenue ? null : _submitNewVenue,
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              SizedBox(height: s.md),
+              AppTabs(
+                tabs: const [
+                  'Booking & approval',
+                  'Basics',
+                  'Facilities & layouts',
+                  'Hours & rules',
+                  'Media',
+                  'Add-ons',
+                  'Pricing',
+                ],
+                selectedIndex: _tabIndex,
+                onSelected: (i) => setState(() => _tabIndex = i),
+              ),
+              SizedBox(height: s.lg),
+              switch (_tabIndex) {
+                0 => VenueBookingModePanel(
+                    venue: venue,
+                    policies: widget.policies,
+                    canEditVenue: widget.canEdit && !_isCreatingVenue,
+                    confirmModeChanges: false,
+                    onModeChanged: ({required mode, approvalPolicyId}) async {
+                      _updateNewDraft(
+                        venue.copyWith(
+                          bookingMode: mode,
+                          approvalPolicyId: mode == BookingMode.instant
+                              ? null
+                              : approvalPolicyId,
+                          clearApprovalPolicy: mode == BookingMode.instant,
+                        ),
+                      );
+                    },
+                    onCreatePolicy: (policy) async {
+                      final res = await ref
+                          .read(adminRepositoryProvider)
+                          .createApprovalPolicy(policy);
+                      if (!context.mounted) return null;
+                      return res.fold(
+                        ok: (created) {
+                          ref.invalidate(adminApprovalPoliciesProvider);
+                          AppToast.show(
+                            context,
+                            message: 'Created flow "${created.name}".',
+                            tone: AppToastTone.success,
+                          );
+                          return created;
+                        },
+                        err: (f) {
+                          AppToast.show(
+                            context,
+                            message: f.message,
+                            tone: AppToastTone.danger,
+                          );
+                          return null;
+                        },
+                      );
+                    },
+                  ),
+                1 => _BasicsTab(
+                    venue: venue,
+                    canEdit: widget.canEdit && !_isCreatingVenue,
+                    isNewVenue: true,
+                    onChanged: _updateNewDraft,
+                  ),
+                2 => _FacilitiesLayoutsTab(
+                    venue: venue,
+                    allFacilities: widget.facilities,
+                    canEdit: widget.canEdit && !_isCreatingVenue,
+                    onChanged: _updateNewDraft,
+                  ),
+                3 => _HoursRulesTab(
+                    venue: venue,
+                    canEdit: widget.canEdit && !_isCreatingVenue,
+                    onChanged: _updateNewDraft,
+                  ),
+                4 => _NewVenueMediaTab(
+                    photos: _stagedPhotos,
+                    externalLinks: _stagedExternalMedia,
+                    canEdit: widget.canEdit && !_isCreatingVenue,
+                    onPhotosChanged: (next) =>
+                        setState(() => _stagedPhotos = next),
+                    onExternalLinksChanged: (next) =>
+                        setState(() => _stagedExternalMedia = next),
+                  ),
+                5 => _VenueAddonsTab(
+                    venue: venue,
+                    allAddons: widget.addons,
+                    canEdit: widget.canEdit && !_isCreatingVenue,
+                    onChanged: _updateNewDraft,
+                  ),
+                _ => _NewVenuePricingTab(
+                    venue: venue,
+                    canEdit: widget.canEdit && !_isCreatingVenue,
+                    onChanged: _updateNewDraft,
+                  ),
+              },
+            ],
+          ),
+        ),
+      ],
     );
   }
 
@@ -751,10 +1255,12 @@ class _BasicsTab extends StatefulWidget {
     required this.venue,
     required this.canEdit,
     required this.onChanged,
+    this.isNewVenue = false,
   });
 
   final AdminVenueItem venue;
   final bool canEdit;
+  final bool isNewVenue;
   final ValueChanged<AdminVenueItem> onChanged;
 
   @override
@@ -762,6 +1268,15 @@ class _BasicsTab extends StatefulWidget {
 }
 
 class _BasicsTabState extends State<_BasicsTab> {
+  static const List<String> _validCategories = [
+    'auditorium',
+    'seminar_hall',
+    'gallery',
+    'sports',
+    'conference',
+    'outdoor',
+  ];
+
   late TextEditingController _nameCtrl;
   late TextEditingController _slugCtrl;
   late TextEditingController _locationCtrl;
@@ -771,6 +1286,26 @@ class _BasicsTabState extends State<_BasicsTab> {
   late TextEditingController _hodNameCtrl;
   late TextEditingController _hodPhoneCtrl;
   late TextEditingController _hodEmailCtrl;
+  bool _slugManuallyEdited = false;
+
+  static String _slugifyName(String raw) {
+    final cleaned = raw
+        .trim()
+        .toLowerCase()
+        .replaceAll(RegExp('[^a-z0-9]+'), '-')
+        .replaceAll(RegExp(r'^-+|-+$'), '');
+    return cleaned;
+  }
+
+  static String _normalizedCategory(String raw) {
+    final norm = raw
+        .trim()
+        .toLowerCase()
+        .replaceAll('-', '_')
+        .replaceAll(RegExp(r'\s+'), '_');
+    if (_validCategories.contains(norm)) return norm;
+    return 'seminar_hall';
+  }
 
   @override
   void initState() {
@@ -779,6 +1314,9 @@ class _BasicsTabState extends State<_BasicsTab> {
   }
 
   void _initControllers() {
+    _slugManuallyEdited = widget.isNewVenue &&
+        widget.venue.slug.isNotEmpty &&
+        widget.venue.slug != _slugifyName(widget.venue.name);
     _nameCtrl = TextEditingController(text: widget.venue.name);
     _slugCtrl = TextEditingController(text: widget.venue.slug);
     _locationCtrl = TextEditingController(text: widget.venue.locationText);
@@ -797,6 +1335,7 @@ class _BasicsTabState extends State<_BasicsTab> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.venue.id != widget.venue.id) {
       _disposeControllers();
+      _slugManuallyEdited = false;
       _initControllers();
     } else if (oldWidget.venue.publishedVersion != widget.venue.publishedVersion) {
       _syncControllerIfChanged(_deptCodeCtrl, widget.venue.departmentCode ?? '');
@@ -856,28 +1395,35 @@ class _BasicsTabState extends State<_BasicsTab> {
                   AppTextField(
                     controller: _nameCtrl,
                     label: 'Venue name',
+                    hintText: widget.isNewVenue ? 'e.g. ECE Department Venue' : null,
                     enabled: widget.canEdit,
                     requiredField: true,
-                    onChanged: (val) => widget.onChanged(v.copyWith(name: val)),
+                    onChanged: (val) {
+                      if (widget.isNewVenue && !_slugManuallyEdited) {
+                        final autoSlug = _slugifyName(val);
+                        _syncControllerIfChanged(_slugCtrl, autoSlug);
+                        widget.onChanged(v.copyWith(name: val, slug: autoSlug));
+                      } else {
+                        widget.onChanged(v.copyWith(name: val));
+                      }
+                    },
                   ),
                   AppTextField(
                     controller: _slugCtrl,
                     label: 'URL slug',
+                    hintText: widget.isNewVenue ? 'ece-department-venue' : null,
                     enabled: widget.canEdit,
-                    onChanged: (val) => widget.onChanged(v.copyWith(slug: val)),
+                    onChanged: (val) {
+                      _slugManuallyEdited = val.trim().isNotEmpty;
+                      widget.onChanged(v.copyWith(slug: val));
+                    },
                   ),
                   AppDropdown<String>(
                     label: 'Category',
-                    items: const [
-                      'auditorium',
-                      'seminar_hall',
-                      'gallery',
-                      'sports',
-                      'conference',
-                    ],
-                    value: v.category,
+                    items: _validCategories,
+                    value: _normalizedCategory(v.category),
                     enabled: widget.canEdit,
-                    itemLabel: (c) => c.replaceAll('_', ' ').toUpperCase(),
+                    itemLabel: (cat) => cat.replaceAll('_', ' ').toUpperCase(),
                     onChanged: (val) {
                       if (val != null) {
                         widget.onChanged(v.copyWith(category: val));
@@ -1459,6 +2005,394 @@ class _VenueAddonsTab extends StatelessWidget {
               ],
             ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+
+class _NewVenueMediaTab extends StatefulWidget {
+  const _NewVenueMediaTab({
+    required this.photos,
+    required this.externalLinks,
+    required this.canEdit,
+    required this.onPhotosChanged,
+    required this.onExternalLinksChanged,
+  });
+
+  final List<_StagedVenuePhoto> photos;
+  final List<_StagedExternalMedia> externalLinks;
+  final bool canEdit;
+  final ValueChanged<List<_StagedVenuePhoto>> onPhotosChanged;
+  final ValueChanged<List<_StagedExternalMedia>> onExternalLinksChanged;
+
+  @override
+  State<_NewVenueMediaTab> createState() => _NewVenueMediaTabState();
+}
+
+class _NewVenueMediaTabState extends State<_NewVenueMediaTab> {
+  final TextEditingController _linkUrlCtrl = TextEditingController();
+  MediaKind _linkKind = MediaKind.video;
+  String? _errorText;
+
+  @override
+  void dispose() {
+    _linkUrlCtrl.dispose();
+    super.dispose();
+  }
+
+  void _onFilesPicked(
+    List<({String name, String mime, Uint8List bytes})> files,
+  ) {
+    if (files.isEmpty) return;
+    final next = [...widget.photos];
+    String? error;
+    for (final f in files) {
+      if (f.bytes.length > 15 * 1024 * 1024) {
+        error = '${f.name} exceeds the 15 MB upload limit.';
+        continue;
+      }
+      final caption = f.name.replaceAll('_', ' ').split('.').first;
+      next.add(
+        _StagedVenuePhoto(
+          id: 'staged-${DateTime.now().microsecondsSinceEpoch}-${next.length}',
+          fileName: f.name,
+          mimeType: f.mime,
+          bytes: f.bytes,
+          caption: caption,
+          altText: 'Campus venue photograph (${f.name})',
+          kind: MediaKind.photo,
+          isCover: next.isEmpty,
+        ),
+      );
+    }
+    setState(() => _errorText = error);
+    widget.onPhotosChanged(next);
+  }
+
+  void _setCover(String id) {
+    widget.onPhotosChanged([
+      for (final p in widget.photos) p.copyWith(isCover: p.id == id),
+    ]);
+  }
+
+  void _removePhoto(String id) {
+    final remaining = widget.photos.where((p) => p.id != id).toList();
+    if (remaining.isNotEmpty && !remaining.any((p) => p.isCover)) {
+      remaining[0] = remaining[0].copyWith(isCover: true);
+    }
+    widget.onPhotosChanged(remaining);
+  }
+
+  void _addExternalLink() {
+    final url = _linkUrlCtrl.text.trim();
+    if (!url.startsWith('http://') && !url.startsWith('https://')) {
+      setState(
+        () => _errorText =
+            'Enter a valid http/https URL for the video or 360° tour.',
+      );
+      return;
+    }
+    setState(() => _errorText = null);
+    _linkUrlCtrl.clear();
+    widget.onExternalLinksChanged([
+      ...widget.externalLinks,
+      _StagedExternalMedia(
+        url: url,
+        kind: _linkKind,
+        caption: _linkKind == MediaKind.tour360
+            ? '360° virtual walkthrough'
+            : 'Venue walkthrough video',
+      ),
+    ]);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final s = context.space;
+    final t = context.text;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_errorText != null)
+          Container(
+            margin: EdgeInsets.only(bottom: s.sm),
+            padding: EdgeInsets.all(s.sm),
+            decoration: BoxDecoration(
+              color: c.dangerSoft,
+              borderRadius: context.radii.smBorder,
+              border: Border.all(color: c.danger),
+            ),
+            child: Row(
+              children: [
+                AppIcon(AppIcons.alert, size: 18, color: c.dangerInk),
+                SizedBox(width: s.sm),
+                Expanded(
+                  child: Text(
+                    _errorText!,
+                    style: t.caption.withColor(c.dangerInk),
+                  ),
+                ),
+                AppIconButton(
+                  icon: AppIcons.close,
+                  tooltip: 'Dismiss',
+                  onPressed: () => setState(() => _errorText = null),
+                ),
+              ],
+            ),
+          ),
+        if (widget.canEdit) ...[
+          MediaUploadPicker(
+            label: 'Select venue photographs & floor plans',
+            subtitle:
+                'Files upload automatically right when you create the venue. Starred cover photo shows across Explore and category pills.',
+            onPickError: (msg) => setState(() => _errorText = msg),
+            onFilesPicked: _onFilesPicked,
+          ),
+          SizedBox(height: s.md),
+          LinenCard(
+            padding: EdgeInsets.all(s.md),
+            child: Wrap(
+              spacing: s.sm,
+              runSpacing: s.sm,
+              crossAxisAlignment: WrapCrossAlignment.end,
+              children: [
+                SizedBox(
+                  width: 180,
+                  child: AppDropdown<MediaKind>(
+                    label: 'Add media link',
+                    items: const [MediaKind.video, MediaKind.tour360],
+                    value: _linkKind,
+                    itemLabel: (k) =>
+                        k == MediaKind.tour360 ? '360° Tour URL' : 'Video URL',
+                    onChanged: (v) {
+                      if (v != null) setState(() => _linkKind = v);
+                    },
+                  ),
+                ),
+                SizedBox(
+                  width: 280,
+                  child: AppTextField(
+                    controller: _linkUrlCtrl,
+                    label: 'Video or 360° URL',
+                    hintText: 'https://...',
+                  ),
+                ),
+                AppSecondaryButton(
+                  label: 'Attach link',
+                  leadingIcon: AppIcons.plus,
+                  onPressed: _addExternalLink,
+                ),
+              ],
+            ),
+          ),
+          SizedBox(height: s.md),
+        ],
+        if (widget.photos.isEmpty && widget.externalLinks.isEmpty)
+          const EmptyStateView(
+            title: 'No media staged yet',
+            message:
+                'Add venue photos or a floor plan above. You can also upload more photos anytime after creating the venue.',
+          )
+        else
+          SummaryCard(
+            overline:
+                'Staged media (${widget.photos.length + widget.externalLinks.length})',
+            title: 'Ready to upload on create',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var i = 0; i < widget.photos.length; i++) ...[
+                  if (i > 0) SizedBox(height: s.sm),
+                  Container(
+                    padding: EdgeInsets.all(s.sm),
+                    decoration: BoxDecoration(
+                      color: c.surface,
+                      borderRadius: context.radii.smBorder,
+                      border: Border.all(
+                        color: widget.photos[i].isCover ? c.brass500 : c.line,
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        ClipRRect(
+                          borderRadius: context.radii.smBorder,
+                          child: SizedBox(
+                            width: 72,
+                            height: 54,
+                            child: Image.memory(
+                              widget.photos[i].bytes,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) => Center(
+                                child: AppIcon(
+                                  AppIcons.image,
+                                  size: 22,
+                                  color: c.inkMuted,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        SizedBox(width: s.sm),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                widget.photos[i].fileName,
+                                style: t.body.semibold,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              SizedBox(height: s.xxs),
+                              Wrap(
+                                spacing: s.xs,
+                                children: [
+                                  if (widget.photos[i].isCover)
+                                    const StatusPill(
+                                      label: 'Cover photo',
+                                      tone: StatusTone.brass,
+                                    ),
+                                  StatusPill(
+                                    label:
+                                        widget.photos[i].kind == MediaKind.floorplan
+                                            ? 'Floor plan'
+                                            : 'Photo',
+                                    tone: StatusTone.info,
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (widget.canEdit) ...[
+                          AppTextButton(
+                            label: widget.photos[i].isCover
+                                ? 'Cover'
+                                : 'Set cover',
+                            onPressed: () => _setCover(widget.photos[i].id),
+                          ),
+                          AppIconButton(
+                            icon: AppIcons.trash,
+                            tooltip: 'Remove',
+                            onPressed: () => _removePhoto(widget.photos[i].id),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+                for (var j = 0; j < widget.externalLinks.length; j++) ...[
+                  SizedBox(height: s.sm),
+                  Row(
+                    children: [
+                      const AppIcon(AppIcons.externalLink, size: 18),
+                      SizedBox(width: s.sm),
+                      Expanded(
+                        child: Text(
+                          '${widget.externalLinks[j].caption}: ${widget.externalLinks[j].url}',
+                          style: t.caption,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      if (widget.canEdit)
+                        AppIconButton(
+                          icon: AppIcons.trash,
+                          tooltip: 'Remove link',
+                          onPressed: () => widget.onExternalLinksChanged([
+                            for (var k = 0; k < widget.externalLinks.length; k++)
+                              if (k != j) widget.externalLinks[k],
+                          ]),
+                        ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _NewVenuePricingTab extends StatelessWidget {
+  const _NewVenuePricingTab({
+    required this.venue,
+    required this.canEdit,
+    required this.onChanged,
+  });
+
+  final AdminVenueItem venue;
+  final bool canEdit;
+  final ValueChanged<AdminVenueItem> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.space;
+    final c = context.colors;
+    final t = context.text;
+    final indHourly =
+        venue.hourlyRatePaise <= 0 ? 0 : (venue.hourlyRatePaise * 9) ~/ 10;
+
+    return LinenCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('Initial venue rate card', style: t.h3),
+          SizedBox(height: s.xxs),
+          Text(
+            'Sets External Organisation & External Individual rate cards automatically on creation.',
+            style: t.caption.withColor(c.inkMuted),
+          ),
+          SizedBox(height: s.md),
+          ResponsiveGrid(
+            expandedColumns: 2,
+            children: [
+              AppCurrencyField(
+                key: ValueKey('new-hr-${venue.id}'),
+                label: 'Hourly rate (External Org)',
+                initialPaise: venue.hourlyRatePaise,
+                enabled: canEdit,
+                onChangedPaise: (p) =>
+                    onChanged(venue.copyWith(hourlyRatePaise: p)),
+              ),
+              AppCurrencyField(
+                key: ValueKey('new-half-${venue.id}'),
+                label: 'Half-day block (up to 5h)',
+                initialPaise: venue.halfDayRatePaise,
+                enabled: canEdit,
+                onChangedPaise: (p) =>
+                    onChanged(venue.copyWith(halfDayRatePaise: p)),
+              ),
+              AppCurrencyField(
+                key: ValueKey('new-full-${venue.id}'),
+                label: 'Full-day block',
+                initialPaise: venue.fullDayRatePaise,
+                enabled: canEdit,
+                onChangedPaise: (p) =>
+                    onChanged(venue.copyWith(fullDayRatePaise: p)),
+              ),
+              AppCurrencyField(
+                key: ValueKey('new-clean-${venue.id}'),
+                label: 'Post-event cleaning charge',
+                initialPaise: venue.cleaningFeePaise,
+                enabled: canEdit,
+                onChangedPaise: (p) =>
+                    onChanged(venue.copyWith(cleaningFeePaise: p)),
+              ),
+            ],
+          ),
+          SizedBox(height: s.md),
+          Divider(color: c.line, height: 1),
+          SizedBox(height: s.sm),
+          Text(
+            'External Individual auto-tier: ${formatInrFromPaise(indHourly)}/hr (adjust anytime in Pricing).',
+            style: t.caption.withColor(c.inkMuted),
+          ),
         ],
       ),
     );

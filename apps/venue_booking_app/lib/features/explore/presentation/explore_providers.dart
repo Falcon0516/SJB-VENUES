@@ -27,6 +27,26 @@ final exploreFeedProvider = FutureProvider<ExploreFeedResult>((ref) async {
   );
 });
 
+/// Unfiltered list of active venues used to keep category cover thumbnails
+/// populated regardless of active category filters or search queries.
+final exploreAllActiveVenuesProvider =
+    FutureProvider<List<VenueSummaryDto>>((ref) {
+  return ref.watch(exploreRepositoryProvider).fetchAllActiveVenues();
+});
+
+/// Maps `kExploreCategories` keys to live uploaded cover URLs resolved from
+/// [exploreAllActiveVenuesProvider] and synced with [appEnvProvider].
+final exploreCategoryCoverUrlsProvider = Provider<Map<String, String>>((ref) {
+  final env = ref.watch(appEnvProvider);
+  final venues = ref.watch(exploreAllActiveVenuesProvider).valueOrNull ??
+      const <VenueSummaryDto>[];
+  return resolveCategoryCoverUrls(
+    venues: venues,
+    useFakeApi: env.useFakeApi,
+    originBaseUrl: env.originBaseUrl,
+  );
+});
+
 final exploreFavouritesProvider =
     NotifierProvider<ExploreFavouritesNotifier, Set<String>>(
   ExploreFavouritesNotifier.new,

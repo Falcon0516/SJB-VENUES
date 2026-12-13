@@ -113,6 +113,7 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
   Future<void> _onRefresh() async {
     ref
       ..invalidate(exploreFeedProvider)
+      ..invalidate(exploreAllActiveVenuesProvider)
       ..invalidate(exploreBannersProvider)
       ..invalidate(publicSettingsProvider)
       ..invalidate(upcomingBookingProvider)
@@ -120,13 +121,16 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
     unawaited(
       ref.read(notificationsControllerProvider.notifier).refreshSilently(),
     );
-    await ref.read(exploreFeedProvider.future).catchError(
-          (_) => const ExploreFeedResult(
-            venues: [],
-            totalCount: 0,
-            hasMore: false,
-          ),
-        );
+    await Future.wait<void>([
+      ref
+          .read(exploreFeedProvider.future)
+          .then<void>((_) {})
+          .catchError((_) {}),
+      ref
+          .read(exploreAllActiveVenuesProvider.future)
+          .then<void>((_) {})
+          .catchError((_) {}),
+    ]);
   }
 
   @override
@@ -158,6 +162,7 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
 
     final filter = ref.watch(exploreFilterProvider);
     final feedAsync = ref.watch(exploreFeedProvider);
+    final categoryCoverUrls = ref.watch(exploreCategoryCoverUrlsProvider);
     final banners = ref.watch(exploreBannersProvider).valueOrNull ??
         const <ExploreCmsBanner>[];
     final dismissedIds = ref.watch(dismissedBannersProvider);
@@ -244,7 +249,7 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
               ),
             ),
 
-            // Recent searches & bundled category thumbnail strip
+            // Recent searches & category thumbnail strip (live covers with bundled fallback)
             SliverToBoxAdapter(
               child: Padding(
                 padding: EdgeInsets.fromLTRB(s.lg, s.sm, s.lg, s.xs),
@@ -286,6 +291,7 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
                               item.key.toLowerCase();
                           return _CategoryThumbnailPill(
                             item: item,
+                            liveCoverUrl: categoryCoverUrls[item.key],
                             selected: selected,
                             onTap: () {
                               HapticFeedback.selectionClick();
@@ -512,6 +518,7 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
                         _FeaturedMultiPhotoHero(
                           venue: featured,
                           useFakeApi: env.useFakeApi,
+                          originBaseUrl: env.originBaseUrl,
                           isFavourited: favourites.contains(featured.id),
                           onToggleFavourite: () => ref
                               .read(exploreFavouritesProvider.notifier)
@@ -543,6 +550,7 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
                                       upcoming.venueThumbUrl!,
                                       venueSlug: upcoming.venueName,
                                       useFakeApi: env.useFakeApi,
+                                      originBaseUrl: env.originBaseUrl,
                                     ),
                                   ),
                             onTap: () => context.go('/bookings/${upcoming.id}'),
@@ -582,6 +590,7 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
                             _ExploreVenueTile(
                               venue: venues[i],
                               useFakeApi: env.useFakeApi,
+                              originBaseUrl: env.originBaseUrl,
                               isFavourited: favourites.contains(venues[i].id),
                               animateEntrance: shouldAnimateEntrance,
                               staggerDelay: context.motion.staggerBase * i,
@@ -1024,11 +1033,13 @@ class _CategoryThumbnailPill extends StatelessWidget {
     required this.item,
     required this.selected,
     required this.onTap,
+    this.liveCoverUrl,
   });
 
   final ExploreCategoryItem item;
   final bool selected;
   final VoidCallback onTap;
+  final String? liveCoverUrl;
 
   @override
   Widget build(BuildContext context) {
@@ -1038,6 +1049,9 @@ class _CategoryThumbnailPill extends StatelessWidget {
     final r = context.radii;
 
     final thumbPath = item.assetPath ?? 'assets/hero/intro_hero@card.webp';
+    final resolvedLiveCoverUrl = liveCoverUrl?.trim();
+    final hasLiveCover =
+        resolvedLiveCoverUrl != null && resolvedLiveCoverUrl.isNotEmpty;
 
     return Semantics(
       button: true,
@@ -1068,11 +1082,15 @@ class _CategoryThumbnailPill extends StatelessWidget {
                     borderRadius: r.smBorder,
                     child: SizedBox(
                       width: double.infinity,
-                      child: AppBundledImage(
-                        assetPath: thumbPath,
-                        fallbackAsset: AppDecorAssets.archLightOnWall,
-                        useCardFallback: true,
-                      ),
+                      child: hasLiveCover
+                          ? SjbNetworkImage(
+                              url: resolvedLiveCoverUrl,
+                            )
+                          : AppBundledImage(
+                              assetPath: thumbPath,
+                              fallbackAsset: AppDecorAssets.archLightOnWall,
+                              useCardFallback: true,
+                            ),
                     ),
                   ),
                 ),
@@ -1167,10 +1185,12 @@ class _FeaturedMultiPhotoHero extends StatefulWidget {
     required this.isFavourited,
     required this.onToggleFavourite,
     required this.onTap,
+    this.originBaseUrl,
   });
 
   final VenueSummaryDto venue;
   final bool useFakeApi;
+  final String? originBaseUrl;
   final bool isFavourited;
   final VoidCallback onToggleFavourite;
   final VoidCallback onTap;
@@ -1201,6 +1221,7 @@ class _FeaturedMultiPhotoHeroState extends State<_FeaturedMultiPhotoHero> {
       slug: venue.slug,
       name: venue.name,
       category: venue.category,
+      originBaseUrl: widget.originBaseUrl,
       coverMedia: venue.coverMedia,
       useFakeApi: widget.useFakeApi,
     );
@@ -1356,10 +1377,12 @@ class _ExploreVenueTile extends StatefulWidget {
     required this.staggerDelay,
     required this.onToggleFavourite,
     required this.onTap,
+    this.originBaseUrl,
   });
 
   final VenueSummaryDto venue;
   final bool useFakeApi;
+  final String? originBaseUrl;
   final bool isFavourited;
   final bool animateEntrance;
   final Duration staggerDelay;
@@ -1391,6 +1414,7 @@ class _ExploreVenueTileState extends State<_ExploreVenueTile> {
       slug: venue.slug,
       name: venue.name,
       category: venue.category,
+      originBaseUrl: widget.originBaseUrl,
       coverMedia: venue.coverMedia,
       useFakeApi: widget.useFakeApi,
     );

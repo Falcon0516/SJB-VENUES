@@ -17,6 +17,7 @@ from app.core.enums import (
     BookingStatus,
     ErrorCode,
     PermissionCode,
+    RenterCategory,
     ReviewStatus,
     VenueStatus,
     VersionedDocStatus,
@@ -25,7 +26,7 @@ from app.core.errors import AppError
 from app.core.models.auth import User
 from app.core.models.bookings import Block, Booking
 from app.core.models.content import Favourite, Review
-from app.core.models.venues import Venue
+from app.core.models.venues import RateCard, Venue, VenueAddon, VenueFacility
 from app.core.pagination import CursorPage, decode_cursor, encode_cursor
 from app.core.publishing import (
     ArchiveOrDeleteResult,
@@ -41,6 +42,7 @@ from app.modules.catalog.schemas import VenueAddonRead, VenueFacilityRead
 from app.modules.media.service import venue_media_to_read
 from app.modules.pricing.schemas import RateCardRead
 from app.modules.rbac.deps import StaffContext
+from app.modules.realtime import service as realtime_service
 from app.modules.venues import repository
 from app.modules.venues.schemas import (
     AdminVenueRead,
@@ -219,6 +221,10 @@ def _venue_meta_snapshot(
         "tour_360_url": tour_360_url if tour_360_url is not None else meta.get("tour_360_url"),
         "cancellation_override": venue.cancellation_override,
         "deposit_override": venue.deposit_override,
+        "department_code": venue.department_code,
+        "hod_name": venue.hod_name,
+        "hod_phone": venue.hod_phone,
+        "hod_email": venue.hod_email,
     }
 
 
@@ -242,6 +248,10 @@ def _apply_venue_snapshot(venue: Venue, snap: dict[str, Any]) -> None:
         "sort_order",
         "cancellation_override",
         "deposit_override",
+        "department_code",
+        "hod_name",
+        "hod_phone",
+        "hod_email",
     )
     for f in simple_fields:
         if f in snap:
@@ -689,6 +699,116 @@ async def get_admin_venue(
     )
 
 
+_DEFAULT_HOURLY_PAISE = 200_000
+
+
+async def _resolve_unique_slug(db: AsyncSession, desired_name: str, explicit_slug: str | None) -> str:
+    if explicit_slug is not None:
+        return explicit_slug
+    base = _slugify(desired_name)
+    existing = await repository.find_matching_venue_slugs(db, base)
+    if base not in existing:
+        return base
+    suffix = 2
+    while f"{base}-{suffix}" in existing:
+        suffix += 1
+    return f"{base}-{suffix}"
+
+
+def _derive_initial_rate_tiers(payload: VenueCreate) -> tuple[int, int, int]:
+    """Resolve (hourly, half_day, full_day) in paise from explicit inputs or sensible campus defaults."""
+    if payload.hourly_paise is not None:
+        hourly = payload.hourly_paise
+    elif payload.half_day_paise is not None:
+        hourly = 0 if payload.half_day_paise == 0 else max(100, payload.half_day_paise // payload.half_day_hours)
+    elif payload.full_day_paise is not None:
+        hourly = 0 if payload.full_day_paise == 0 else max(100, payload.full_day_paise // payload.full_day_hours)
+    else:
+        hourly = _DEFAULT_HOURLY_PAISE
+
+    half_day = payload.half_day_paise if payload.half_day_paise is not None else hourly * 4
+    full_day = payload.full_day_paise if payload.full_day_paise is not None else hourly * 7
+    return hourly, half_day, full_day
+
+
+def _scale_individual_paise(org_paise: int) -> int:
+    if org_paise <= 0:
+        return 0
+    return int(round(org_paise * 0.9 / 1000.0) * 1000)
+
+
+async def _attach_initial_catalogue_and_rates(
+    db: AsyncSession,
+    venue: Venue,
+    payload: VenueCreate,
+) -> None:
+    fac_ids = list(dict.fromkeys(payload.facility_ids))
+    if fac_ids:
+        valid_fac = await repository.find_valid_facility_ids(db, fac_ids)
+        if len(valid_fac) != len(fac_ids):
+            raise AppError(
+                ErrorCode.NOT_FOUND,
+                "One or more selected facilities were not found.",
+                status_code=status.HTTP_404_NOT_FOUND,
+            )
+        for fid in fac_ids:
+            db.add(VenueFacility(venue_id=venue.id, facility_id=fid))
+
+    addon_ids = list(dict.fromkeys(payload.addon_ids))
+    if addon_ids:
+        valid_addons = await repository.find_valid_addon_ids(db, addon_ids)
+        if len(valid_addons) != len(addon_ids):
+            raise AppError(
+                ErrorCode.NOT_FOUND,
+                "One or more selected add-ons were not found.",
+                status_code=status.HTTP_404_NOT_FOUND,
+            )
+        for aid in addon_ids:
+            db.add(VenueAddon(venue_id=venue.id, addon_id=aid))
+
+    has_explicit_rates = (
+        payload.hourly_paise is not None
+        or payload.half_day_paise is not None
+        or payload.full_day_paise is not None
+    )
+    if payload.publish_immediately or has_explicit_rates:
+        org_hourly, org_half, org_full = _derive_initial_rate_tiers(payload)
+        db.add_all(
+            [
+                RateCard(
+                    venue_id=venue.id,
+                    renter_category=RenterCategory.EXTERNAL_ORGANISATION.value,
+                    hourly_paise=org_hourly,
+                    half_day_paise=org_half,
+                    full_day_paise=org_full,
+                    half_day_hours=payload.half_day_hours,
+                    full_day_hours=payload.full_day_hours,
+                    is_active=True,
+                ),
+                RateCard(
+                    venue_id=venue.id,
+                    renter_category=RenterCategory.EXTERNAL_INDIVIDUAL.value,
+                    hourly_paise=_scale_individual_paise(org_hourly),
+                    half_day_paise=_scale_individual_paise(org_half),
+                    full_day_paise=_scale_individual_paise(org_full),
+                    half_day_hours=payload.half_day_hours,
+                    full_day_hours=payload.full_day_hours,
+                    is_active=True,
+                ),
+                RateCard(
+                    venue_id=venue.id,
+                    renter_category=RenterCategory.INTERNAL.value,
+                    hourly_paise=0,
+                    half_day_paise=0,
+                    full_day_paise=0,
+                    half_day_hours=payload.half_day_hours,
+                    full_day_hours=payload.full_day_hours,
+                    is_active=True,
+                ),
+            ]
+        )
+
+
 async def create_venue(
     db: AsyncSession,
     redis: Redis,
@@ -703,14 +823,24 @@ async def create_venue(
         cancellation_override=payload.cancellation_override,
         deposit_override=payload.deposit_override,
     )
-    if payload.booking_mode == BookingMode.REQUEST and payload.approval_policy_id is not None:
-        pol = await repository.get_approval_policy(db, payload.approval_policy_id)
-        if pol is None:
-            raise AppError(
-                ErrorCode.NOT_FOUND, "Approval policy not found.", status_code=status.HTTP_404_NOT_FOUND
-            )
+    resolved_policy_id = payload.approval_policy_id
+    if payload.booking_mode == BookingMode.REQUEST:
+        if resolved_policy_id is not None:
+            pol = await repository.get_approval_policy(db, resolved_policy_id)
+            if pol is None:
+                raise AppError(
+                    ErrorCode.NOT_FOUND, "Approval policy not found.", status_code=status.HTTP_404_NOT_FOUND
+                )
+        else:
+            default_pol = await repository.get_default_approval_policy(db)
+            resolved_policy_id = default_pol.id if default_pol is not None else None
 
-    slug = payload.slug or _slugify(payload.name)
+    slug = await _resolve_unique_slug(db, payload.name, payload.slug)
+    sort_order = (
+        payload.sort_order
+        if payload.sort_order is not None
+        else await repository.get_next_venue_sort_order(db)
+    )
     hours_dict = _normalize_hours(
         {k: v.model_dump() for k, v in payload.hours.items()} if payload.hours else None
     )
@@ -726,7 +856,7 @@ async def create_venue(
         capacity=payload.capacity,
         location_text=payload.location_text,
         booking_mode=payload.booking_mode.value,
-        approval_policy_id=payload.approval_policy_id,
+        approval_policy_id=resolved_policy_id,
         status=db_status,
         buffer_minutes=payload.buffer_minutes,
         min_lead_hours=payload.min_lead_hours,
@@ -738,7 +868,7 @@ async def create_venue(
         cancellation_override=payload.cancellation_override,
         deposit_override=payload.deposit_override,
         cleaning_fee_paise=payload.cleaning_fee_paise,
-        sort_order=payload.sort_order,
+        sort_order=sort_order,
         department_code=payload.department_code,
         hod_name=payload.hod_name,
         hod_phone=payload.hod_phone,
@@ -754,6 +884,9 @@ async def create_venue(
             f"Venue slug '{slug}' already exists.",
             status_code=status.HTTP_409_CONFLICT,
         ) from exc
+
+    await _attach_initial_catalogue_and_rates(db, venue, payload)
+    await db.flush()
 
     snap = _venue_meta_snapshot(
         venue,
@@ -785,6 +918,12 @@ async def create_venue(
     await db.commit()
     await invalidate_caches(
         redis, exact_keys=["venues:list", f"venue:{venue.slug}"], prefixes=[VENUES_LIST_CACHE_PREFIX]
+    )
+    await realtime_service.publish_staff_event(
+        redis,
+        event_type="calendar.changed",
+        payload={"venue_id": str(venue.id), "slug": venue.slug, "action": "venue_created"},
+        actor_id=staff.user.id,
     )
     return await get_admin_venue(db, venue.id, staff)
 

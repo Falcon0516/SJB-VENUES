@@ -238,3 +238,9 @@ abstract interface class ProfileRepository {
     String? kind,
   });
 }
+
+abstract interface class AdminApi {
+  Future<Result<AdminVenueRecordDto, AppFailure>> createVenue(
+    AdminVenueCreateDto request,
+  );
+}

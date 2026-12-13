@@ -127,27 +127,37 @@ class ExploreRepository {
     );
   }
 
-  static String _normalizeCategoryKey(String raw) {
-    final normalized = raw
-        .trim()
-        .toLowerCase()
-        .replaceAll('-', '_')
-        .replaceAll(RegExp(r'\s+'), '_');
-    return switch (normalized) {
-      'seminar' || 'seminar_halls' => 'seminar_hall',
-      'boardroom' => 'conference',
-      _ => normalized,
-    };
+  /// Fetches the unfiltered list of active venues for persistent Explore UI
+  /// elements such as category cover thumbnails, falling back to cached venues
+  /// when offline or experiencing transient network failures.
+  Future<List<VenueSummaryDto>> fetchAllActiveVenues() async {
+    final res = await _venuesRepo.listVenues();
+    if (res.isOk) {
+      final rawItems = res.getOrNull!.items;
+      if (rawItems.isNotEmpty) {
+        await _writeCachedVenues(rawItems);
+      }
+      return rawItems
+          .where((v) => v.status == VenueStatus.active)
+          .toList(growable: false);
+    }
+    final failure = res.errorOrNull!;
+    if (failure is NetworkFailure || failure is OfflineFailure) {
+      return _readCachedVenues()
+          .where((v) => v.status == VenueStatus.active)
+          .toList(growable: false);
+    }
+    throw failure;
   }
 
   List<VenueSummaryDto> _applyClientRefinements(
     List<VenueSummaryDto> source,
     ExploreFilterState filter,
   ) {
-    final targetCat = _normalizeCategoryKey(filter.category);
+    final targetCat = normalizeExploreCategoryKey(filter.category);
     final items = source.where((v) {
       if (targetCat != 'all' && targetCat.isNotEmpty) {
-        final venueCat = _normalizeCategoryKey(v.category);
+        final venueCat = normalizeExploreCategoryKey(v.category);
         if (venueCat != targetCat) {
           return false;
         }

@@ -10,6 +10,13 @@ import 'package:staff_console/features/shell/presentation/staff_ui_helpers.dart'
 
 abstract interface class AdminRepository {
   Future<Result<List<AdminVenueItem>, AppFailure>> listVenues();
+  Future<Result<AdminVenueItem, AppFailure>> createVenue({
+    required AdminVenueItem draft,
+    int? hourlyPaise,
+    int? halfDayPaise,
+    int? fullDayPaise,
+    bool publishImmediately = true,
+  });
   Future<Result<AdminVenueItem, AppFailure>> updateVenueDraft(
     AdminVenueItem venue,
   );
@@ -280,6 +287,120 @@ class AdminApiRepository implements AdminRepository {
             AdminVenueItem.fromJson(item.cast<String, dynamic>()),
       ];
     });
+  }
+
+  @override
+  Future<Result<AdminVenueItem, AppFailure>> createVenue({
+    required AdminVenueItem draft,
+    int? hourlyPaise,
+    int? halfDayPaise,
+    int? fullDayPaise,
+    bool publishImmediately = true,
+  }) async {
+    final trimmedName = draft.name.trim();
+    final trimmedLoc = draft.locationText.trim();
+    final desc = draft.description.trim().isNotEmpty
+        ? draft.description.trim()
+        : '$trimmedName at $trimmedLoc.';
+    final effHourly = hourlyPaise ?? draft.hourlyRatePaise;
+    final effHalf = halfDayPaise ?? draft.halfDayRatePaise;
+    final effFull = fullDayPaise ?? draft.fullDayRatePaise;
+
+    final request = AdminVenueCreateDto(
+      name: trimmedName,
+      slug: draft.slug.trim().isEmpty ? null : draft.slug.trim(),
+      category: draft.category,
+      description: desc,
+      capacity: draft.capacity,
+      locationText: trimmedLoc,
+      bookingMode: draft.bookingMode,
+      approvalPolicyId: draft.bookingMode == BookingMode.request
+          ? draft.approvalPolicyId
+          : null,
+      status: draft.status,
+      bufferMinutes: draft.bufferMinutes,
+      minLeadHours: draft.minLeadHours,
+      maxAdvanceDays: draft.maxAdvanceDays,
+      maxDurationHours: draft.maxDurationHours,
+      hours: draft.hoursToJson(),
+      tags: draft.tags,
+      rulesText: draft.rulesText.trim().isEmpty ? null : draft.rulesText.trim(),
+      cleaningFeePaise: draft.cleaningFeePaise,
+      sortOrder: draft.sortOrder > 0 ? draft.sortOrder : null,
+      seatingLayouts: draft.seatingLayoutsMap,
+      videoUrl: draft.videoUrl,
+      tour360Url: draft.tour360Url,
+      departmentCode: draft.departmentCode,
+      hodName: draft.hodName,
+      hodPhone: draft.hodPhone,
+      hodEmail: draft.hodEmail,
+      facilityIds: draft.facilityIds,
+      addonIds: [
+        for (final offer in draft.addonOffers)
+          if (offer.enabled) offer.addonId,
+      ],
+      hourlyPaise: effHourly,
+      halfDayPaise: effHalf,
+      fullDayPaise: effFull,
+      publishImmediately: publishImmediately,
+    );
+
+    if (_useFakeApi) {
+      final res = await _ref.read(adminApiProvider).createVenue(request);
+      return res.map((record) {
+        final item = AdminVenueItem.fromJson(record.rawJson).copyWith(
+          addonOffers: draft.addonOffers,
+          seatingLayoutsSummary: draft.seatingLayoutsSummary,
+          hourlyRatePaise: effHourly,
+          halfDayRatePaise: effHalf,
+          fullDayRatePaise: effFull,
+        );
+        _fake.insertCreatedVenue(
+          item,
+          hourlyPaise: effHourly,
+          halfDayPaise: effHalf,
+          fullDayPaise: effFull,
+        );
+        return item;
+      });
+    }
+
+    final res = await _ref.read(adminApiProvider).createVenue(request);
+    if (res.isErr) return Result.err(res.errorOrNull!);
+
+    final record = res.getOrNull!;
+    var created = AdminVenueItem.fromJson(record.rawJson);
+    final hasAddonOverrides = draft.addonOffers.any(
+      (o) => o.enabled && o.overridePricePaise != null,
+    );
+    if (hasAddonOverrides) {
+      final syncRes = await _guard<AdminVenueItem>(() async {
+        final client = _ref.read(dioProvider);
+        await client.put<dynamic>(
+          '/admin/venues/${created.id}/addons',
+          data: <String, dynamic>{
+            'items': [
+              for (final offer in draft.addonOffers)
+                if (offer.enabled)
+                  <String, dynamic>{
+                    'addon_id': offer.addonId,
+                    if (offer.overridePricePaise != null)
+                      'price_override_paise': offer.overridePricePaise,
+                    'is_included': false,
+                  },
+            ],
+          },
+        );
+        final refreshed = await client.get<dynamic>('/admin/venues/${created.id}');
+        return AdminVenueItem.fromJson(
+          (refreshed.data as Map).cast<String, dynamic>(),
+        );
+      });
+      if (syncRes.isOk) {
+        created = syncRes.getOrNull!;
+      }
+    }
+    return Result.ok(created);
   }
 
   @override
@@ -656,11 +777,12 @@ class AdminApiRepository implements AdminRepository {
       final client = _ref.read(dioProvider);
       final resp = await client.get<dynamic>('/admin/pricing/rate-cards');
       final list = (resp.data as List?) ?? const [];
-      return [
+      final raw = [
         for (final row in list)
           if (row is Map)
             AdminRateCardItem.fromJson(row.cast<String, dynamic>()),
       ];
+      return _enrichRateCardVenueNames(raw);
     });
   }
 
@@ -687,12 +809,42 @@ class AdminApiRepository implements AdminRepository {
         },
       );
       final list = (resp.data as List?) ?? const [];
-      return [
+      final saved = [
         for (final row in list)
           if (row is Map)
             AdminRateCardItem.fromJson(row.cast<String, dynamic>()),
       ];
+      return _enrichRateCardVenueNames(saved, fallbackCards: cards);
     });
+  }
+
+  Future<List<AdminRateCardItem>> _enrichRateCardVenueNames(
+    List<AdminRateCardItem> rows, {
+    List<AdminRateCardItem> fallbackCards = const [],
+  }) async {
+    if (!rows.any((r) => r.venueName.trim().isEmpty)) return rows;
+    final namesByVenueId = <String, String>{
+      for (final card in fallbackCards)
+        if (card.venueName.trim().isNotEmpty) card.venueId: card.venueName,
+    };
+    if (rows.any(
+      (r) => r.venueName.trim().isEmpty && !namesByVenueId.containsKey(r.venueId),
+    )) {
+      final venuesRes = await listVenues();
+      final venues = venuesRes.getOrNull ?? const <AdminVenueItem>[];
+      for (final v in venues) {
+        namesByVenueId[v.id] = v.name;
+      }
+    }
+    return [
+      for (final row in rows)
+        if (row.venueName.trim().isNotEmpty)
+          row
+        else
+          row.copyWith(
+            venueName: namesByVenueId[row.venueId] ?? 'Campus Venue',
+          ),
+    ];
   }
 
   @override
@@ -1507,22 +1659,40 @@ class AdminApiRepository implements AdminRepository {
     required bool isCover,
   }) async {
     if (_useFakeApi) {
-      final localUrl = 'asset://${staffVenueCardAsset(venueId)}';
-      return Result.ok(
-        AdminVenueMediaItem(
-          id: 'med-upload-${DateTime.now().microsecondsSinceEpoch}',
-          kind: kind,
-          thumbUrl: localUrl,
-          cardUrl: localUrl,
-          heroUrl: localUrl,
-          fullUrl: localUrl,
-          caption: caption,
-          altText: altText,
-          sortOrder: sortOrder,
-          isCover: isCover,
-          variantStatus: '4 WebP variants ready (320/640/1280/2400)',
-        ),
+      final uploadedUrl =
+          'http://localhost:9000/public-media/uploads/${Uri.encodeComponent(fileName)}';
+      final item = AdminVenueMediaItem(
+        id: 'med-upload-${DateTime.now().microsecondsSinceEpoch}',
+        kind: kind,
+        thumbUrl: uploadedUrl,
+        cardUrl: uploadedUrl,
+        heroUrl: uploadedUrl,
+        fullUrl: uploadedUrl,
+        caption: caption,
+        altText: altText,
+        sortOrder: sortOrder,
+        isCover: isCover,
+        variantStatus: '4 WebP variants ready (320/640/1280/2400)',
       );
+      _fake.addVenueMedia(venueId, item);
+      if (isCover && kind == MediaKind.photo) {
+        _ref.read(fakeApiProvider).updateFakeVenueCoverMedia(
+              venueId,
+              coverMedia: VenueMediaDto(
+                id: item.id,
+                kind: item.kind,
+                thumbUrl: item.thumbUrl,
+                cardUrl: item.cardUrl,
+                heroUrl: item.heroUrl,
+                fullUrl: item.fullUrl,
+                blurhash: 'L6PZfSi_.AyE_3t7t7R**0o#DgR4',
+                caption: item.caption,
+                sortOrder: item.sortOrder,
+                isCover: true,
+              ),
+            );
+      }
+      return Result.ok(item);
     }
     return _guard(() async {
       final uploader = _ref.read(presignedUploadServiceProvider);
@@ -1567,24 +1737,24 @@ class AdminApiRepository implements AdminRepository {
     int? sortOrder,
   }) async {
     if (_useFakeApi) {
-      return Result.ok(
-        AdminVenueMediaItem(
-          id: 'med-link-${DateTime.now().microsecondsSinceEpoch}',
-          kind: kind,
-          thumbUrl: externalUrl,
-          cardUrl: externalUrl,
-          heroUrl: externalUrl,
-          fullUrl: externalUrl,
-          caption: caption ??
-              (kind == MediaKind.tour360
-                  ? '360° virtual walkthrough'
-                  : 'Venue walkthrough video'),
-          altText: altText ?? 'Venue walkthrough media link',
-          sortOrder: sortOrder ?? 1,
-          isCover: false,
-          variantStatus: 'External link verified',
-        ),
+      final item = AdminVenueMediaItem(
+        id: 'med-link-${DateTime.now().microsecondsSinceEpoch}',
+        kind: kind,
+        thumbUrl: externalUrl,
+        cardUrl: externalUrl,
+        heroUrl: externalUrl,
+        fullUrl: externalUrl,
+        caption: caption ??
+            (kind == MediaKind.tour360
+                ? '360° virtual walkthrough'
+                : 'Venue walkthrough video'),
+        altText: altText ?? 'Venue walkthrough media link',
+        sortOrder: sortOrder ?? 1,
+        isCover: false,
+        variantStatus: 'External link verified',
       );
+      _fake.addVenueMedia(venueId, item);
+      return Result.ok(item);
     }
     return _guard(() async {
       final client = _ref.read(dioProvider);
@@ -1696,7 +1866,27 @@ class AdminApiRepository implements AdminRepository {
     required String venueId,
     required String mediaId,
   }) async {
-    if (_useFakeApi) return const Result.ok(null);
+    if (_useFakeApi) {
+      final cover = _fake.setVenueCoverMedia(venueId, mediaId);
+      if (cover != null) {
+        _ref.read(fakeApiProvider).updateFakeVenueCoverMedia(
+              venueId,
+              coverMedia: VenueMediaDto(
+                id: cover.id,
+                kind: cover.kind,
+                thumbUrl: cover.thumbUrl,
+                cardUrl: cover.cardUrl,
+                heroUrl: cover.heroUrl,
+                fullUrl: cover.fullUrl,
+                blurhash: 'L6PZfSi_.AyE_3t7t7R**0o#DgR4',
+                caption: cover.caption,
+                sortOrder: cover.sortOrder,
+                isCover: true,
+              ),
+            );
+      }
+      return const Result.ok(null);
+    }
     return _guard(() async {
       final client = _ref.read(dioProvider);
       await client.post<dynamic>('/admin/venues/$venueId/media/$mediaId/cover');
@@ -3006,6 +3196,79 @@ class _FakeAdminStore {
           'Confirmed & Tax Invoice ready ({{reference_code}})',
         _ => 'SJB Venue Hub: ${_prettyEvent(ev)} ({{reference_code}})',
       };
+
+  void insertCreatedVenue(
+    AdminVenueItem venue, {
+    required int hourlyPaise,
+    required int halfDayPaise,
+    required int fullDayPaise,
+  }) {
+    _venues = [..._venues, venue];
+    int scaleIndividual(int value) =>
+        value <= 0 ? 0 : ((value * 9) ~/ 10);
+    _rateCards = [
+      ..._rateCards,
+      AdminRateCardItem(
+        id: 'rc-${venue.id}-org',
+        venueId: venue.id,
+        venueName: venue.name,
+        renterCategory: RenterCategory.externalOrganisation,
+        hourlyPaise: hourlyPaise,
+        halfDayPaise: halfDayPaise,
+        fullDayPaise: fullDayPaise,
+        cleaningFeePaise: venue.cleaningFeePaise,
+      ),
+      AdminRateCardItem(
+        id: 'rc-${venue.id}-ind',
+        venueId: venue.id,
+        venueName: venue.name,
+        renterCategory: RenterCategory.externalIndividual,
+        hourlyPaise: scaleIndividual(hourlyPaise),
+        halfDayPaise: scaleIndividual(halfDayPaise),
+        fullDayPaise: scaleIndividual(fullDayPaise),
+        cleaningFeePaise: venue.cleaningFeePaise,
+      ),
+    ];
+  }
+
+  void addVenueMedia(String venueId, AdminVenueMediaItem item) {
+    _venues = [
+      for (final v in _venues)
+        if (v.id == venueId)
+          v.copyWith(
+            media: [
+              if (item.isCover)
+                for (final existing in v.media)
+                  existing.copyWith(isCover: false)
+              else
+                ...v.media,
+              item,
+            ],
+          )
+        else
+          v,
+    ];
+  }
+
+  AdminVenueMediaItem? setVenueCoverMedia(String venueId, String mediaId) {
+    AdminVenueMediaItem? chosen;
+    _venues = [
+      for (final v in _venues)
+        if (v.id == venueId)
+          v.copyWith(
+            media: [
+              for (final existing in v.media)
+                if (existing.id == mediaId)
+                  (chosen = existing.copyWith(isCover: true))
+                else
+                  existing.copyWith(isCover: false),
+            ],
+          )
+        else
+          v,
+    ];
+    return chosen;
+  }
 
   AdminVenueItem saveVenueDraft(AdminVenueItem venue) {
     final updated = venue.copyWith(
