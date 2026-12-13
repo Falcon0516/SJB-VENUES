@@ -84,9 +84,9 @@ async def run_seed_bookings(db: AsyncSession) -> dict[str, int]:
 
     org_renter = users["renter.org@example.com"]
     ind_renter = users["renter.person@example.com"]
-    admin_user = users["admin@sjbit.local"]
-    principal_user = users["principal@sjbit.local"]
-    finance_user = users["finance@sjbit.local"]
+    principal_user = users["principal@sjbit.edu.in"]
+    admin_user = principal_user
+    finance_user = users["finance@sjbit.edu.in"]
 
     tpl = (
         await db.execute(
@@ -377,7 +377,7 @@ async def run_seed_bookings(db: AsyncSession) -> dict[str, int]:
         snap, total_paise, deposit_paise, resolved_addons = await _quote_for(
             venue, sc["renter_cat"], starts_at, ends_at, sc["addons"]
         )
-        policy = policies.get("Administration then Principal") if sc["needs_principal"] else policies.get("Standard (either can approve)")
+        policy = policies.get("Principal only") if sc["needs_principal"] else policies.get("Standard (either can approve)")
         submitted_at = sc.get("submitted_at_override") or (
             None if sc["status"] == BookingStatus.DRAFT.value else now - timedelta(hours=12)
         )
@@ -476,7 +476,7 @@ async def run_seed_bookings(db: AsyncSession) -> dict[str, int]:
                 Approval(
                     booking_id=booking.id,
                     step_order=1,
-                    required_role=StaffRoleName.ADMINISTRATION.value,
+                    required_role=StaffRoleName.PRINCIPAL.value,
                 )
             )
         elif sc["status"] == BookingStatus.NEEDS_CHANGES.value:
@@ -484,9 +484,9 @@ async def run_seed_bookings(db: AsyncSession) -> dict[str, int]:
                 Approval(
                     booking_id=booking.id,
                     step_order=1,
-                    required_role=StaffRoleName.ADMINISTRATION.value,
-                    decided_by=admin_user.id,
-                    role=StaffRoleName.ADMINISTRATION.value,
+                    required_role=StaffRoleName.PRINCIPAL.value,
+                    decided_by=principal_user.id,
+                    role=StaffRoleName.PRINCIPAL.value,
                     decision=ApprovalDecision.REQUEST_CHANGES.value,
                     reason="Please attach updated exhibition floor safety plan.",
                     decided_at=now - timedelta(hours=4),
@@ -514,9 +514,9 @@ async def run_seed_bookings(db: AsyncSession) -> dict[str, int]:
                 Approval(
                     booking_id=booking.id,
                     step_order=1,
-                    required_role=StaffRoleName.PRINCIPAL.value if sc["needs_principal"] else StaffRoleName.ADMINISTRATION.value,
-                    decided_by=principal_user.id if sc["needs_principal"] else admin_user.id,
-                    role=StaffRoleName.PRINCIPAL.value if sc["needs_principal"] else StaffRoleName.ADMINISTRATION.value,
+                    required_role=StaffRoleName.PRINCIPAL.value,
+                    decided_by=principal_user.id,
+                    role=StaffRoleName.PRINCIPAL.value,
                     decision=ApprovalDecision.APPROVE.value,
                     decided_at=now - timedelta(days=3),
                 )

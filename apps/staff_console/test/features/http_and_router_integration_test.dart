@@ -730,7 +730,7 @@ void main() {
 
       // Sign in as Principal -> router auto-redirects to StaffDashboardScreen
       await container.read(authControllerProvider.notifier).signInStaff(
-            email: 'principal@sjbit.local',
+            email: 'principal@sjbit.edu.in',
             password: 'demo-local-password',
           );
       await container
@@ -743,31 +743,38 @@ void main() {
       final router = container.read(staffRouterProvider)
         ..go('/requests');
       await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
       expect(find.byType(RequestQueueScreen), findsOneWidget);
 
       router.go('/requests/bk-1');
       await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
       expect(find.byType(RequestDecisionScreen), findsOneWidget);
 
       router.go('/calendar');
       await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
       expect(find.byType(MasterCalendarScreen), findsOneWidget);
 
       router.go('/reports');
       await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
       expect(find.byType(ReportsExecutiveScreen), findsOneWidget);
 
       router.go('/priority');
       await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
       expect(find.byType(PriorityReservationScreen), findsOneWidget);
 
-      // Principal lacks venues.edit & config.escalation -> RBAC guard shows /forbidden
+      // Principal has merged Venues access but still lacks Setup/config -> RBAC guard shows /forbidden on /setup
       router.go('/venues');
       await tester.pumpAndSettle();
-      expect(find.byType(ForbiddenStateView), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      expect(find.byType(AdminHubScreen), findsOneWidget);
 
       router.go('/setup');
       await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
       expect(find.byType(ForbiddenStateView), findsOneWidget);
     });
 
@@ -776,7 +783,7 @@ void main() {
       final container = await mountApp(tester);
 
       await container.read(authControllerProvider.notifier).signInStaff(
-            email: 'super@sjbit.local',
+            email: 'super@sjbit.edu.in',
             password: 'demo-local-password',
           );
       await container

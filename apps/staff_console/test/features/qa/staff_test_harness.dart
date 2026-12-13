@@ -61,7 +61,7 @@ AuthState buildStaffAuthState({
 AuthState superAdminAuthState() => buildStaffAuthState(
       id: 'usr-staff-superadmin',
       name: 'Ramesh Rao',
-      email: 'superadmin@sjbit.local',
+      email: 'super@sjbit.edu.in',
       roles: const ['super_admin'],
       permissions: PermissionCode.all,
       navigation: const {
@@ -77,25 +77,18 @@ AuthState superAdminAuthState() => buildStaffAuthState(
       },
     );
 
-AuthState administrationAuthState() => buildStaffAuthState(
-      id: 'usr-staff-admin',
-      name: 'Meenakshi Sundaram',
-      email: 'admin@sjbit.local',
-      roles: const ['administration'],
-      permissions: const [
-        PermissionCode.bookingsView,
-        PermissionCode.bookingsApprove,
-        PermissionCode.venuesView,
-        PermissionCode.venuesEdit,
-        PermissionCode.venuesBookingMode,
-        PermissionCode.catalogEdit,
-        PermissionCode.pricingEdit,
-        PermissionCode.formsEdit,
-        PermissionCode.contentEdit,
-        PermissionCode.brandingEdit,
-        PermissionCode.reportsView,
-        PermissionCode.usersView,
-      ],
+AuthState administrationAuthState() => principalAuthState();
+
+AuthState principalAuthState() => buildStaffAuthState(
+      id: 'usr-staff-principal',
+      name: 'Dr. Puttaraju K.',
+      email: 'principal@sjbit.edu.in',
+      roles: const ['principal'],
+      permissions: PermissionCode.all
+          .where(
+            (p) => !p.startsWith('config.') && p != PermissionCode.rolesManage,
+          )
+          .toList(growable: false),
       navigation: const {
         'home': true,
         'requests': true,
@@ -109,38 +102,10 @@ AuthState administrationAuthState() => buildStaffAuthState(
       },
     );
 
-AuthState principalAuthState() => buildStaffAuthState(
-      id: 'usr-staff-principal',
-      name: 'Dr. Puttaraju K.',
-      email: 'principal@sjbit.local',
-      roles: const ['principal'],
-      permissions: const [
-        PermissionCode.bookingsView,
-        PermissionCode.bookingsApprove,
-        PermissionCode.bookingsOverride,
-        PermissionCode.priorityReserve,
-        PermissionCode.reportsView,
-        PermissionCode.reportsExecutive,
-        PermissionCode.venuesView,
-        PermissionCode.auditView,
-      ],
-      navigation: const {
-        'home': true,
-        'requests': true,
-        'calendar': true,
-        'reports': true,
-        'venues': false,
-        'content': false,
-        'payments': false,
-        'users': false,
-        'setup': false,
-      },
-    );
-
 AuthState financeAuthState() => buildStaffAuthState(
       id: 'usr-staff-finance',
       name: 'Kavitha Deshmukh',
-      email: 'finance@sjbit.local',
+      email: 'finance@sjbit.edu.in',
       roles: const ['finance'],
       permissions: const [
         PermissionCode.bookingsView,
@@ -155,7 +120,7 @@ AuthState financeAuthState() => buildStaffAuthState(
 AuthState coordinatorAuthState() => buildStaffAuthState(
       id: 'usr-staff-coordinator',
       name: 'Suresh Gowda',
-      email: 'coordinator@sjbit.local',
+      email: 'coordinator@sjbit.edu.in',
       roles: const ['venue_coordinator'],
       permissions: const [
         PermissionCode.bookingsView,

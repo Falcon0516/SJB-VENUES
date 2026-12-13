@@ -21,7 +21,7 @@ void main() {
     addTearDown(container.dispose);
 
     await container.read(authControllerProvider.notifier).signInStaff(
-          email: 'principal@sjbit.local',
+          email: 'principal@sjbit.edu.in',
           password: 'demo-local-password',
         );
     await container

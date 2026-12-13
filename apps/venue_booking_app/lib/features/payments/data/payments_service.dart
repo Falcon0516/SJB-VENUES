@@ -132,7 +132,7 @@ class PaymentsService {
           receipt: booking.summary.referenceCode,
           checkoutUrl: 'http://localhost:8000/api/v1/dev/mock-checkout/order_mock',
           prefillName: user?.name ?? booking.summary.renterName,
-          prefillEmail: user?.email ?? 'renter@sjbit.local',
+          prefillEmail: user?.email ?? 'renter@sjbit.edu.in',
           prefillPhone: user?.phone ?? '+919845012345',
         ),
       );

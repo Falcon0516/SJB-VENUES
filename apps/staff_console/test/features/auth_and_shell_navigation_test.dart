@@ -134,19 +134,7 @@ void main() {
     }
 
     expect(
-      await labelsFor('principal@sjbit.local'),
-      equals(['Home', 'Requests', 'Calendar', 'Reports', 'Priority reserve']),
-    );
-    expect(
-      await labelsFor('finance@sjbit.local'),
-      equals(['Home', 'Payments', 'Reports']),
-    );
-    expect(
-      await labelsFor('coordinator@sjbit.local'),
-      equals(['Home', 'Requests', 'Calendar']),
-    );
-    expect(
-      await labelsFor('admin@sjbit.local'),
+      await labelsFor('principal@sjbit.edu.in'),
       equals([
         'Home',
         'Requests',
@@ -156,11 +144,20 @@ void main() {
         'Pricing',
         'Payments',
         'Reports',
+        'Priority reserve',
         'Users',
       ]),
     );
     expect(
-      await labelsFor('superadmin@sjbit.local'),
+      await labelsFor('finance@sjbit.edu.in'),
+      equals(['Home', 'Payments', 'Reports']),
+    );
+    expect(
+      await labelsFor('coordinator@sjbit.edu.in'),
+      equals(['Home', 'Requests', 'Calendar']),
+    );
+    expect(
+      await labelsFor('super@sjbit.edu.in'),
       equals([
         'Home',
         'Requests',
@@ -187,7 +184,7 @@ void main() {
     addTearDown(tester.view.reset);
 
     final container =
-        await _createContainer(signInEmail: 'principal@sjbit.local');
+        await _createContainer(signInEmail: 'principal@sjbit.edu.in');
     addTearDown(container.dispose);
 
     String? navigatedRoute;
@@ -269,7 +266,7 @@ void main() {
       addTearDown(tester.view.reset);
 
       final container =
-          await _createContainer(signInEmail: 'principal@sjbit.local');
+          await _createContainer(signInEmail: 'principal@sjbit.edu.in');
       addTearDown(container.dispose);
 
       var signedOut = false;

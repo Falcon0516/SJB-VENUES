@@ -27,7 +27,7 @@ async def test_mock_provider_full_checkout_webhook_invoice_and_email(
         await seeded_db.execute(select(User).where(User.email == "renter.org@example.com"))
     ).scalar_one()
     finance = (
-        await seeded_db.execute(select(User).where(User.email == "finance@sjbit.local"))
+        await seeded_db.execute(select(User).where(User.email == "finance@sjbit.edu.in"))
     ).scalar_one()
     r_headers = auth_headers_for_user(renter)
     f_headers = auth_headers_for_user(finance)

@@ -211,7 +211,7 @@ async def test_staff_2fa_pyotp_email_bypass_and_session_revocation(
     # Step 1: staff login returns two_factor_required + temp_token
     login = await api_client.post(
         "/api/v1/staff/auth/login",
-        json={"email": "admin@sjbit.local", "password": "SjbAdmin@2026!"},
+        json={"email": "principal@sjbit.edu.in", "password": "SjbPrincipal@2026!"},
     )
     assert login.status_code == 200
     body = login.json()
@@ -227,7 +227,7 @@ async def test_staff_2fa_pyotp_email_bypass_and_session_revocation(
     assert premature.json()["code"] == ErrorCode.TWO_FACTOR_REQUIRED
 
     # Step 2a: verify with real TOTP secret
-    totp_code = pyotp.TOTP(deterministic_dev_totp_secret("admin@sjbit.local")).now()
+    totp_code = pyotp.TOTP(deterministic_dev_totp_secret("principal@sjbit.edu.in")).now()
     verify = await api_client.post(
         "/api/v1/staff/auth/2fa/verify",
         json={"temp_token": temp_token, "code": totp_code},
@@ -261,7 +261,7 @@ async def test_staff_2fa_pyotp_email_bypass_and_session_revocation(
     # Login again and verify using a one-time recovery code
     login_2 = await api_client.post(
         "/api/v1/staff/auth/login",
-        json={"email": "admin@sjbit.local", "password": "SjbAdmin@2026!"},
+        json={"email": "principal@sjbit.edu.in", "password": "SjbPrincipal@2026!"},
     )
     rec_verify = await api_client.post(
         "/api/v1/staff/auth/2fa/verify",
@@ -269,10 +269,10 @@ async def test_staff_2fa_pyotp_email_bypass_and_session_revocation(
     )
     assert rec_verify.status_code == 200
 
-    # Super Admin revokes admin@sjbit.local sessions; existing access token fails immediately!
+    # Super Admin revokes principal@sjbit.edu.in sessions; existing access token fails immediately!
     super_login = await api_client.post(
         "/api/v1/staff/auth/login",
-        json={"email": "super@sjbit.local", "password": "SjbSuper@2026!"},
+        json={"email": "super@sjbit.edu.in", "password": "SjbSuper@2026!"},
     )
     super_verify = await api_client.post(
         "/api/v1/staff/auth/2fa/verify",
@@ -281,7 +281,7 @@ async def test_staff_2fa_pyotp_email_bypass_and_session_revocation(
     super_access = super_verify.json()["access_token"]
 
     admin_user = (
-        await seeded_db.execute(select(User).where(User.email == "admin@sjbit.local"))
+        await seeded_db.execute(select(User).where(User.email == "principal@sjbit.edu.in"))
     ).scalar_one()
     revoke = await api_client.post(
         f"/api/v1/admin/users/{admin_user.id}/revoke-sessions",
@@ -299,7 +299,7 @@ async def test_staff_2fa_pyotp_email_bypass_and_session_revocation(
     # Re-authenticating immediately within the same second yields a valid new access token
     re_login = await api_client.post(
         "/api/v1/staff/auth/login",
-        json={"email": "admin@sjbit.local", "password": "SjbAdmin@2026!"},
+        json={"email": "principal@sjbit.edu.in", "password": "SjbPrincipal@2026!"},
     )
     re_verify = await api_client.post(
         "/api/v1/staff/auth/2fa/verify",
@@ -320,7 +320,7 @@ async def test_staff_cannot_bypass_2fa_via_renter_auth_endpoints(
     # 1. Dev firebase token for staff email is rejected by /auth/firebase
     tok_resp = await api_client.post(
         "/api/v1/auth/dev/firebase-token",
-        json={"provider": "google", "identifier": "admin@sjbit.local"},
+        json={"provider": "google", "identifier": "principal@sjbit.edu.in"},
     )
     assert tok_resp.status_code == 200
     fb_exchange = await api_client.post(
@@ -333,14 +333,14 @@ async def test_staff_cannot_bypass_2fa_via_renter_auth_endpoints(
     # 2. Email OTP verify for staff email is rejected
     otp_req = await api_client.post(
         "/api/v1/auth/email/request-otp",
-        json={"email": "principal@sjbit.local"},
+        json={"email": "principal@sjbit.edu.in"},
     )
     assert otp_req.status_code == 200
     match = re.search(r"(\d{6})", fake_adapters.email.sent[-1]["body_text"])
     assert match is not None
     otp_verify = await api_client.post(
         "/api/v1/auth/email/verify-otp",
-        json={"email": "principal@sjbit.local", "code": match.group(1)},
+        json={"email": "principal@sjbit.edu.in", "code": match.group(1)},
     )
     assert otp_verify.status_code == 403
     assert otp_verify.json()["code"] == ErrorCode.FORBIDDEN
@@ -422,7 +422,7 @@ async def test_staff_email_2fa_password_reset_and_lockout(
     # Staff login -> request email 2FA code -> verify with email code
     login = await api_client.post(
         "/api/v1/staff/auth/login",
-        json={"email": "finance@sjbit.local", "password": "SjbFinance@2026!"},
+        json={"email": "finance@sjbit.edu.in", "password": "SjbFinance@2026!"},
     )
     assert login.status_code == 200
     temp_token = login.json()["temp_token"]
@@ -444,7 +444,7 @@ async def test_staff_email_2fa_password_reset_and_lockout(
     # Password reset flow
     reset_req = await api_client.post(
         "/api/v1/staff/auth/password-reset/request",
-        json={"email": "finance@sjbit.local"},
+        json={"email": "finance@sjbit.edu.in"},
     )
     assert reset_req.status_code == 200
     reset_match = re.search(r"(\d{6})", fake_adapters.email.sent[-1]["body_text"])
@@ -453,7 +453,7 @@ async def test_staff_email_2fa_password_reset_and_lockout(
     reset_confirm = await api_client.post(
         "/api/v1/staff/auth/password-reset/confirm",
         json={
-            "email": "finance@sjbit.local",
+            "email": "finance@sjbit.edu.in",
             "code": reset_match.group(1),
             "new_password": "SjbFinanceNew@2026!",
         },
@@ -464,12 +464,12 @@ async def test_staff_email_2fa_password_reset_and_lockout(
     for _ in range(5):
         bad = await api_client.post(
             "/api/v1/staff/auth/login",
-            json={"email": "finance@sjbit.local", "password": "WrongPassword!"},
+            json={"email": "finance@sjbit.edu.in", "password": "WrongPassword!"},
         )
         assert bad.status_code == 401
     locked = await api_client.post(
         "/api/v1/staff/auth/login",
-        json={"email": "finance@sjbit.local", "password": "SjbFinanceNew@2026!"},
+        json={"email": "finance@sjbit.edu.in", "password": "SjbFinanceNew@2026!"},
     )
     assert locked.status_code == 429
     assert locked.json()["code"] == ErrorCode.RATE_LIMITED
@@ -489,7 +489,7 @@ async def test_multi_app_session_boundaries_and_refresh_app_scope(
     # Obtain staff session
     staff_login = await api_client.post(
         "/api/v1/staff/auth/login",
-        json={"email": "admin@sjbit.local", "password": "SjbAdmin@2026!"},
+        json={"email": "principal@sjbit.edu.in", "password": "SjbPrincipal@2026!"},
     )
     assert staff_login.status_code == 200
     staff_verify = await api_client.post(

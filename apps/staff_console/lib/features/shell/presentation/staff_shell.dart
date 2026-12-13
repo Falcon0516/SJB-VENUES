@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:api_client/api_client.dart';
 import 'package:auth/auth.dart';
 import 'package:core/core.dart';
@@ -6,13 +8,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:staff_console/bootstrap/app_bootstrap.dart';
+import 'package:staff_console/features/admin/presentation/admin_providers.dart';
 import 'package:staff_console/features/approvals_mobile/presentation/mobile_companion_screen.dart';
 import 'package:staff_console/features/auth_staff/presentation/staff_totp_dialog.dart';
+import 'package:staff_console/features/calendar/presentation/calendar_controller.dart';
+import 'package:staff_console/features/dashboard/presentation/dashboard_controller.dart';
+import 'package:staff_console/features/payments_read/presentation/payments_controller.dart';
+import 'package:staff_console/features/reports_executive/presentation/reports_providers.dart';
 import 'package:staff_console/features/requests/presentation/requests_controller.dart';
 import 'package:staff_console/features/shell/data/staff_console_repository.dart';
 import 'package:staff_console/features/shell/domain/staff_console_models.dart';
 import 'package:staff_console/features/shell/presentation/staff_navigation.dart';
 import 'package:staff_console/features/shell/presentation/staff_realtime_controller.dart';
+import 'package:staff_console/features/super_admin/presentation/super_admin_providers.dart';
 
 /// Role-adaptive Staff Console shell (§1):
 /// - Sidebar navigation gated per role & permissions
@@ -121,7 +129,9 @@ class StaffConsoleShell extends ConsumerWidget {
       },
       child: Focus(
         autofocus: true,
-        child: AdaptiveScaffold(
+        child: _StaffAutoRefreshHost(
+          currentLocation: currentLocation,
+          child: AdaptiveScaffold(
           mode: AdaptiveNavigationMode.staff,
           destinations: destinations,
           selectedIndex: selectedIndex,
@@ -206,9 +216,153 @@ class StaffConsoleShell extends ConsumerWidget {
             ],
           ],
           body: child,
+          ),
         ),
       ),
     );
+  }
+}
+
+class _StaffAutoRefreshHost extends ConsumerStatefulWidget {
+  const _StaffAutoRefreshHost({
+    required this.currentLocation,
+    required this.child,
+  });
+
+  final String currentLocation;
+  final Widget child;
+
+  @override
+  ConsumerState<_StaffAutoRefreshHost> createState() =>
+      _StaffAutoRefreshHostState();
+}
+
+class _StaffAutoRefreshHostState extends ConsumerState<_StaffAutoRefreshHost>
+    with WidgetsBindingObserver {
+  Timer? _timer;
+  bool _isForeground = true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _scheduleTimer();
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final active = state == AppLifecycleState.resumed;
+    if (_isForeground == active) return;
+    _isForeground = active;
+    if (active) {
+      _refreshVisibleRoute();
+    }
+  }
+
+  void _scheduleTimer() {
+    _timer?.cancel();
+    final interval = ref.read(staffAutoRefreshIntervalProvider);
+    if (interval == null || interval <= Duration.zero) return;
+    _timer = Timer.periodic(interval, (_) => _refreshVisibleRoute());
+  }
+
+  void _refreshVisibleRoute() {
+    if (!mounted || !_isForeground) return;
+    final auth = ref.read(authControllerProvider);
+    if (!auth.isStaff) return;
+    final realtime = ref.read(staffRealtimeControllerProvider);
+    if (realtime.connection == RealtimeConnectionState.offline) return;
+
+    ref
+      ..invalidate(requestsQueueProvider)
+      ..invalidate(staffNotificationsProvider);
+
+    final loc = widget.currentLocation.split('?').first;
+    if (loc.startsWith(StaffConsoleRoutes.home)) {
+      ref.invalidate(staffDashboardProvider);
+    } else if (loc.startsWith('${StaffConsoleRoutes.requests}/')) {
+      final id = loc.substring('${StaffConsoleRoutes.requests}/'.length);
+      if (id.isNotEmpty) {
+        ref.invalidate(requestDetailProvider(id));
+      }
+    } else if (loc.startsWith(StaffConsoleRoutes.calendar)) {
+      ref.invalidate(staffCalendarProvider);
+    } else if (loc.startsWith(StaffConsoleRoutes.payments)) {
+      ref
+        ..invalidate(paymentsTransactionsProvider)
+        ..invalidate(paymentsDepositsProvider)
+        ..invalidate(paymentsInvoicesProvider)
+        ..invalidate(paymentsReconciliationProvider);
+    } else if (loc.startsWith(StaffConsoleRoutes.reports)) {
+      ref
+        ..invalidate(executiveOverviewProvider)
+        ..invalidate(operationalReportProvider);
+    } else if (loc.startsWith(StaffConsoleRoutes.roles)) {
+      ref.invalidate(rolesMatrixProvider);
+    } else if (loc.startsWith(StaffConsoleRoutes.audit)) {
+      ref.invalidate(auditLogsProvider);
+    } else if (loc.startsWith(StaffConsoleRoutes.setup)) {
+      ref
+        ..invalidate(escalationRulesProvider)
+        ..invalidate(superAdminPoliciesProvider)
+        ..invalidate(cancellationPolicyProvider)
+        ..invalidate(depositPolicyProvider)
+        ..invalidate(taxSettingsProvider)
+        ..invalidate(invoiceTemplatesProvider)
+        ..invalidate(integrationsStatusProvider)
+        ..invalidate(aiWeightsConfigProvider)
+        ..invalidate(featureFlagsProvider)
+        ..invalidate(systemStatusProvider);
+    } else if (loc.startsWith(StaffConsoleRoutes.venues) ||
+        loc.startsWith(StaffConsoleRoutes.content) ||
+        loc.startsWith(StaffConsoleRoutes.pricing) ||
+        loc.startsWith(StaffConsoleRoutes.users) ||
+        loc.startsWith(StaffConsoleRoutes.priority) ||
+        loc.startsWith('/notifications') ||
+        loc.startsWith('/admin')) {
+      ref
+        ..invalidate(adminVenuesProvider)
+        ..invalidate(adminApprovalPoliciesProvider)
+        ..invalidate(adminFacilitiesProvider)
+        ..invalidate(adminAddonsProvider)
+        ..invalidate(adminRateCardsProvider)
+        ..invalidate(adminPricingRulesProvider)
+        ..invalidate(adminBookingRulesProvider)
+        ..invalidate(adminBlackoutsProvider)
+        ..invalidate(adminCmsBlocksProvider)
+        ..invalidate(adminFormDraftProvider)
+        ..invalidate(adminNotificationTemplatesProvider)
+        ..invalidate(adminContactConfigProvider)
+        ..invalidate(adminBrandingProvider)
+        ..invalidate(adminUsersProvider)
+        ..invalidate(adminBroadcastsProvider)
+        ..invalidate(adminSmsQueueStatusProvider)
+        ..invalidate(adminHodDirectoryProvider);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref
+      ..listen<Duration?>(staffAutoRefreshIntervalProvider, (prev, next) {
+        if (prev != next) _scheduleTimer();
+      })
+      ..listen<int>(
+        staffRealtimeControllerProvider.select((s) => s.eventCount),
+        (prev, next) {
+          if (prev != null && next > prev) {
+            _refreshVisibleRoute();
+          }
+        },
+      );
+    return widget.child;
   }
 }
 

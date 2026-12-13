@@ -160,7 +160,7 @@ async def test_instant_and_request_lifecycle_idempotency_reschedule_cancel_and_p
 
         async with await open_a03_client(app) as client:
             renter_tok = await login_renter(client)
-            admin_tok = await login_staff(client, "admin@sjbit.local", "SjbAdmin@2026!")
+            admin_tok = await login_staff(client, "principal@sjbit.edu.in", "SjbPrincipal@2026!")
 
             # 1. Instant mode create + Idempotency replay + Idempotency conflict + PRICE_CHANGED
             payload = {
@@ -403,8 +403,8 @@ async def test_priority_reservations_overrides_internal_and_background_jobs(
 
         async with await open_a03_client(app) as client:
             renter_tok = await login_renter(client)
-            principal_tok = await login_staff(client, "principal@sjbit.local", "SjbPrincipal@2026!")
-            admin_tok = await login_staff(client, "admin@sjbit.local", "SjbAdmin@2026!")
+            principal_tok = await login_staff(client, "principal@sjbit.edu.in", "SjbPrincipal@2026!")
+            admin_tok = principal_tok
 
             # Renter books slot
             bk = (
@@ -596,10 +596,10 @@ async def test_a03_staff_permission_matrix(
 
     async with await open_a03_client(app) as client:
         renter_tok = await login_renter(client)
-        super_tok = await login_staff(client, "super@sjbit.local", "SjbSuper@2026!")
-        admin_tok = await login_staff(client, "admin@sjbit.local", "SjbAdmin@2026!")
-        principal_tok = await login_staff(client, "principal@sjbit.local", "SjbPrincipal@2026!")
-        finance_tok = await login_staff(client, "finance@sjbit.local", "SjbFinance@2026!")
+        super_tok = await login_staff(client, "super@sjbit.edu.in", "SjbSuper@2026!")
+        admin_tok = await login_staff(client, "principal@sjbit.edu.in", "SjbPrincipal@2026!")
+        principal_tok = admin_tok
+        finance_tok = await login_staff(client, "finance@sjbit.edu.in", "SjbFinance@2026!")
 
         rand_id = str(uuid.uuid4())
         cases: list[tuple[str, str, dict | None, str, str]] = [
@@ -623,8 +623,8 @@ async def test_a03_staff_permission_matrix(
             ("POST", f"/api/v1/staff/bookings/{rand_id}/call-log", {"outcome": "ok"}, admin_tok, finance_tok),
             ("POST", "/api/v1/staff/bookings/internal", {"venue_id": str(v_allowed.id), "starts_at": "2026-12-22T05:00:00Z", "ends_at": "2026-12-22T06:00:00Z", "title": "Internal Meet"}, admin_tok, finance_tok),
             ("POST", f"/api/v1/staff/bookings/{rand_id}/cancel", {"reason": "staff cancel"}, admin_tok, finance_tok),
-            ("POST", f"/api/v1/staff/bookings/{rand_id}/override", {"action": "force_approve", "reason": "Principal override check"}, principal_tok, admin_tok),
-            ("POST", "/api/v1/staff/priority-reservations", {"venue_id": str(v_allowed.id), "starts_at": "2026-12-23T05:00:00Z", "ends_at": "2026-12-23T06:00:00Z", "title": "Convocation"}, principal_tok, admin_tok),
+            ("POST", f"/api/v1/staff/bookings/{rand_id}/override", {"action": "force_approve", "reason": "Principal override check"}, principal_tok, coord_tok),
+            ("POST", "/api/v1/staff/priority-reservations", {"venue_id": str(v_allowed.id), "starts_at": "2026-12-23T05:00:00Z", "ends_at": "2026-12-23T06:00:00Z", "title": "Convocation"}, principal_tok, coord_tok),
             ("GET", "/api/v1/pass/verify/bad.token", None, admin_tok, finance_tok),
         ]
 

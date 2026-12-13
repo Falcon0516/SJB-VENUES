@@ -268,7 +268,7 @@ void main() {
               'user': {
                 'id': 'u-staff-1',
                 'name': 'Dr. Puttaraju K.',
-                'email': 'principal@sjbit.local',
+                'email': 'principal@sjbit.edu.in',
                 'phone': null,
                 'role_type': 'staff',
                 'renter_type': null,
@@ -285,7 +285,7 @@ void main() {
               'user': {
                 'id': 'u-staff-1',
                 'name': 'Dr. Puttaraju K.',
-                'email': 'principal@sjbit.local',
+                'email': 'principal@sjbit.edu.in',
                 'phone': null,
                 'role_type': 'staff',
                 'is_verified': true,
@@ -803,7 +803,7 @@ void main() {
       );
 
       final challenge = await authRepo.loginStaff(
-        email: 'principal@sjbit.local',
+        email: 'principal@sjbit.edu.in',
         password: 'pw',
       );
       expect(challenge.getOrNull!.tempToken, 'tmp-staff-1');

@@ -66,7 +66,7 @@ void main() {
     addTearDown(tester.view.reset);
 
     final container =
-        await _createSignedInContainer(email: 'principal@sjbit.local');
+        await _createSignedInContainer(email: 'principal@sjbit.edu.in');
     addTearDown(container.dispose);
 
     await tester.pumpWidget(
@@ -120,14 +120,14 @@ void main() {
   });
 
   testWidgets(
-      'Administration sees Forward to Principal on blockAdminOnly request bk-013',
+      'Merged Principal approves escalated blockAdminOnly request bk-013 directly',
       (tester) async {
     tester.view.physicalSize = const Size(1280, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
     final container =
-        await _createSignedInContainer(email: 'admin@sjbit.local');
+        await _createSignedInContainer(email: 'principal@sjbit.edu.in');
     addTearDown(container.dispose);
 
     await tester.pumpWidget(
@@ -139,20 +139,19 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Karnataka Architects Guild Exhibition'), findsWidgets);
-    final forwardBtn = find.text('Forward to Principal');
-    expect(forwardBtn, findsOneWidget);
+    final approveBtn = find.text('Approve').first;
+    expect(approveBtn, findsOneWidget);
 
-    await tester.ensureVisible(forwardBtn);
-    await tester.tap(forwardBtn);
+    await tester.ensureVisible(approveBtn);
+    await tester.tap(approveBtn);
     await tester.pumpAndSettle();
 
-    // Consequence sheet confirm
-    expect(find.text('Forward to Principal?'), findsOneWidget);
-    await tester.tap(find.text('Forward to Principal').last);
+    expect(find.text('Confirm approval'), findsOneWidget);
+    await tester.tap(find.text('Confirm approval'));
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('to Principal.'), findsOneWidget);
+    expect(find.text('Approved'), findsWidgets);
     await tester.pump(const Duration(seconds: 7));
   });
 
@@ -164,7 +163,7 @@ void main() {
     addTearDown(tester.view.reset);
 
     final container =
-        await _createSignedInContainer(email: 'principal@sjbit.local');
+        await _createSignedInContainer(email: 'principal@sjbit.edu.in');
     addTearDown(container.dispose);
 
     await tester.pumpWidget(
@@ -207,7 +206,7 @@ void main() {
     addTearDown(tester.view.reset);
 
     final container =
-        await _createSignedInContainer(email: 'admin@sjbit.local');
+        await _createSignedInContainer(email: 'principal@sjbit.edu.in');
     addTearDown(container.dispose);
 
     await tester.pumpWidget(
@@ -270,7 +269,7 @@ void main() {
     addTearDown(tester.view.reset);
 
     final financeContainer =
-        await _createSignedInContainer(email: 'finance@sjbit.local');
+        await _createSignedInContainer(email: 'finance@sjbit.edu.in');
     addTearDown(financeContainer.dispose);
 
     await tester.pumpWidget(
@@ -283,7 +282,7 @@ void main() {
     expect(find.text('Permission required'), findsOneWidget);
 
     final principalContainer =
-        await _createSignedInContainer(email: 'principal@sjbit.local');
+        await _createSignedInContainer(email: 'principal@sjbit.edu.in');
     addTearDown(principalContainer.dispose);
 
     await tester.pumpWidget(

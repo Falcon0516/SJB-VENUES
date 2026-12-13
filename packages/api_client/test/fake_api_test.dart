@@ -90,18 +90,20 @@ void main() {
       );
 
       final challenge = await api.loginStaff(
-        email: 'admin@sjbit.local',
+        email: 'principal@sjbit.edu.in',
         password: 'pw',
       );
       await api.verifyStaffTwoFactor(
         tempToken: challenge.getOrNull!.tempToken,
         code: '000000',
       );
-      final adminMe = (await api.fetchStaffMe()).getOrNull!;
-      expect(adminMe.roles, ['administration']);
-      expect(adminMe.permissions.length, 24);
-      expect(adminMe.hasPermission(PermissionCode.venuesEdit), isTrue);
-      expect(adminMe.hasPermission(PermissionCode.configEscalation), isFalse);
+      final principalMe = (await api.fetchStaffMe()).getOrNull!;
+      expect(principalMe.roles, ['principal']);
+      expect(principalMe.hasPermission(PermissionCode.venuesEdit), isTrue);
+      expect(principalMe.hasPermission(PermissionCode.bookingsOverride), isTrue);
+      expect(principalMe.hasPermission(PermissionCode.priorityReserve), isTrue);
+      expect(principalMe.hasPermission(PermissionCode.configEscalation), isFalse);
+      expect(principalMe.hasPermission(PermissionCode.rolesManage), isFalse);
     });
 
     test('venues and add-ons use bundled assets and FakeApi supports ProfileRepository',

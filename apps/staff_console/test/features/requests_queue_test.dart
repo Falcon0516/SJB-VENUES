@@ -63,7 +63,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
-    final container = await _createStaffContainer('admin@sjbit.local');
+    final container = await _createStaffContainer('principal@sjbit.edu.in');
     addTearDown(container.dispose);
 
     String? openedBookingId;
@@ -136,7 +136,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
-    final container = await _createStaffContainer('principal@sjbit.local');
+    final container = await _createStaffContainer('principal@sjbit.edu.in');
     addTearDown(container.dispose);
 
     await tester.pumpWidget(
@@ -166,7 +166,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
-    final container = await _createStaffContainer('principal@sjbit.local');
+    final container = await _createStaffContainer('principal@sjbit.edu.in');
     addTearDown(container.dispose);
 
     await tester.pumpWidget(

@@ -1102,7 +1102,7 @@ async def decide_booking(
             user_id=None,
             booking_id=booking.id,
             event=NotificationEvent.REQUEST_RECEIVED_STAFF,
-            recipient_email="principal@sjbit.local",
+            recipient_email="principal@sjbit.edu.in",
             subject=f"Forwarded to Principal: {booking.reference} ({v_label})",
             body=payload.note or payload.reason or f"Booking {booking.reference} forwarded to Principal.",
             target_roles=[StaffRoleName.PRINCIPAL.value],

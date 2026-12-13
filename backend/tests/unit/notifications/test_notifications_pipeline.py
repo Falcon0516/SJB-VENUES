@@ -25,10 +25,10 @@ async def test_notification_templates_seed_edit_preview_test_send_and_assets(
     fake_adapters,
 ) -> None:
     admin_user = (
-        await seeded_db.execute(select(User).where(User.email == "admin@sjbit.local"))
+        await seeded_db.execute(select(User).where(User.email == "principal@sjbit.edu.in"))
     ).scalar_one()
     finance_user = (
-        await seeded_db.execute(select(User).where(User.email == "finance@sjbit.local"))
+        await seeded_db.execute(select(User).where(User.email == "finance@sjbit.edu.in"))
     ).scalar_one()
     a_headers = auth_headers_for_user(admin_user)
     f_headers = auth_headers_for_user(finance_user)
@@ -127,7 +127,7 @@ async def test_devices_preferences_quiet_hours_in_app_and_staff_dispatch(
         await seeded_db.execute(select(User).where(User.email == "renter.org@example.com"))
     ).scalar_one()
     admin_user = (
-        await seeded_db.execute(select(User).where(User.email == "admin@sjbit.local"))
+        await seeded_db.execute(select(User).where(User.email == "principal@sjbit.edu.in"))
     ).scalar_one()
     r_headers = auth_headers_for_user(renter)
     a_headers = auth_headers_for_user(admin_user)

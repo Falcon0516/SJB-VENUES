@@ -3139,19 +3139,9 @@ class _FakeAdminStore {
         bookingsCount: 2,
       ),
       AdminUserAccount(
-        id: 'usr-staff-admin',
-        name: 'Priya Nair',
-        email: 'admin@sjbit.local',
-        phone: '+918028612446',
-        roleType: UserRoleType.staff,
-        isVerified: true,
-        isBlocked: false,
-        staffRole: StaffRoleName.administration,
-      ),
-      AdminUserAccount(
         id: 'usr-staff-principal',
         name: 'Dr. Puttaraju K.',
-        email: 'principal@sjbit.local',
+        email: 'principal@sjbit.edu.in',
         phone: '+918028612445',
         roleType: UserRoleType.staff,
         isVerified: true,
@@ -3161,7 +3151,7 @@ class _FakeAdminStore {
       AdminUserAccount(
         id: 'usr-staff-finance',
         name: 'Ramesh Bhat',
-        email: 'finance@sjbit.local',
+        email: 'finance@sjbit.edu.in',
         phone: '+918028612447',
         roleType: UserRoleType.staff,
         isVerified: true,
@@ -3171,7 +3161,7 @@ class _FakeAdminStore {
       AdminUserAccount(
         id: 'usr-staff-coord',
         name: 'Ananya Rao',
-        email: 'coordinator@sjbit.local',
+        email: 'coordinator@sjbit.edu.in',
         phone: '+918028612448',
         roleType: UserRoleType.staff,
         isVerified: true,

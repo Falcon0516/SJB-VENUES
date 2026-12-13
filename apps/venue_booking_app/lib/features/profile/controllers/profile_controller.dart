@@ -143,8 +143,13 @@ class ProfileController extends Notifier<ProfileState> {
     ref.read(renterProfileOverridesProvider.notifier).state = current;
   }
 
-  Future<void> loadAll() async {
-    if (_isSigningOut) return;
+  Future<void> loadAll() => _loadAll(silent: false);
+
+  /// Refreshes profile & document vault status silently without flashing spinners.
+  Future<void> refreshSilently() => _loadAll(silent: true);
+
+  Future<void> _loadAll({required bool silent}) async {
+    if (_isSigningOut || state.isSaving) return;
     final auth = ref.read(authControllerProvider);
     final startedUserId = auth.isSignedIn ? auth.user?.id : null;
     final startMutationSeq = _mutationSeq;
@@ -155,7 +160,9 @@ class ProfileController extends Notifier<ProfileState> {
       return;
     }
 
-    state = state.copyWith(isLoading: true, clearError: true);
+    if (!silent) {
+      state = state.copyWith(isLoading: true, clearError: true);
+    }
     if (!auth.isSignedIn && !useFake) {
       final policies = await service.loadHelpAndPolicies();
       if (_isSigningOut || !service.isSameUser(startedUserId)) return;

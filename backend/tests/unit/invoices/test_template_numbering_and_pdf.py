@@ -146,13 +146,13 @@ async def test_template_designer_versioning_preview_and_frozen_snapshot_isolatio
     fake_adapters,
 ) -> None:
     super_admin = (
-        await seeded_db.execute(select(User).where(User.email == "super@sjbit.local"))
+        await seeded_db.execute(select(User).where(User.email == "super@sjbit.edu.in"))
     ).scalar_one()
     admin_user = (
-        await seeded_db.execute(select(User).where(User.email == "admin@sjbit.local"))
+        await seeded_db.execute(select(User).where(User.email == "principal@sjbit.edu.in"))
     ).scalar_one()
     finance_user = (
-        await seeded_db.execute(select(User).where(User.email == "finance@sjbit.local"))
+        await seeded_db.execute(select(User).where(User.email == "finance@sjbit.edu.in"))
     ).scalar_one()
     renter = (
         await seeded_db.execute(select(User).where(User.email == "renter.org@example.com"))

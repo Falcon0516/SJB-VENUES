@@ -382,11 +382,13 @@ class _UsersAdminScreenState extends ConsumerState<UsersAdminScreen> {
           children: [
             AppTextField(controller: nameCtrl, label: 'Full name'),
             SizedBox(height: ctx.space.sm),
-            AppTextField(controller: emailCtrl, label: 'Staff email (@sjbit.local)'),
+            AppTextField(controller: emailCtrl, label: 'Staff email (@sjbit.edu.in)'),
             SizedBox(height: ctx.space.sm),
             AppDropdown<StaffRoleName>(
               label: 'Role',
-              items: StaffRoleName.values,
+              items: StaffRoleName.values
+                  .where((r) => r != StaffRoleName.administration)
+                  .toList(growable: false),
               value: role,
               itemLabel: (r) => r.wireValue,
               onChanged: (r) {

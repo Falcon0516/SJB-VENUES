@@ -176,7 +176,7 @@ class _VenuesAdminBodyState extends ConsumerState<_VenuesAdminBody> {
           _draftVenue = refreshed;
         }
       }
-    } else if (widget.venues.isNotEmpty) {
+    } else if (!_isCreatingNew && widget.venues.isNotEmpty) {
       _selectVenue(widget.venues.first);
     }
   }

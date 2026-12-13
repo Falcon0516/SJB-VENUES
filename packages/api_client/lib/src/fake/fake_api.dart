@@ -107,36 +107,33 @@ class FakeApi
       ),
     ];
 
-    _currentStaffMe = const StaffMeDto(
-      user: AuthUserDto(
+    final mergedPrincipalPerms = PermissionCode.all
+        .where(
+          (p) => !p.startsWith('config.') && p != PermissionCode.rolesManage,
+        )
+        .toList(growable: false);
+
+    _currentStaffMe = StaffMeDto(
+      user: const AuthUserDto(
         id: 'usr-staff-principal',
         name: 'Dr. Puttaraju K.',
-        email: 'principal@sjbit.local',
+        email: 'principal@sjbit.edu.in',
         phone: '+918028612445',
         roleType: UserRoleType.staff,
         isVerified: true,
         locale: 'en',
       ),
-      roles: ['principal'],
-      permissions: [
-        PermissionCode.bookingsView,
-        PermissionCode.bookingsApprove,
-        PermissionCode.bookingsOverride,
-        PermissionCode.priorityReserve,
-        PermissionCode.reportsView,
-        PermissionCode.reportsExecutive,
-        PermissionCode.venuesView,
-        PermissionCode.auditView,
-      ],
-      navigation: {
+      roles: const ['principal'],
+      permissions: mergedPrincipalPerms,
+      navigation: const {
         'home': true,
         'requests': true,
         'calendar': true,
         'reports': true,
-        'venues': false,
-        'content': false,
-        'payments': false,
-        'users': false,
+        'venues': true,
+        'content': true,
+        'payments': true,
+        'users': true,
         'setup': false,
       },
     );
@@ -961,21 +958,10 @@ class FakeApi
     }
     final lower = tempToken.toLowerCase();
     final isSuper = lower.contains('super');
-    final isAdmin = !isSuper && lower.contains('admin');
-    final isFinance = !isSuper && !isAdmin && lower.contains('finance');
+    final isFinance = !isSuper && lower.contains('finance');
     final isCoordinator =
-        !isSuper && !isAdmin && !isFinance && lower.contains('coordinator');
+        !isSuper && !isFinance && lower.contains('coordinator');
 
-    const principalPerms = [
-      PermissionCode.bookingsView,
-      PermissionCode.bookingsApprove,
-      PermissionCode.bookingsOverride,
-      PermissionCode.priorityReserve,
-      PermissionCode.reportsView,
-      PermissionCode.reportsExecutive,
-      PermissionCode.venuesView,
-      PermissionCode.auditView,
-    ];
     const financePerms = [
       PermissionCode.paymentsView,
       PermissionCode.paymentsRefund,
@@ -989,50 +975,47 @@ class FakeApi
       PermissionCode.venuesView,
       PermissionCode.bookingsInternalCreate,
     ];
-    final adminPerms = PermissionCode.all
+    final principalPerms = PermissionCode.all
         .where(
-          (p) =>
-              !p.startsWith('config.') &&
-              p != PermissionCode.rolesManage &&
-              p != PermissionCode.bookingsOverride &&
-              p != PermissionCode.priorityReserve &&
-              p != PermissionCode.reportsExecutive,
+          (p) => !p.startsWith('config.') && p != PermissionCode.rolesManage,
         )
         .toList(growable: false);
 
     final roleName = isSuper
         ? StaffRoleName.superAdmin.wireValue
-        : isAdmin
-            ? StaffRoleName.administration.wireValue
-            : isFinance
-                ? StaffRoleName.finance.wireValue
-                : isCoordinator
-                    ? StaffRoleName.venueCoordinator.wireValue
-                    : StaffRoleName.principal.wireValue;
+        : isFinance
+            ? StaffRoleName.finance.wireValue
+            : isCoordinator
+                ? StaffRoleName.venueCoordinator.wireValue
+                : StaffRoleName.principal.wireValue;
 
     final perms = isSuper
         ? PermissionCode.all
-        : isAdmin
-            ? adminPerms
-            : isFinance
-                ? financePerms
-                : isCoordinator
-                    ? coordinatorPerms
-                    : principalPerms;
+        : isFinance
+            ? financePerms
+            : isCoordinator
+                ? coordinatorPerms
+                : principalPerms;
+
+    final staffEmail = isSuper
+        ? 'super@sjbit.edu.in'
+        : isFinance
+            ? 'finance@sjbit.edu.in'
+            : isCoordinator
+                ? 'coordinator@sjbit.edu.in'
+                : 'principal@sjbit.edu.in';
 
     _currentStaffMe = StaffMeDto(
       user: AuthUserDto(
         id: 'usr-staff-$roleName',
         name: isSuper
             ? 'SJB Super Admin'
-            : isAdmin
-                ? 'Campus Administration'
-                : isFinance
-                    ? 'Accounts & Finance Office'
-                    : isCoordinator
-                        ? 'Hall Coordinator'
-                        : 'Dr. Puttaraju K.',
-        email: '$roleName@sjbit.local',
+            : isFinance
+                ? 'Accounts & Finance Office'
+                : isCoordinator
+                    ? 'Hall Coordinator'
+                    : 'Dr. Puttaraju K.',
+        email: staffEmail,
         roleType: UserRoleType.staff,
         isVerified: true,
         locale: 'en',

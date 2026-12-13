@@ -138,7 +138,7 @@ async def test_sse_token_auth_replay_and_live_stream(
     assert renter_stream.status_code == 403
 
     # Staff mints short-lived token
-    admin_tok = await _staff_token(client, "admin@sjbit.local", "SjbAdmin@2026!")
+    admin_tok = await _staff_token(client, "principal@sjbit.edu.in", "SjbPrincipal@2026!")
     tok_resp = await client.post(
         "/api/v1/staff/stream/token",
         headers={"Authorization": f"Bearer {admin_tok}"},

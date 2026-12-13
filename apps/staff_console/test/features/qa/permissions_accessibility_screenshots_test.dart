@@ -16,10 +16,10 @@ void main() {
     testWidgets(
       'Administration sees Venues editor, Principal sees Executive/Priority, non-authorized roles see ForbiddenStateView',
       (tester) async {
-        // 1. Administration: allowed VenuesAdminScreen, forbidden TaxInvoiceScreen & PriorityReservationScreen
+        // 1. Principal (merged Admin + Principal): allowed VenuesAdminScreen & PriorityReservationScreen, forbidden TaxInvoiceScreen
         await pumpStaffScreen(
           tester,
-          authState: administrationAuthState(),
+          authState: principalAuthState(),
           child: const VenuesAdminScreen(),
         );
         expect(find.byType(ForbiddenStateView), findsNothing);
@@ -27,17 +27,17 @@ void main() {
 
         await pumpStaffScreen(
           tester,
-          authState: administrationAuthState(),
+          authState: principalAuthState(),
           child: const TaxInvoiceScreen(),
         );
         expect(find.byType(ForbiddenStateView), findsOneWidget);
 
         await pumpStaffScreen(
           tester,
-          authState: administrationAuthState(),
+          authState: principalAuthState(),
           child: const PriorityReservationScreen(),
         );
-        expect(find.byType(ForbiddenStateView), findsOneWidget);
+        expect(find.byType(ForbiddenStateView), findsNothing);
 
         // 2. Principal: allowed ReportsExecutiveScreen & PriorityReservationScreen, forbidden RolesPermissionsScreen
         await pumpStaffScreen(

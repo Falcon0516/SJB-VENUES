@@ -12,6 +12,7 @@ import 'package:go_router/go_router.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:venue_booking_app/features/auth/data/renter_auth_repository.dart';
 import 'package:venue_booking_app/features/auth/domain/auth_models.dart';
+import 'package:venue_booking_app/features/booking_flow/presentation/widgets/demo_fill_helper.dart';
 import 'package:venue_booking_app/features/profile/controllers/profile_controller.dart';
 import 'package:venue_booking_app/features/profile/data/profile_service.dart';
 
@@ -134,6 +135,88 @@ class _ProfileOnboardingPageState extends ConsumerState<ProfileOnboardingPage> {
         AppToast.show(context, message: errMsg, tone: AppToastTone.danger);
       }
     }
+  }
+
+  /// Temporary non-production helper matching Step 3's Demo fill button so
+  /// testers can populate profile onboarding details with one click.
+  void _handleDemoFillProfile(FormDefinitionDto? formDto) {
+    final userName = ref.read(authControllerProvider).user?.name.trim() ?? '';
+    final nextAnswers = Map<String, dynamic>.from(_dynamicAnswers);
+
+    if (formDto != null) {
+      for (final sec in formDto.sections) {
+        for (final field in sec.fields) {
+          final existing = nextAnswers[field.key];
+          final k = field.key.toLowerCase();
+          final hasInvalidGstin = k.contains('gst') &&
+              existing is String &&
+              existing.trim().isNotEmpty &&
+              Validators.gstin(existing) != null;
+          final isUnset = existing == null ||
+              (existing is String && existing.trim().isEmpty) ||
+              (existing is List && existing.isEmpty);
+          if (!isUnset && !hasInvalidGstin) continue;
+          final type = DynamicFieldType.fromWire(field.type);
+          if (type == DynamicFieldType.imageUpload) {
+            continue;
+          } else if (k.contains('gst')) {
+            const prefix = '29AABCU9603R1Z';
+            nextAnswers[field.key] =
+                '$prefix${Validators.computeGstinCheckChar(prefix)}';
+          } else if (k.contains('address')) {
+            nextAnswers[field.key] =
+                'No. 42, BGS Health & Education City, Kengeri, Bengaluru 560060';
+          } else if (k.contains('description') || k.contains('about') || k.contains('bio')) {
+            nextAnswers[field.key] =
+                'Community service and educational outreach organisation hosting civic events.';
+          } else if (k.contains('dept') || k.contains('department')) {
+            nextAnswers[field.key] = 'Academic Outreach Cell';
+          } else if (k.contains('desig') || k.contains('role') || k.contains('title')) {
+            nextAnswers[field.key] = 'Programme Convenor';
+          } else if (k.contains('phone') || k.contains('mobile')) {
+            nextAnswers[field.key] = '+919845012345';
+          } else if (type == DynamicFieldType.toggle) {
+            nextAnswers[field.key] = true;
+          } else if (type == DynamicFieldType.number || type == DynamicFieldType.slider) {
+            nextAnswers[field.key] = (field.min ?? 10).round();
+          } else if (type == DynamicFieldType.dropdown && field.options.isNotEmpty) {
+            nextAnswers[field.key] = field.options.first.value;
+          } else if (type == DynamicFieldType.multiChoice && field.options.isNotEmpty) {
+            nextAnswers[field.key] = [field.options.first.value];
+          } else if (type == DynamicFieldType.singleChoice && field.options.isNotEmpty) {
+            nextAnswers[field.key] = field.options.first.value;
+          } else if (type == DynamicFieldType.longText) {
+            nextAnswers[field.key] = 'Sample ${field.label} details for venue booking profile.';
+          } else if (type == DynamicFieldType.url) {
+            nextAnswers[field.key] = 'https://sjbit.edu.in';
+          } else if (type == DynamicFieldType.text) {
+            nextAnswers[field.key] = 'Sample ${field.label}';
+          }
+        }
+      }
+    }
+
+    setState(() {
+      if (userName.isNotEmpty) {
+        _nameController.text = userName;
+      } else if (_nameController.text.trim().isEmpty) {
+        _nameController.text = 'Meera Kulkarni';
+      }
+      _renterType = RenterType.externalOrganisation;
+      _orgController.text = 'Rotary Club of Kengeri';
+      _professionController.text = 'Programme Convenor';
+      _dynamicAnswers = nextAnswers;
+      _acceptedTerms = true;
+      _nameError = null;
+      _orgError = null;
+      _consentError = null;
+    });
+
+    AppToast.show(
+      context,
+      message: 'Demo profile details filled.',
+      tone: AppToastTone.success,
+    );
   }
 
   Future<String?> _pickImage(DynamicFormField field) async {
@@ -268,6 +351,7 @@ class _ProfileOnboardingPageState extends ConsumerState<ProfileOnboardingPage> {
     final t = context.text;
     final formAsync = ref.watch(profileFormDefinitionProvider);
     final actionState = ref.watch(renterAuthControllerProvider);
+    final env = ref.watch(appEnvProvider);
 
     return Scaffold(
       backgroundColor: c.ivory50,
@@ -280,11 +364,31 @@ class _ProfileOnboardingPageState extends ConsumerState<ProfileOnboardingPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text('Complete your profile', style: t.h1),
-                  SizedBox(height: s.xs),
-                  Text(
-                    'This appears on your venue requests and GST tax invoices. You can edit more details anytime.',
-                    style: t.body.withColor(c.inkMuted),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('Complete your profile', style: t.h1),
+                            SizedBox(height: s.xs),
+                            Text(
+                              'This appears on your venue requests and GST tax invoices. You can edit more details anytime.',
+                              style: t.body.withColor(c.inkMuted),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (!env.isProduction) ...[
+                        SizedBox(width: s.sm),
+                        DemoFillActionButton(
+                          isLoading: actionState.isBusy,
+                          onPressed: () =>
+                              _handleDemoFillProfile(formAsync.valueOrNull),
+                        ),
+                      ],
+                    ],
                   ),
                   SizedBox(height: s.lg),
                   LinenCard(

@@ -63,7 +63,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
-    final container = await _createStaffContainer('principal@sjbit.local');
+    final container = await _createStaffContainer('principal@sjbit.edu.in');
     addTearDown(container.dispose);
 
     await tester.pumpWidget(
@@ -94,7 +94,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
-    final container = await _createStaffContainer('principal@sjbit.local');
+    final container = await _createStaffContainer('principal@sjbit.edu.in');
     addTearDown(container.dispose);
 
     await tester.pumpWidget(
@@ -107,7 +107,7 @@ void main() {
 
     expect(find.text('Master calendar'), findsOneWidget);
     expect(find.text('Priority reservation'), findsOneWidget);
-    expect(find.text('Create block'), findsNothing);
+    expect(find.text('Create block'), findsOneWidget);
 
     // Switch Week & Month views
     await tester.tap(find.text('Week'));
@@ -151,8 +151,8 @@ void main() {
     await tester.tap(find.text('Close'));
     await tester.pumpAndSettle();
 
-    // Admin has bookings.internal_create so Create block button is visible
-    final adminContainer = await _createStaffContainer('admin@sjbit.local');
+    // Merged Principal has bookings.internal_create so Create block button is visible
+    final adminContainer = await _createStaffContainer('principal@sjbit.edu.in');
     addTearDown(adminContainer.dispose);
     await tester.pumpWidget(
       _wrap(
@@ -210,7 +210,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
-    final container = await _createStaffContainer('principal@sjbit.local');
+    final container = await _createStaffContainer('principal@sjbit.edu.in');
     addTearDown(container.dispose);
 
     await tester.pumpWidget(
@@ -221,15 +221,18 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
 
     expect(find.text('Approvals'), findsWidgets);
     await tester.tap(find.text('Today'));
     await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
     expect(find.text('Today on campus'), findsOneWidget);
 
     // Demo valid pass populates and verifies
     await tester.tap(find.text('Demo valid pass'));
     await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
     expect(find.textContaining('Valid pass'), findsOneWidget);
 
     // Invalid pass check
@@ -237,11 +240,13 @@ void main() {
     await tester.enterText(passField, 'INVALID-PASS-999');
     await tester.tap(find.text('Verify'));
     await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
     expect(find.textContaining('could not be verified'), findsOneWidget);
 
     // Alerts tab
     await tester.tap(find.text('Alerts'));
     await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
     expect(find.text('Push notifications on this device'), findsOneWidget);
 
     // MobileDesktopOnlyView message
@@ -264,7 +269,7 @@ void main() {
     addTearDown(tester.view.reset);
 
     // Coordinator is forbidden
-    final coordContainer = await _createStaffContainer('coordinator@sjbit.local');
+    final coordContainer = await _createStaffContainer('coordinator@sjbit.edu.in');
     addTearDown(coordContainer.dispose);
     await tester.pumpWidget(
       _wrap(
@@ -276,7 +281,7 @@ void main() {
     expect(find.text('Permission required'), findsOneWidget);
 
     // Finance views all tabs cleanly
-    final financeContainer = await _createStaffContainer('finance@sjbit.local');
+    final financeContainer = await _createStaffContainer('finance@sjbit.edu.in');
     addTearDown(financeContainer.dispose);
     await tester.pumpWidget(
       _wrap(

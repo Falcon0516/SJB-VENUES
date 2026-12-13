@@ -1083,7 +1083,7 @@ async def test_send_template(
 
     ch = NotificationChannel(row.channel)
     if ch == NotificationChannel.EMAIL:
-        recipient = str(payload.recipient_email or actor.email or "admin@sjbit.local")
+        recipient = str(payload.recipient_email or actor.email or "principal@sjbit.edu.in")
     elif ch == NotificationChannel.SMS:
         recipient = str(payload.recipient_phone or actor.phone or "+919900000000")
     elif ch == NotificationChannel.PUSH:

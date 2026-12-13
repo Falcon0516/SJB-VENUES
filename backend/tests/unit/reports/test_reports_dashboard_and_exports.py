@@ -87,10 +87,10 @@ async def _seed_report_dataset(db: AsyncSession) -> dict[str, object]:
         await db.execute(select(User).where(User.email == "renter.org@example.com"))
     ).scalar_one()
     admin_user = (
-        await db.execute(select(User).where(User.email == "admin@sjbit.local"))
+        await db.execute(select(User).where(User.email == "principal@sjbit.edu.in"))
     ).scalar_one()
     principal_user = (
-        await db.execute(select(User).where(User.email == "principal@sjbit.local"))
+        await db.execute(select(User).where(User.email == "principal@sjbit.edu.in"))
     ).scalar_one()
 
     v1 = Venue(
@@ -304,12 +304,12 @@ async def test_dashboard_all_9_reports_and_exports(
     client, adapters = reports_client
     seeded = await _seed_report_dataset(seeded_db)
 
-    principal_tok = await _staff_token(client, "principal@sjbit.local", "SjbPrincipal@2026!")
-    admin_tok = await _staff_token(client, "admin@sjbit.local", "SjbAdmin@2026!")
-    super_tok = await _staff_token(client, "super@sjbit.local", "SjbSuper@2026!")
+    principal_tok = await _staff_token(client, "principal@sjbit.edu.in", "SjbPrincipal@2026!")
+    finance_tok = await _staff_token(client, "finance@sjbit.edu.in", "SjbFinance@2026!")
+    super_tok = await _staff_token(client, "super@sjbit.edu.in", "SjbSuper@2026!")
 
     p_headers = {"Authorization": f"Bearer {principal_tok}"}
-    a_headers = {"Authorization": f"Bearer {admin_tok}"}
+    f_headers = {"Authorization": f"Bearer {finance_tok}"}
     s_headers = {"Authorization": f"Bearer {super_tok}"}
 
     # 1. Dashboard
@@ -372,10 +372,10 @@ async def test_dashboard_all_9_reports_and_exports(
             assert len(data["numbers"]) == 6
             assert "SJB Venue Hub recorded" in data["summary_paragraph"]
 
-    # 3. RBAC: administration cannot view executive_summary -> 403
+    # 3. RBAC: finance cannot view executive_summary -> 403
     exec_forbidden = await client.get(
         "/api/v1/staff/reports/executive_summary",
-        headers=a_headers,
+        headers=f_headers,
     )
     assert exec_forbidden.status_code == 403
     assert exec_forbidden.json()["code"] == ErrorCode.FORBIDDEN

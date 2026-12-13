@@ -43,7 +43,7 @@ async def _renter_headers(
 
 
 async def _staff_headers(
-    client: AsyncClient, email: str = "admin@sjbit.local", password: str = "SjbAdmin@2026!"
+    client: AsyncClient, email: str = "principal@sjbit.edu.in", password: str = "SjbPrincipal@2026!"
 ) -> dict[str, str]:
     login = await client.post(
         "/api/v1/staff/auth/login", json={"email": email, "password": password}
@@ -469,7 +469,7 @@ async def test_renter_binary_invoice_pdf_and_booking_detail_hydration(
     await run_seed_catalog(seeded_db)
     org_hdrs = await _renter_headers(api_client, "renter.org@example.com")
     ind_hdrs = await _renter_headers(api_client, "renter.person@example.com")
-    staff_hdrs = await _staff_headers(api_client, "finance@sjbit.local", "SjbFinance@2026!")
+    staff_hdrs = await _staff_headers(api_client, "finance@sjbit.edu.in", "SjbFinance@2026!")
 
     renter = (
         await seeded_db.execute(select(User).where(User.email == "renter.org@example.com"))

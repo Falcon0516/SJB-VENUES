@@ -262,7 +262,7 @@ async def test_blocks_recurring_conflicts_and_staff_calendar_scope(
         await seeded_db.commit()
 
         async with await open_a03_client(app) as client:
-            admin_tok = await login_staff(client, "admin@sjbit.local", "SjbAdmin@2026!")
+            admin_tok = await login_staff(client, "principal@sjbit.edu.in", "SjbPrincipal@2026!")
             renter_tok = await login_renter(client)
 
             # Create an active booking on v1
