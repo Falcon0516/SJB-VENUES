@@ -95,8 +95,8 @@ class VenueDetailRepository {
         'asset://${VenueMediaResolver.resolveLayoutAsset(detail.summary.category)}';
     final floorCaption = extras.floorplanCaption ??
         '${detail.summary.name} — Scaled architectural layout';
-    final videoUrl = extras.videoUrl ??
-        'asset://assets/videos/intro_walkthrough_atrium.mp4';
+    final videoUrl =
+        extras.videoUrl ?? _resolveDefaultWalkthroughVideo(detail.summary);
     return VenueDetailExtras(
       seatingLayouts: layouts,
       videoUrl: videoUrl,
@@ -105,6 +105,34 @@ class VenueDetailRepository {
       floorplanCaption: floorCaption,
       cancellationOverrideTiers: extras.cancellationOverrideTiers,
     );
+  }
+
+  static String _resolveDefaultWalkthroughVideo(VenueSummaryDto summary) {
+    final key =
+        '${summary.name.toLowerCase()} ${summary.slug.toLowerCase()} ${summary.category.toLowerCase()}';
+    if (key.contains('gallery')) {
+      return 'asset://assets/videos/SJBIT_Gallery_Full360_42s_1080p.mp4';
+    }
+    if (key.contains('seminar')) {
+      return 'asset://assets/videos/sjbit_seminar_hall_360.mp4';
+    }
+    if (key.contains('outdoor') ||
+        key.contains('ground') ||
+        key.contains('cricket')) {
+      return 'asset://assets/videos/SJBIT_OpenGround02_360_bg.mp4';
+    }
+    if (key.contains('indoor') ||
+        key.contains('stadium') ||
+        key.contains('badminton') ||
+        key.contains('sports')) {
+      return 'asset://assets/videos/sjbit_indoor_badminton_360.mp4';
+    }
+    if (key.contains('board') ||
+        key.contains('conference') ||
+        key.contains('lobby')) {
+      return 'asset://assets/videos/SJBIT_Trust_Office_Lobby_360_Tour_10s_1080p.mp4';
+    }
+    return 'asset://assets/videos/SJBIT_Campus_Background_Slow_42s_1080p.mp4';
   }
 
   String? _normalizeOptionalAssetUrl(Object? raw) {
