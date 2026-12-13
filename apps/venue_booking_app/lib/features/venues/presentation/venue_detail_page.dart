@@ -301,110 +301,109 @@ class _VenueDetailPageState extends ConsumerState<VenueDetailPage> {
                                   detail.summary.name
                                       .toLowerCase()
                                       .contains('csc seminar'))
-                                Builder(
-                                  builder: (context) {
-                                    final isGallery = detail.summary.name
-                                        .toLowerCase()
-                                        .contains('gallery');
-                                    final prefix = isGallery
-                                        ? 'assets/sjb_gallery_360/sjb_gallery_360_hq/frames/frame_'
-                                        : 'assets/csc_seminar_360/sjbit_seminar_hall_full360/frames/frame_';
-                                    return HeroGalleryItem(
-                                      id: isGallery
-                                          ? 'sjb-gallery-360'
-                                          : 'csc-seminar-360',
-                                      caption: 'Click here to view in 360 degree',
-                                      child: Stack(
-                                        fit: StackFit.expand,
-                                        children: [
-                                          SjbGallery360Embed(
-                                            framePrefix: prefix,
+                                HeroGalleryItem(
+                                  id: detail.summary.name
+                                          .toLowerCase()
+                                          .contains('gallery')
+                                      ? 'sjb-gallery-360'
+                                      : 'csc-seminar-360',
+                                  caption: 'Click here to view in 360 degree',
+                                  child: Stack(
+                                    fit: StackFit.expand,
+                                    children: [
+                                      SjbGallery360Embed(
+                                        framePrefix: detail.summary.name
+                                                .toLowerCase()
+                                                .contains('gallery')
+                                            ? 'assets/sjb_gallery_360/sjb_gallery_360_hq/frames/frame_'
+                                            : 'assets/csc_seminar_360/sjbit_seminar_hall_full360/frames/frame_',
+                                      ),
+                                      Positioned(
+                                        left: 12,
+                                        bottom: 12,
+                                        child: FilledButton.icon(
+                                          style: FilledButton.styleFrom(
+                                            backgroundColor: c.navy900
+                                                .withValues(alpha: 0.88),
+                                            foregroundColor: c.onNavy,
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 14,
+                                              vertical: 8,
+                                            ),
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  context.radii.fullBorder,
+                                            ),
                                           ),
-                                          Positioned(
-                                            left: 12,
-                                            bottom: 12,
-                                            child: FilledButton.icon(
-                                              style: FilledButton.styleFrom(
-                                                backgroundColor: c.navy900
-                                                    .withValues(alpha: 0.88),
-                                                foregroundColor: c.onNavy,
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                  horizontal: 14,
-                                                  vertical: 8,
-                                                ),
-                                                shape: RoundedRectangleBorder(
-                                                  borderRadius:
-                                                      context.radii.fullBorder,
-                                                ),
-                                              ),
-                                              onPressed: () {
-                                                Navigator.of(context).push(
-                                                  MaterialPageRoute<void>(
-                                                    builder: (_) => Scaffold(
-                                                      backgroundColor:
-                                                          c.navy950,
-                                                      appBar: AppBar(
-                                                        backgroundColor:
-                                                            c.navy900,
-                                                        foregroundColor:
-                                                            c.onNavy,
-                                                        title: Text(
-                                                          '${detail.summary.name} — 360° View',
-                                                        ),
-                                                      ),
-                                                      body: SafeArea(
-                                                        child:
-                                                            SjbGallery360Embed(
-                                                          framePrefix: prefix,
-                                                        ),
-                                                      ),
+                                          onPressed: () {
+                                            final prefix = detail.summary.name
+                                                    .toLowerCase()
+                                                    .contains('gallery')
+                                                ? 'assets/sjb_gallery_360/sjb_gallery_360_hq/frames/frame_'
+                                                : 'assets/csc_seminar_360/sjbit_seminar_hall_full360/frames/frame_';
+                                            Navigator.of(context).push(
+                                              MaterialPageRoute<void>(
+                                                builder: (_) => Scaffold(
+                                                  backgroundColor: c.navy950,
+                                                  appBar: AppBar(
+                                                    backgroundColor: c.navy900,
+                                                    foregroundColor: c.onNavy,
+                                                    title: Text(
+                                                      '${detail.summary.name} — 360° View',
                                                     ),
                                                   ),
-                                                );
-                                              },
-                                              icon: const Icon(
-                                                Icons.threesixty_rounded,
-                                                size: 18,
+                                                  body: SafeArea(
+                                                    child: SjbGallery360Embed(
+                                                      framePrefix: prefix,
+                                                    ),
+                                                  ),
+                                                ),
                                               ),
-                                              label: const Text(
-                                                'Click here to view in 360 degree',
-                                              ),
-                                            ),
+                                            );
+                                          },
+                                          icon: const Icon(
+                                            Icons.threesixty_rounded,
+                                            size: 18,
                                           ),
-                                        ],
+                                          label: const Text(
+                                            'Click here to view in 360 degree',
+                                          ),
+                                        ),
                                       ),
-                                      thumbnail: Stack(
-                                        fit: StackFit.expand,
-                                        children: [
-                                          Image.asset(
-                                            '${prefix}001.webp',
-                                            fit: BoxFit.cover,
-                                          ),
-                                          Center(
-                                            child: Container(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                horizontal: 6,
-                                                vertical: 2,
-                                              ),
-                                              decoration: BoxDecoration(
-                                                color: c.navy900
-                                                    .withValues(alpha: 0.85),
-                                                borderRadius:
-                                                    context.radii.smBorder,
-                                              ),
-                                              child: Text(
-                                                '360°',
-                                                style: context.text.caption
-                                                    .withColor(c.onNavy),
-                                              ),
-                                            ),
-                                          ),
-                                        ],
+                                    ],
+                                  ),
+                                  thumbnail: Stack(
+                                    fit: StackFit.expand,
+                                    children: [
+                                      Image.asset(
+                                        detail.summary.name
+                                                .toLowerCase()
+                                                .contains('gallery')
+                                            ? 'assets/sjb_gallery_360/sjb_gallery_360_hq/frames/frame_001.webp'
+                                            : 'assets/csc_seminar_360/sjbit_seminar_hall_full360/frames/frame_001.webp',
+                                        fit: BoxFit.cover,
                                       ),
-                                    );
-                                  },
+                                      Center(
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 6,
+                                            vertical: 2,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: c.navy900
+                                                .withValues(alpha: 0.85),
+                                            borderRadius:
+                                                context.radii.smBorder,
+                                          ),
+                                          child: Text(
+                                            '360°',
+                                            style: context.text.caption
+                                                .withColor(c.onNavy),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               for (final m in mediaList.skip(1))
                                 HeroGalleryItem(
