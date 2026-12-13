@@ -15,6 +15,7 @@ import 'package:venue_booking_app/features/venues/domain/icon_mapper.dart';
 import 'package:venue_booking_app/features/venues/domain/venue_detail_models.dart';
 import 'package:venue_booking_app/features/venues/domain/venue_media_resolver.dart';
 import 'package:venue_booking_app/features/venues/presentation/venue_detail_providers.dart';
+import 'package:venue_booking_app/features/venues/presentation/widgets/sjb_gallery_360_embed.dart';
 import 'package:venue_booking_app/l10n/app_localizations.dart';
 
 class VenueDetailPage extends ConsumerStatefulWidget {
@@ -276,7 +277,109 @@ class _VenueDetailPageState extends ConsumerState<VenueDetailPage> {
                               onShare: (_) => _shareVenue(detail),
                             ),
                             items: [
-                              for (final m in mediaList)
+                              if (mediaList.isNotEmpty)
+                                HeroGalleryItem(
+                                  id: mediaList.first.id,
+                                  caption: mediaList.first.caption,
+                                  child: SjbNetworkImage.fromMedia(
+                                    mediaList.first,
+                                    logicalWidth: 820,
+                                    devicePixelRatio:
+                                        MediaQuery.devicePixelRatioOf(context),
+                                  ),
+                                  thumbnail: SjbNetworkImage.fromMedia(
+                                    mediaList.first,
+                                    logicalWidth: 160,
+                                    devicePixelRatio:
+                                        MediaQuery.devicePixelRatioOf(context),
+                                  ),
+                                ),
+                              if (detail.summary.name
+                                  .toLowerCase()
+                                  .contains('gallery'))
+                                HeroGalleryItem(
+                                  id: 'sjb-gallery-360',
+                                  caption: 'Click here to view in 360 degree',
+                                  child: Stack(
+                                    fit: StackFit.expand,
+                                    children: [
+                                      const SjbGallery360Embed(),
+                                      Positioned(
+                                        left: 12,
+                                        bottom: 12,
+                                        child: FilledButton.icon(
+                                          style: FilledButton.styleFrom(
+                                            backgroundColor: c.navy900
+                                                .withValues(alpha: 0.88),
+                                            foregroundColor: c.onNavy,
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 14,
+                                              vertical: 8,
+                                            ),
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  context.radii.fullBorder,
+                                            ),
+                                          ),
+                                          onPressed: () {
+                                            Navigator.of(context).push(
+                                              MaterialPageRoute<void>(
+                                                builder: (_) => Scaffold(
+                                                  backgroundColor: c.navy950,
+                                                  appBar: AppBar(
+                                                    backgroundColor: c.navy900,
+                                                    foregroundColor: c.onNavy,
+                                                    title: const Text(
+                                                      'SJB Gallery — 360° View',
+                                                    ),
+                                                  ),
+                                                  body: const SafeArea(
+                                                    child: SjbGallery360Embed(),
+                                                  ),
+                                                ),
+                                              ),
+                                            );
+                                          },
+                                          icon: const Icon(
+                                            Icons.threesixty_rounded,
+                                            size: 18,
+                                          ),
+                                          label: const Text(
+                                            'Click here to view in 360 degree',
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  thumbnail: Stack(
+                                    fit: StackFit.expand,
+                                    children: [
+                                      Image.asset(
+                                        'assets/sjb_gallery_360/sjb_gallery_360_hq/frames/frame_001.webp',
+                                        fit: BoxFit.cover,
+                                      ),
+                                      Center(
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 6,
+                                            vertical: 2,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: c.navy900
+                                                .withValues(alpha: 0.85),
+                                            borderRadius: context.radii.smBorder,
+                                          ),
+                                          child: Text(
+                                            '360°',
+                                            style: context.text.caption
+                                                .withColor(c.onNavy),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              for (final m in mediaList.skip(1))
                                 HeroGalleryItem(
                                   id: m.id,
                                   caption: m.caption,

@@ -39,6 +39,8 @@ flutter:
   generate: true
   uses-material-design: false
   assets:
+    - assets/sjb_gallery_360/
+    - assets/sjb_gallery_360/sjb_gallery_360_hq/frames/
     - assets/hero/
     - assets/categories/
     - assets/venues/
