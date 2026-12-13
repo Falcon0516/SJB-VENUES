@@ -27,6 +27,7 @@ env:
   SJB_DOMAIN: sjb.187.127.150.33.sslip.io
   API_BASE_URL: https://sjb.187.127.150.33.sslip.io/api/v1
   FLUTTER_VERSION: '3.47.7'
+  VPS_APP_DIR: /opt/sjb-venue-hub
 
 jobs:
   changes:
@@ -71,34 +72,26 @@ jobs:
     if: >
       (github.event_name == 'workflow_dispatch' && inputs.deploy_backend) ||
       (github.event_name != 'workflow_dispatch' && needs.changes.outputs.backend == 'true')
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, sjb-vps]
     timeout-minutes: 25
     steps:
-      - name: Pull, rebuild, migrate & restart via SSH
+      - name: Pull, rebuild, migrate & verify on VPS
         run: |
           set -euo pipefail
-          install -d -m 700 ~/.ssh
-          printf '%s\n' "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/id_deploy
-          chmod 600 ~/.ssh/id_deploy
+          git config --global --add safe.directory "$VPS_APP_DIR" || true
+          cd "$VPS_APP_DIR"
 
-          for attempt in 1 2 3; do
-            if ssh-keyscan -4 -T 10 -H "${{ secrets.VPS_HOST }}" >> ~/.ssh/known_hosts 2>/dev/null; then
-              break
-            fi
-            echo "ssh-keyscan attempt $attempt failed, retrying..."
-            sleep 5
-          done
-
-          SSH_OPTS="-4 -i ~/.ssh/id_deploy -o StrictHostKeyChecking=yes -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=4"
-
-          REMOTE_SCRIPT=$(cat <<'SCRIPT_EOF'
-          set -euo pipefail
-          cd "${{ secrets.VPS_APP_DIR }}"
           git fetch origin main
           git reset --hard origin/main
+
           mkdir -p www/renter www/staff www/downloads
+
           COMPOSE_CMD="docker compose --env-file .env -f infra/docker-compose.yml -f infra/docker-compose.vps.yml"
           $COMPOSE_CMD up -d --build --remove-orphans
+
+          # Force-recreate nginx so single-file bind-mounted nginx.conf inode is always fresh
+          $COMPOSE_CMD up -d --force-recreate --no-deps nginx
+
           echo "Waiting for API container health..."
           for i in $(seq 1 30); do
             if $COMPOSE_CMD exec -T api python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz', timeout=3)" >/dev/null 2>&1; then
@@ -106,8 +99,9 @@ jobs:
             fi
             sleep 2
           done
+
           $COMPOSE_CMD exec -T api alembic upgrade head
-          $COMPOSE_CMD exec -T nginx nginx -s reload || $COMPOSE_CMD restart nginx
+
           echo "Verifying nginx proxy health..."
           for i in $(seq 1 15); do
             if $COMPOSE_CMD exec -T nginx wget -q -O - http://127.0.0.1/healthz >/dev/null 2>&1; then
@@ -117,29 +111,15 @@ jobs:
           done
           $COMPOSE_CMD exec -T nginx wget -q -O - http://127.0.0.1/healthz
           $COMPOSE_CMD exec -T nginx wget -q -O - http://127.0.0.1/readyz
+
           docker image prune -f
-          SCRIPT_EOF
-          )
 
-          for attempt in 1 2 3; do
-            if ssh $SSH_OPTS "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}" "bash -s" <<< "$REMOTE_SCRIPT"; then
-              rm -f ~/.ssh/id_deploy
-              exit 0
-            fi
-            echo "Deploy SSH attempt $attempt failed, retrying in 8s..."
-            sleep 8
-          done
-
-          rm -f ~/.ssh/id_deploy
-          exit 1
-
-  deploy-web:
-    name: Build & Deploy Flutter Web Apps
-    needs: [changes, deploy-backend]
+  build-web:
+    name: Build Flutter Web Apps
+    needs: changes
     if: >
-      !failure() && !cancelled() &&
-      ((github.event_name == 'workflow_dispatch' && inputs.deploy_web) ||
-      (github.event_name != 'workflow_dispatch' && needs.changes.outputs.flutter == 'true'))
+      (github.event_name == 'workflow_dispatch' && inputs.deploy_web) ||
+      (github.event_name != 'workflow_dispatch' && needs.changes.outputs.flutter == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -166,7 +146,8 @@ jobs:
             --dart-define=API_BASE_URL=${{ env.API_BASE_URL }} \
             --dart-define=USE_FAKE_API=false \
             --dart-define=ENV=local \
-            --dart-define=AUTH_MODE=dev
+            --dart-define=AUTH_MODE=dev \
+            --dart-define=GOOGLE_OAUTH_CLIENT_ID=${{ vars.GOOGLE_OAUTH_CLIENT_ID }}
 
       - name: Build Staff Console Web (/staff/)
         working-directory: apps/staff_console
@@ -176,45 +157,49 @@ jobs:
             --dart-define=API_BASE_URL=${{ env.API_BASE_URL }} \
             --dart-define=USE_FAKE_API=false \
             --dart-define=ENV=local \
-            --dart-define=AUTH_MODE=dev
+            --dart-define=AUTH_MODE=dev \
+            --dart-define=GOOGLE_OAUTH_CLIENT_ID=${{ vars.GOOGLE_OAUTH_CLIENT_ID }}
 
-      - name: Sync Web bundles to VPS
+      - name: Stage Web bundles
         run: |
-          set -euo pipefail
-          install -d -m 700 ~/.ssh
-          printf '%s\n' "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/id_deploy
-          chmod 600 ~/.ssh/id_deploy
+          mkdir -p web-dist/renter web-dist/staff
+          cp -a apps/venue_booking_app/build/web/. web-dist/renter/
+          cp -a apps/staff_console/build/web/. web-dist/staff/
 
-          for attempt in 1 2 3; do
-            if ssh-keyscan -4 -T 10 -H "${{ secrets.VPS_HOST }}" >> ~/.ssh/known_hosts 2>/dev/null; then
-              break
-            fi
-            sleep 5
-          done
+      - name: Upload Web bundles artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sjb-web-dist
+          path: web-dist/
+          retention-days: 1
 
-          SSH_CMD="ssh -4 -i ~/.ssh/id_deploy -o StrictHostKeyChecking=yes -o ConnectTimeout=20 -o ServerAliveInterval=15"
-          APP_DIR="${{ secrets.VPS_APP_DIR }}"
-
-          for attempt in 1 2 3; do
-            if $SSH_CMD "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}" "mkdir -p '$APP_DIR/www/renter' '$APP_DIR/www/staff'" && \
-               rsync -az --delete -e "$SSH_CMD" apps/venue_booking_app/build/web/ "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}:$APP_DIR/www/renter/" && \
-               rsync -az --delete -e "$SSH_CMD" apps/staff_console/build/web/ "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}:$APP_DIR/www/staff/"; then
-              rm -f ~/.ssh/id_deploy
-              exit 0
-            fi
-            echo "Sync attempt $attempt failed, retrying in 8s..."
-            sleep 8
-          done
-
-          rm -f ~/.ssh/id_deploy
-          exit 1
-
-  build-apks:
-    name: Build & Publish Android APKs
-    needs: [changes, deploy-backend]
+  sync-web:
+    name: Sync Flutter Web Apps to VPS
+    needs: [changes, deploy-backend, build-web]
     if: >
       !failure() && !cancelled() &&
-      needs.changes.outputs.apks == 'true'
+      needs.build-web.result == 'success'
+    runs-on: [self-hosted, sjb-vps]
+    timeout-minutes: 10
+    steps:
+      - name: Download Web bundles
+        uses: actions/download-artifact@v4
+        with:
+          name: sjb-web-dist
+          path: ${{ runner.temp }}/sjb-web-dist
+
+      - name: Sync to Nginx root
+        run: |
+          set -euo pipefail
+          mkdir -p "$VPS_APP_DIR/www/renter" "$VPS_APP_DIR/www/staff"
+          rsync -a --delete "${{ runner.temp }}/sjb-web-dist/renter/" "$VPS_APP_DIR/www/renter/"
+          rsync -a --delete "${{ runner.temp }}/sjb-web-dist/staff/" "$VPS_APP_DIR/www/staff/"
+          rm -rf "${{ runner.temp }}/sjb-web-dist"
+
+  build-apks:
+    name: Build Android APKs
+    needs: changes
+    if: needs.changes.outputs.apks == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -246,7 +231,8 @@ jobs:
             --dart-define=API_BASE_URL=${{ env.API_BASE_URL }} \
             --dart-define=USE_FAKE_API=false \
             --dart-define=ENV=local \
-            --dart-define=AUTH_MODE=dev
+            --dart-define=AUTH_MODE=dev \
+            --dart-define=GOOGLE_OAUTH_CLIENT_ID=${{ vars.GOOGLE_OAUTH_CLIENT_ID }}
 
       - name: Build Staff Console APK
         working-directory: apps/staff_console
@@ -255,7 +241,8 @@ jobs:
             --dart-define=API_BASE_URL=${{ env.API_BASE_URL }} \
             --dart-define=USE_FAKE_API=false \
             --dart-define=ENV=local \
-            --dart-define=AUTH_MODE=dev
+            --dart-define=AUTH_MODE=dev \
+            --dart-define=GOOGLE_OAUTH_CLIENT_ID=${{ vars.GOOGLE_OAUTH_CLIENT_ID }}
 
       - name: Stage APKs
         run: |
@@ -268,32 +255,26 @@ jobs:
         with:
           name: sjb-android-apks
           path: dist-apks/*.apk
+          retention-days: 7
 
-      - name: Publish APKs to VPS /downloads/
+  publish-apks:
+    name: Publish APKs to VPS /downloads/
+    needs: [changes, deploy-backend, build-apks]
+    if: >
+      !failure() && !cancelled() &&
+      needs.build-apks.result == 'success'
+    runs-on: [self-hosted, sjb-vps]
+    timeout-minutes: 10
+    steps:
+      - name: Download APKs
+        uses: actions/download-artifact@v4
+        with:
+          name: sjb-android-apks
+          path: ${{ runner.temp }}/sjb-android-apks
+
+      - name: Publish to /downloads/
         run: |
           set -euo pipefail
-          install -d -m 700 ~/.ssh
-          printf '%s\n' "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/id_deploy
-          chmod 600 ~/.ssh/id_deploy
-
-          for attempt in 1 2 3; do
-            if ssh-keyscan -4 -T 10 -H "${{ secrets.VPS_HOST }}" >> ~/.ssh/known_hosts 2>/dev/null; then
-              break
-            fi
-            sleep 5
-          done
-
-          SSH_CMD="ssh -4 -i ~/.ssh/id_deploy -o StrictHostKeyChecking=yes -o ConnectTimeout=20 -o ServerAliveInterval=15"
-          APP_DIR="${{ secrets.VPS_APP_DIR }}"
-
-          for attempt in 1 2 3; do
-            if $SSH_CMD "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}" "mkdir -p '$APP_DIR/www/downloads'" && \
-               rsync -az -e "$SSH_CMD" dist-apks/*.apk "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}:$APP_DIR/www/downloads/"; then
-              rm -f ~/.ssh/id_deploy
-              exit 0
-            fi
-            sleep 8
-          done
-
-          rm -f ~/.ssh/id_deploy
-          exit 1
+          mkdir -p "$VPS_APP_DIR/www/downloads"
+          rsync -a "${{ runner.temp }}/sjb-android-apks/" "$VPS_APP_DIR/www/downloads/"
+          rm -rf "${{ runner.temp }}/sjb-android-apks"

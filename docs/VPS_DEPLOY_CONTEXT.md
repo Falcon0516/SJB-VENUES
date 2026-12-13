@@ -106,7 +106,10 @@ docker compose --env-file .env -f infra/docker-compose.yml -f infra/docker-compo
 ## 5. Clean Removal from VPS (When Migrating Off Later)
 
 ```bash
+cd /opt/sjb-actions-runner && sudo ./svc.sh stop && sudo ./svc.sh uninstall
+sudo rm -rf /opt/sjb-actions-runner
+
 cd /opt/sjb-venue-hub
 docker compose --env-file .env -f infra/docker-compose.yml -f infra/docker-compose.vps.yml down -v --rmi local
-cd /opt && rm -rf /opt/sjb-venue-hub
+cd /opt && sudo rm -rf /opt/sjb-venue-hub
 ```
