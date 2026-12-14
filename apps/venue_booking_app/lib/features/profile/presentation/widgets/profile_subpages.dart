@@ -1,10 +1,10 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:api_client/api_client.dart';
 import 'package:core/core.dart';
 import 'package:design_system/design_system.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:venue_booking_app/bootstrap/app_bootstrap.dart';
@@ -78,7 +78,8 @@ class _ProfileEditSheetState extends ConsumerState<ProfileEditSheet> {
   }
 
   Future<void> _save() async {
-    final nameErr = Validators.requiredField(_nameCtrl.text, label: 'Full name');
+    final nameErr =
+        Validators.requiredField(_nameCtrl.text, label: 'Full name');
     final emailErr = Validators.email(_emailCtrl.text);
     final phoneErr = Validators.indianPhone(_phoneCtrl.text);
     final gstinErr = Validators.gstin(_gstinCtrl.text);
@@ -238,7 +239,8 @@ class DocumentsVaultPage extends ConsumerWidget {
     await AppBottomSheet.show<void>(
       context,
       title: 'Add document to vault',
-      subtitle: 'Private documents are stored securely for reuse across bookings.',
+      subtitle:
+          'Private documents are stored securely for reuse across bookings.',
       child: StatefulBuilder(
         builder: (ctx, setSheetState) {
           return Column(
@@ -253,7 +255,8 @@ class DocumentsVaultPage extends ConsumerWidget {
                     AppChoiceChip(
                       label: kind.wireValue.replaceAll('_', ' ').toUpperCase(),
                       selected: selectedKind == kind,
-                      onSelected: () => setSheetState(() => selectedKind = kind),
+                      onSelected: () =>
+                          setSheetState(() => selectedKind = kind),
                     ),
                 ],
               ),
@@ -289,8 +292,9 @@ class DocumentsVaultPage extends ConsumerWidget {
                           kind: DocumentKind.eventPermit,
                           fileName: 'event_clearance_permit.pdf',
                           contentType: 'application/pdf',
-                          bytes:
-                              Uint8List.fromList(utf8.encode('%PDF-1.4 Permit')),
+                          bytes: Uint8List.fromList(
+                            utf8.encode('%PDF-1.4 Permit'),
+                          ),
                         );
                   },
                 ),
@@ -386,7 +390,10 @@ class DocumentsVaultPage extends ConsumerWidget {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text(doc.fileName, style: t.bodyLarge.semibold),
+                                    Text(
+                                      doc.fileName,
+                                      style: t.bodyLarge.semibold,
+                                    ),
                                     Text(
                                       '${doc.kind.wireValue.replaceAll('_', ' ').toUpperCase()} · ${(doc.byteSize / 1024).toStringAsFixed(1)} KB',
                                       style: t.caption.tabular,
@@ -533,8 +540,8 @@ class PaymentsHistoryPage extends ConsumerWidget {
                                 AppSecondaryButton(
                                   label: 'Save PDF ${p.invoiceNumber}',
                                   leadingIcon: AppIcons.download,
-                                  onPressed: () =>
-                                      BookingFileActions.downloadAndSaveInvoicePdf(
+                                  onPressed: () => BookingFileActions
+                                      .downloadAndSaveInvoicePdf(
                                     context,
                                     ref,
                                     bookingId: p.bookingId,
@@ -561,6 +568,28 @@ class PaymentsHistoryPage extends ConsumerWidget {
   }
 }
 
+/// Administration-approved SJBIT campus stats loaded from `assets/config/campus_stats.json`.
+final campusStatsProvider = FutureProvider<List<StatStripItem>>((ref) async {
+  try {
+    final raw = await rootBundle.loadString('assets/config/campus_stats.json');
+    final decoded = jsonDecode(raw) as Map<String, dynamic>;
+    final list = decoded['stats'] as List<dynamic>? ?? const [];
+    return list
+        .whereType<Map<String, dynamic>>()
+        .map(
+          (item) => StatStripItem(
+            value: (item['value'] as num?)?.toInt() ?? 0,
+            suffix: item['suffix']?.toString() ?? '',
+            label: item['label']?.toString() ?? '',
+          ),
+        )
+        .where((item) => item.value > 0 && item.label.isNotEmpty)
+        .toList(growable: false);
+  } catch (_) {
+    return const <StatStripItem>[];
+  }
+});
+
 /// Help, FAQs, campus contact, and CMS policy viewer.
 class HelpAndPoliciesPage extends ConsumerWidget {
   const HelpAndPoliciesPage({
@@ -574,6 +603,8 @@ class HelpAndPoliciesPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final policies = ref.watch(profileControllerProvider).policies;
     final settings = ref.watch(publicSettingsProvider).valueOrNull;
+    final showKannada = ref.watch(kannadaEnabledProvider);
+    final stats = ref.watch(campusStatsProvider).valueOrNull ?? const [];
     final rawPhone = settings?.contactPhone.trim() ?? '';
     final phone = rawPhone.isNotEmpty ? rawPhone : '+91 80 2861 2445';
     final rawEmail = settings?.contactEmail.trim() ?? '';
@@ -596,6 +627,7 @@ class HelpAndPoliciesPage extends ConsumerWidget {
     final c = context.colors;
     final t = context.text;
     final s = context.space;
+    final r = context.radii;
 
     return Scaffold(
       backgroundColor: c.ivory50,
@@ -606,6 +638,11 @@ class HelpAndPoliciesPage extends ConsumerWidget {
             child: ListView(
               padding: EdgeInsets.fromLTRB(s.lg, s.md, s.lg, s.huge),
               children: [
+                ClipRRect(
+                  borderRadius: r.mdBorder,
+                  child: const HeritageBannerArtwork(),
+                ),
+                SizedBox(height: s.lg),
                 Row(
                   children: [
                     AppIconButton(
@@ -615,15 +652,40 @@ class HelpAndPoliciesPage extends ConsumerWidget {
                     ),
                     SizedBox(width: s.xs),
                     Expanded(
-                      child: Text('Help & campus policies', style: t.h1),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('Help & campus policies', style: t.h1),
+                          if (showKannada) ...[
+                            SizedBox(height: s.xxs),
+                            Text(
+                              'ಎಸ್.ಜೆ.ಬಿ. ತಾಂತ್ರಿಕ ಮಹಾವಿದ್ಯಾಲಯ · ಶ್ರೀ ಆದಿಚುಂಚನಗಿರಿ ಶಿಕ್ಷಣ ಟ್ರಸ್ಟ್ ®',
+                              style: t.body.kannada.withColor(c.saffronInk),
+                            ),
+                          ],
+                        ],
+                      ),
                     ),
                   ],
                 ),
+                SizedBox(height: s.xs),
+                const Align(
+                  alignment: Alignment.centerLeft,
+                  child: DrawRule(showOrnaments: true),
+                ),
                 SizedBox(height: s.lg),
-                LinenCard(
+                Container(
+                  padding: EdgeInsets.all(s.lg),
+                  decoration: BoxDecoration(
+                    color: c.saffron100,
+                    borderRadius: r.mdBorder,
+                    border: Border.all(
+                      color: c.saffron400.withValues(alpha: 0.5),
+                    ),
+                  ),
                   child: Row(
                     children: [
-                      AppIcon(AppIcons.phone, size: 20, color: c.brass500),
+                      AppIcon(AppIcons.phone, size: 20, color: c.saffronInk),
                       SizedBox(width: s.md),
                       Expanded(
                         child: Column(
@@ -644,6 +706,10 @@ class HelpAndPoliciesPage extends ConsumerWidget {
                     ],
                   ),
                 ),
+                if (stats.isNotEmpty) ...[
+                  SizedBox(height: s.lg),
+                  SjbStatsStrip(items: stats),
+                ],
                 SizedBox(height: s.xl),
                 for (final doc in policies) ...[
                   OpenSection(

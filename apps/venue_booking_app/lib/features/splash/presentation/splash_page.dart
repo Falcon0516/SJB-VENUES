@@ -4,7 +4,6 @@ import 'package:design_system/design_system.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:media_kit/media_kit.dart';
 import 'package:venue_booking_app/features/splash/data/splash_repository.dart';
 import 'package:venue_booking_app/features/splash/domain/splash_state.dart';
 import 'package:venue_booking_app/l10n/app_localizations.dart';
@@ -68,30 +67,11 @@ class _SplashPageState extends ConsumerState<SplashPage> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final c = context.colors;
-    final size = MediaQuery.sizeOf(context);
-    final isLandscape = size.width > size.height;
-    final framePaths = AppDecorAssets.splashFramePaths(
-      isLandscape: isLandscape,
-      packagePrefixed: false,
-    );
 
     return Scaffold(
-      backgroundColor: c.navy900,
+      backgroundColor: AppColors.heritageSurfaceDark,
       body: SplashSequence(
         controller: _controller,
-        framePaths: framePaths,
-        framePackage: AppDecorAsset.package,
-        backdropMotionBuilder: (ctx, progress) => FrameSequencePlayer(
-          framePaths: framePaths,
-          package: AppDecorAsset.package,
-          progress: progress,
-          lowPowerMode: ctx.motionPrefs.lowPowerMode,
-          fallback: Image(
-            image: AppDecorAssets.archLightOnWall.cardImage(),
-            fit: BoxFit.cover,
-          ),
-        ),
         tagline: l10n.brandTagline,
         skipLabel: l10n.skipLabel,
         onComplete: _onSequenceComplete,

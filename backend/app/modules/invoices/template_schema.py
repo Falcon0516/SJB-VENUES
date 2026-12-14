@@ -21,6 +21,8 @@ ALLOWED_ACCENT_HEXES = frozenset(
     {
         "#B08D57",
         "#B88A44",
+        "#C84A0A",
+        "#E8590C",
         "#14233C",
         "#0F2238",
         "#0A1827",

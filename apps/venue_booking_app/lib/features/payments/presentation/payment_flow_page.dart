@@ -44,7 +44,9 @@ class _PaymentFlowPageState extends ConsumerState<PaymentFlowPage> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        ref.read(paymentControllerProvider.notifier).initialize(widget.bookingId);
+        ref
+            .read(paymentControllerProvider.notifier)
+            .initialize(widget.bookingId);
       }
     });
     _deadlineTimer = Timer.periodic(const Duration(seconds: 1), (_) {
@@ -64,7 +66,7 @@ class _PaymentFlowPageState extends ConsumerState<PaymentFlowPage> {
   }
 
   Future<void> _launchCheckout() async {
-    final themeHex = _colorHex(context.colors.navy900);
+    final themeHex = _colorHex(AppColors.light.navy900);
     final ctrl = ref.read(paymentControllerProvider.notifier);
     final order = await ctrl.createOrder();
     if (order == null || !mounted) return;
@@ -128,7 +130,8 @@ class _PaymentFlowPageState extends ConsumerState<PaymentFlowPage> {
               context,
               ref,
               bookingId: b.summary.id,
-              invoiceNumber: bundle?.invoiceNumber ?? 'SJB-${b.summary.referenceCode}',
+              invoiceNumber:
+                  bundle?.invoiceNumber ?? 'SJB-${b.summary.referenceCode}',
               fallbackPdfUrl: bundle?.downloadUrl,
             );
           },
@@ -365,7 +368,8 @@ class _PaymentFlowPageState extends ConsumerState<PaymentFlowPage> {
                                 ),
                                 SizedBox(height: s.md),
                               ],
-                              if (state.phase == PaymentFlowPhase.dismissed) ...[
+                              if (state.phase ==
+                                  PaymentFlowPhase.dismissed) ...[
                                 Container(
                                   padding: EdgeInsets.all(s.md),
                                   decoration: BoxDecoration(
@@ -417,28 +421,49 @@ class _PaymentFlowPageState extends ConsumerState<PaymentFlowPage> {
                                 ),
                                 SizedBox(height: s.md),
                               ],
-                              PlasterCard(
-                                showWindowLight: true,
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
+                              ClipRRect(
+                                borderRadius: r.mdBorder,
+                                child: Stack(
                                   children: [
-                                    Text(
-                                      'TOTAL PAYABLE',
-                                      style: t.overline.withColor(c.brass500),
-                                    ),
-                                    SizedBox(height: s.xxs),
-                                    Text(
-                                      formatInrFromPaise(
-                                        booking.summary.totalPayablePaise,
+                                    PlasterCard(
+                                      showWindowLight: true,
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            'TOTAL PAYABLE',
+                                            style: t.overline
+                                                .withColor(c.saffron400),
+                                          ),
+                                          SizedBox(height: s.xxs),
+                                          Text(
+                                            formatInrFromPaise(
+                                              booking.summary.totalPayablePaise,
+                                            ),
+                                            style: t.display.tabular
+                                                .withColor(c.saffron300),
+                                          ),
+                                          SizedBox(height: s.xs),
+                                          Text(
+                                            '${booking.summary.eventName} · ${formatDateTimeRangeIst(booking.summary.startsAtUtc, booking.summary.endsAtUtc)}',
+                                            style:
+                                                t.body.withColor(c.onNavyMuted),
+                                          ),
+                                        ],
                                       ),
-                                      style: t.display.tabular
-                                          .withColor(c.onNavy),
                                     ),
-                                    SizedBox(height: s.xs),
-                                    Text(
-                                      '${booking.summary.eventName} · ${formatDateTimeRangeIst(booking.summary.startsAtUtc, booking.summary.endsAtUtc)}',
-                                      style: t.body
-                                          .withColor(c.onNavyMuted),
+                                    const Positioned.fill(
+                                      child: IgnorePointer(
+                                        child: Opacity(
+                                          opacity: 0.22,
+                                          child: DecoratedBox(
+                                            decoration: BoxDecoration(
+                                              gradient: AppColors.gradSunrise,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
                                     ),
                                   ],
                                 ),
@@ -466,8 +491,8 @@ class _PaymentFlowPageState extends ConsumerState<PaymentFlowPage> {
                                     'Pay ${formatInrFromPaise(booking.summary.totalPayablePaise)}',
                                 leadingIcon: AppIcons.wallet,
                                 expanded: true,
-                                isLoading:
-                                    state.phase == PaymentFlowPhase.creatingOrder,
+                                isLoading: state.phase ==
+                                    PaymentFlowPhase.creatingOrder,
                                 onPressed: _launchCheckout,
                               ),
                             ],

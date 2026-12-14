@@ -7,6 +7,7 @@ import 'package:design_system/design_system.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:media_kit/media_kit.dart';
 import 'package:venue_booking_app/bootstrap/app_bootstrap.dart';
 import 'package:venue_booking_app/features/auth/auth.dart';
 import 'package:venue_booking_app/features/booking_flow/booking_flow.dart';
@@ -28,13 +29,23 @@ final renterAutoRefreshIntervalProvider = Provider<Duration?>(
   (ref) => const Duration(seconds: 5),
 );
 
+/// Coordinates the 3 px Saffron navigation progress hairline on route transitions (M12).
+final topNavProgressControllerProvider =
+    Provider<TopNavProgressController>((ref) {
+  final controller = TopNavProgressController();
+  ref.onDispose(controller.dispose);
+  return controller;
+});
+
 final renterRouterProvider = Provider<GoRouter>((ref) {
   final refreshListenable = ref.watch(authRefreshListenableProvider);
   final initialLocation = ref.watch(routerInitialLocationProvider);
+  final navProgressController = ref.watch(topNavProgressControllerProvider);
 
   return GoRouter(
     initialLocation: initialLocation,
     refreshListenable: refreshListenable,
+    observers: [AppNavigationProgressObserver(navProgressController)],
     redirect: (context, state) {
       final auth = ref.read(authControllerProvider);
       final loc = state.matchedLocation;
@@ -160,11 +171,9 @@ final renterRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/forbidden',
-        builder: (context, state) => Scaffold(
-          body: Center(
-            child: ForbiddenStateView(
-              onBack: () => context.go('/explore'),
-            ),
+        builder: (context, state) => _InstitutionalEmblemStatePage(
+          child: ForbiddenStateView(
+            onBack: () => context.go('/explore'),
           ),
         ),
       ),
@@ -196,11 +205,24 @@ final renterRouterProvider = Provider<GoRouter>((ref) {
                 builder: (context, ref, _) {
                   final user = ref.watch(effectiveRenterUserProvider);
                   final unreadCount =
-                      ref.watch(unreadNotificationCountProvider).valueOrNull ?? 0;
+                      ref.watch(unreadNotificationCountProvider).valueOrNull ??
+                          0;
+
+                  final env = ref.watch(appEnvProvider);
+                  final brandingLogoRaw = ref
+                      .watch(publicSettingsProvider)
+                      .valueOrNull
+                      ?.branding
+                      ?.logoUrl
+                      ?.trim();
+                  final brandingLogoUrl = (brandingLogoRaw != null &&
+                          brandingLogoRaw.isNotEmpty)
+                      ? env.normalizeAssetUrl(brandingLogoRaw)
+                      : null;
 
                   return _RenterRealtimeNotificationHost(
                     isSignedIn: user != null,
-                    useFakeApi: ref.watch(appEnvProvider).useFakeApi,
+                    useFakeApi: env.useFakeApi,
                     currentLocation: loc,
                     onOpenNotification: (item) {
                       ref
@@ -218,93 +240,140 @@ final renterRouterProvider = Provider<GoRouter>((ref) {
                       }
                     },
                     child: AdaptiveScaffold(
-                    selectedIndex: idx,
-                    showNavOnCompact: !hideCompactNav,
-                onDestinationSelected: (next) {
-                  switch (next) {
-                    case 0:
-                      context.go('/explore');
-                    case 1:
-                      context.go('/customise');
-                    case 2:
-                      context.go('/bookings');
-                    case 3:
-                      context.go('/profile');
-                  }
-                },
-                topActions: [
-                  AppIconButton(
-                    icon: AppIcons.bell,
-                    tooltip: 'Notifications',
-                    badgeCount: unreadCount,
-                    onPressed: () => context.push('/notifications'),
-                  ),
-                  SizedBox(width: context.space.xs),
-                  if (user != null)
-                    InkWell(
-                      onTap: () => context.go('/profile'),
-                      borderRadius: context.radii.fullBorder,
-                      child: Padding(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: context.space.xs,
-                          vertical: context.space.xxs,
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Builder(
-                              builder: (context) {
-                                final profileState =
-                                    ref.watch(profileControllerProvider);
-                                final env = ref.watch(appEnvProvider);
-                                return AppAvatar(
-                                  name: user.name,
-                                  image: VenueMediaResolver.resolveAvatarProvider(
-                                    useFakeApi: env.useFakeApi,
-                                    photoUrl: profileState.profile.avatarUrl,
-                                    memoryBytes: profileState.avatarPreviewBytes,
-                                    originBaseUrl: env.originBaseUrl,
+                      selectedIndex: idx,
+                      showNavOnCompact: !hideCompactNav,
+                      headerBanner: brandingLogoUrl == null
+                          ? null
+                          : Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                InkWell(
+                                  onTap: () => showSjbHeritageSheet(
+                                    context,
+                                    showKannada:
+                                        ref.read(kannadaEnabledProvider),
                                   ),
-                                  size: 32,
-                                  verified: user.isVerified,
-                                );
-                              },
+                                  customBorder: const CircleBorder(),
+                                  child: ClipOval(
+                                    child: SizedBox(
+                                      width: 32,
+                                      height: 32,
+                                      child: SjbNetworkImage(
+                                        url: brandingLogoUrl,
+                                        fit: BoxFit.contain,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                SizedBox(width: context.space.xs),
+                                Flexible(
+                                  child: InkWell(
+                                    onTap: () => showSjbHeritageSheet(
+                                      context,
+                                      showKannada:
+                                          ref.read(kannadaEnabledProvider),
+                                    ),
+                                    borderRadius: context.radii.smBorder,
+                                    child: const BrandWordmark(
+                                      size: BrandWordmarkSize.compact,
+                                      showRule: false,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
-                            SizedBox(width: context.space.xs),
-                            Text(
-                              user.name.split(' ').first,
-                              style: context.text.body.semibold,
-                            ),
-                          ],
-                        ),
+                      onHeritageTap: () => showSjbHeritageSheet(
+                        context,
+                        showKannada: ref.read(kannadaEnabledProvider),
                       ),
-                    )
-                  else
-                    AppSecondaryButton(
-                      label: 'Sign in',
-                      leadingIcon: AppIcons.profile,
-                      onPressed: () => context.push('/login'),
-                    ),
-                ],
-                destinations: [
-                  AdaptiveNavDestination(
-                    icon: AppIcons.explore,
-                    label: l10n.navExplore,
-                  ),
-                  AdaptiveNavDestination(
-                    icon: AppIcons.customise,
-                    label: l10n.navCustomise,
-                  ),
-                  AdaptiveNavDestination(
-                    icon: AppIcons.bookings,
-                    label: l10n.navBookings,
-                  ),
-                  AdaptiveNavDestination(
-                    icon: AppIcons.profile,
-                    label: l10n.navProfile,
-                  ),
-                ],
-                    body: child,
+                      onDestinationSelected: (next) {
+                        switch (next) {
+                          case 0:
+                            context.go('/explore');
+                          case 1:
+                            context.go('/customise');
+                          case 2:
+                            context.go('/bookings');
+                          case 3:
+                            context.go('/profile');
+                        }
+                      },
+                      topActions: [
+                        AppIconButton(
+                          icon: AppIcons.bell,
+                          tooltip: 'Notifications',
+                          badgeCount: unreadCount,
+                          onPressed: () => context.push('/notifications'),
+                        ),
+                        SizedBox(width: context.space.xs),
+                        if (user != null)
+                          InkWell(
+                            onTap: () => context.go('/profile'),
+                            borderRadius: context.radii.fullBorder,
+                            child: Padding(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: context.space.xs,
+                                vertical: context.space.xxs,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Builder(
+                                    builder: (context) {
+                                      final profileState =
+                                          ref.watch(profileControllerProvider);
+                                      final env = ref.watch(appEnvProvider);
+                                      return AppAvatar(
+                                        name: user.name,
+                                        image: VenueMediaResolver
+                                            .resolveAvatarProvider(
+                                          useFakeApi: env.useFakeApi,
+                                          photoUrl:
+                                              profileState.profile.avatarUrl,
+                                          memoryBytes:
+                                              profileState.avatarPreviewBytes,
+                                          originBaseUrl: env.originBaseUrl,
+                                        ),
+                                        size: 32,
+                                        verified: user.isVerified,
+                                      );
+                                    },
+                                  ),
+                                  SizedBox(width: context.space.xs),
+                                  Text(
+                                    user.name.split(' ').first,
+                                    style: context.text.body.semibold,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          )
+                        else
+                          AppSecondaryButton(
+                            label: 'Sign in',
+                            leadingIcon: AppIcons.profile,
+                            onPressed: () => context.push('/login'),
+                          ),
+                      ],
+                      destinations: [
+                        AdaptiveNavDestination(
+                          icon: AppIcons.explore,
+                          label: l10n.navExplore,
+                        ),
+                        AdaptiveNavDestination(
+                          icon: AppIcons.customise,
+                          label: l10n.navCustomise,
+                        ),
+                        AdaptiveNavDestination(
+                          icon: AppIcons.bookings,
+                          label: l10n.navBookings,
+                        ),
+                        AdaptiveNavDestination(
+                          icon: AppIcons.profile,
+                          label: l10n.navProfile,
+                        ),
+                      ],
+                      body: child,
                     ),
                   );
                 },
@@ -341,8 +410,59 @@ final renterRouterProvider = Provider<GoRouter>((ref) {
         ],
       ),
     ],
+    errorBuilder: (context, state) => _InstitutionalEmblemStatePage(
+      child: EmptyStateView(
+        title: 'Page not found',
+        message:
+            'The requested campus venue route could not be located. Return to Explore to continue.',
+        actionLabel: 'Back home',
+        onAction: () => context.go('/explore'),
+      ),
+    ),
   );
 });
+
+/// Emblem-only institutional state wrapper for Forbidden & 404 routes (UIUX §12.2:
+/// zero Swamiji portraits on Forbidden/Error/404 surfaces).
+class _InstitutionalEmblemStatePage extends StatelessWidget {
+  const _InstitutionalEmblemStatePage({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final s = context.space;
+    final emblem = HeritageContent.of(context).emblem;
+
+    return Scaffold(
+      backgroundColor: c.ivory50,
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: EdgeInsets.all(s.lg),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                HeritageMedallion(
+                  image: emblem.toImageProvider(),
+                  semanticLabel: emblem.semanticLabel,
+                  size: 56,
+                  isEmblem: true,
+                  svgAssetPath: emblem.isSvg ? emblem.resolvedFile : null,
+                  package: emblem.package,
+                  idleRotate: false,
+                ),
+                SizedBox(height: s.md),
+                child,
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 CustomTransitionPage<void> _fadeSlidePage({
   required LocalKey key,
@@ -588,7 +708,8 @@ class _RenterRealtimeNotificationHostState
     ref.listen<Duration?>(renterAutoRefreshIntervalProvider, (prev, next) {
       if (prev != next) _scheduleAutoRefreshTimer();
     });
-    ref.listen<NotificationsState>(notificationsControllerProvider, (prev, next) {
+    ref.listen<NotificationsState>(notificationsControllerProvider,
+        (prev, next) {
       final banner = next.incomingBanner;
       if (banner != null && next.bannerSeq > _lastShownSeq) {
         _showBanner(banner, next.bannerSeq);
@@ -665,8 +786,8 @@ class _RenterRealtimeNotificationHostState
                                           : 'New notification',
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      style: t.body.semibold
-                                          .withColor(c.onNavy),
+                                      style:
+                                          t.body.semibold.withColor(c.onNavy),
                                     ),
                                     if (banner.body.trim().isNotEmpty) ...[
                                       const SizedBox(height: 2),
@@ -674,8 +795,8 @@ class _RenterRealtimeNotificationHostState
                                         banner.body.trim(),
                                         maxLines: 2,
                                         overflow: TextOverflow.ellipsis,
-                                        style: t.caption
-                                            .withColor(c.onNavyMuted),
+                                        style:
+                                            t.caption.withColor(c.onNavyMuted),
                                       ),
                                     ],
                                   ],

@@ -55,7 +55,8 @@ class _VenueDetailPageState extends ConsumerState<VenueDetailPage> {
     super.didChangeDependencies();
     if (!_appliedInitialParams) {
       _appliedInitialParams = true;
-      if (widget.initialDateParam != null || widget.initialAddonsParam != null) {
+      if (widget.initialDateParam != null ||
+          widget.initialAddonsParam != null) {
         Future<void>.microtask(() {
           if (!mounted) return;
           ref
@@ -70,6 +71,7 @@ class _VenueDetailPageState extends ConsumerState<VenueDetailPage> {
   }
 
   void _onCompactScroll() {
+    if (!_scrollController.hasClients) return;
     final offset = _scrollController.offset;
     final nextOpen = (offset / 180.0).clamp(0.0, 1.0);
     final nextShowTitle = offset > 210;
@@ -324,156 +326,210 @@ class _VenueDetailPageState extends ConsumerState<VenueDetailPage> {
       useFakeApi: env.useFakeApi,
     );
 
+    final reduce = context.motionPrefs.reduceMotion;
+
     return ColoredBox(
       color: c.ivory50,
-      child: AppPullToRefreshIndicator(
-        onRefresh: _onRefresh,
-        child: SingleChildScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: EdgeInsets.fromLTRB(s.lg, s.lg, s.lg, s.huge),
-        child: Center(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: s.renterContentMaxWidth),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (bundle.fromOfflineCache) ...[
-                  OfflineBanner(
-                    message: l10n.offlineNotice,
-                    onRetry: () =>
-                        ref.invalidate(venueDetailProvider(widget.slug)),
-                  ),
-                  SizedBox(height: s.md),
-                ],
-                Row(
-                  children: [
-                    AppSecondaryButton(
-                      label: 'All venues',
-                      leadingIcon: AppIcons.back,
-                      onPressed: () => context.canPop()
-                          ? context.pop()
-                          : context.go('/explore'),
-                    ),
-                    const Spacer(),
-                    AppIconButton(
-                      icon: AppIcons.bookmark,
-                      tooltip: isSaved ? 'Remove saved venue' : 'Save venue',
-                      color: isSaved ? c.brass500 : c.ink,
-                      borderColor: isSaved ? c.brass500 : c.line,
-                      onPressed: () => ref
-                          .read(exploreFavouritesProvider.notifier)
-                          .toggle(detail.summary.id),
-                    ),
-                    SizedBox(width: s.xs),
-                    AppIconButton(
-                      icon: AppIcons.share,
-                      tooltip: 'Share venue',
-                      borderColor: c.line,
-                      onPressed: () => _shareVenue(detail),
-                    ),
-                  ],
-                ),
-                SizedBox(height: s.lg),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // 62% Left Column: Gallery, Metadata, Amenity circles, Tabs & Section
-                    Expanded(
-                      flex: 62,
-                      child: Builder(
-                        builder: (context) {
-                          final spec360 = resolveVenue360Spec(
-                            slug: detail.summary.slug,
-                            name: detail.summary.name,
-                            category: detail.summary.category,
-                          );
-                          final showcaseItems = _buildShowcaseItems(
-                            context,
-                            mediaList: mediaList,
-                            logicalWidth: 820,
-                            spec360: spec360,
-                          );
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              HeroGallery(
-                                aspectRatio: 16 / 9,
-                                onTapItem: (index) => _openShowcasePhotoLightbox(
-                                  context,
-                                  detail: detail,
-                                  mediaList: mediaList,
-                                  showcaseIndex: index,
-                                  spec360: spec360,
-                                ),
-                                items: showcaseItems,
-                              ),
-                          SizedBox(height: s.lg),
-                          _VenueHeadingBlock(
-                            detail: detail,
-                            onSeeAllFacilities: () =>
-                                setState(() => _selectedTab = 1),
+      child: Stack(
+        children: [
+          AppPullToRefreshIndicator(
+            onRefresh: _onRefresh,
+            child: SingleChildScrollView(
+              controller: _scrollController,
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: EdgeInsets.fromLTRB(s.lg, s.lg, s.lg, s.huge),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints:
+                      BoxConstraints(maxWidth: s.renterContentMaxWidth),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (bundle.fromOfflineCache) ...[
+                        OfflineBanner(
+                          message: l10n.offlineNotice,
+                          onRetry: () =>
+                              ref.invalidate(venueDetailProvider(widget.slug)),
+                        ),
+                        SizedBox(height: s.md),
+                      ],
+                      Row(
+                        children: [
+                          AppSecondaryButton(
+                            label: 'All venues',
+                            leadingIcon: AppIcons.back,
+                            onPressed: () => context.canPop()
+                                ? context.pop()
+                                : context.go('/explore'),
                           ),
-                          SizedBox(height: s.lg),
-                          AppTabs(
-                            tabs: const [
-                              'Overview',
-                              'Facilities',
-                              'Add-ons',
-                              'Rules',
-                              'Reviews',
-                            ],
-                            selectedIndex: _selectedTab,
-                            onSelected: (i) => setState(() => _selectedTab = i),
+                          const Spacer(),
+                          AppIconButton(
+                            icon: AppIcons.bookmark,
+                            tooltip:
+                                isSaved ? 'Remove saved venue' : 'Save venue',
+                            color: isSaved ? c.saffron400 : c.ink,
+                            borderColor: isSaved ? c.saffron400 : c.line,
+                            onPressed: () => ref
+                                .read(exploreFavouritesProvider.notifier)
+                                .toggle(detail.summary.id),
                           ),
-                          SizedBox(height: s.lg),
-                          _VenueTabBody(
-                            tabIndex: _selectedTab,
-                            bundle: bundle,
-                            selection: selection,
-                            availability: availAsync.valueOrNull ?? const [],
-                            onDateChanged: (d) => ref
-                                .read(venueSelectionProvider(widget.slug).notifier)
-                                .setDate(d),
-                            onRangeChanged: (start, end) => ref
-                                .read(venueSelectionProvider(widget.slug).notifier)
-                                .setTimeRange(start, end),
-                            onAddonChanged: (id, qty) => ref
-                                .read(venueSelectionProvider(widget.slug).notifier)
-                                .setAddonQuantity(id, qty),
-                            showCompactCalendarInOverview: false,
+                          SizedBox(width: s.xs),
+                          AppIconButton(
+                            icon: AppIcons.share,
+                            tooltip: 'Share venue',
+                            borderColor: c.line,
+                            onPressed: () => _shareVenue(detail),
                           ),
                         ],
-                      );
-                        },
                       ),
-                    ),
-                    SizedBox(width: s.xl),
+                      SizedBox(height: s.lg),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // 62% Left Column: Gallery, Metadata, Amenity circles, Tabs & Section
+                          Expanded(
+                            flex: 62,
+                            child: Builder(
+                              builder: (context) {
+                                final spec360 = resolveVenue360Spec(
+                                  slug: detail.summary.slug,
+                                  name: detail.summary.name,
+                                  category: detail.summary.category,
+                                );
+                                final showcaseItems = _buildShowcaseItems(
+                                  context,
+                                  mediaList: mediaList,
+                                  logicalWidth: 820,
+                                  spec360: spec360,
+                                );
+                                return Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    ParallaxHero(
+                                      controller: _scrollController,
+                                      factor: 0.14,
+                                      enableScale: false,
+                                      child: HeroGallery(
+                                        aspectRatio: 16 / 9,
+                                        onTapItem: (index) =>
+                                            _openShowcasePhotoLightbox(
+                                          context,
+                                          detail: detail,
+                                          mediaList: mediaList,
+                                          showcaseIndex: index,
+                                          spec360: spec360,
+                                        ),
+                                        items: showcaseItems,
+                                      ),
+                                    ),
+                                    SizedBox(height: s.lg),
+                                    _VenueHeadingBlock(
+                                      detail: detail,
+                                      onSeeAllFacilities: () =>
+                                          setState(() => _selectedTab = 1),
+                                    ),
+                                    SizedBox(height: s.lg),
+                                    _SaffronSlidingTabs(
+                                      tabs: const [
+                                        'Overview',
+                                        'Facilities',
+                                        'Add-ons',
+                                        'Rules',
+                                        'Reviews',
+                                      ],
+                                      selectedIndex: _selectedTab,
+                                      onSelected: (i) =>
+                                          setState(() => _selectedTab = i),
+                                    ),
+                                    SizedBox(height: s.lg),
+                                    AnimatedSwitcher(
+                                      duration: reduce
+                                          ? Duration.zero
+                                          : const Duration(milliseconds: 160),
+                                      child: KeyedSubtree(
+                                        key: ValueKey(_selectedTab),
+                                        child: _VenueTabBody(
+                                          tabIndex: _selectedTab,
+                                          bundle: bundle,
+                                          selection: selection,
+                                          availability:
+                                              availAsync.valueOrNull ??
+                                                  const [],
+                                          onDateChanged: (d) => ref
+                                              .read(
+                                                venueSelectionProvider(
+                                                  widget.slug,
+                                                ).notifier,
+                                              )
+                                              .setDate(d),
+                                          onRangeChanged: (start, end) => ref
+                                              .read(
+                                                venueSelectionProvider(
+                                                  widget.slug,
+                                                ).notifier,
+                                              )
+                                              .setTimeRange(start, end),
+                                          onAddonChanged: (id, qty) => ref
+                                              .read(
+                                                venueSelectionProvider(
+                                                  widget.slug,
+                                                ).notifier,
+                                              )
+                                              .setAddonQuantity(id, qty),
+                                          showCompactCalendarInOverview: false,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                );
+                              },
+                            ),
+                          ),
+                          SizedBox(width: s.xl),
 
-                    // 38% Right Column: Sticky Booking Card
-                    Expanded(
-                      flex: 38,
-                      child: _ExpandedBookingCard(
-                        detail: detail,
-                        selection: selection,
-                        availability: availAsync.valueOrNull ?? const [],
-                        quoteAsync: quoteAsync,
-                        onDateSelected: (d) => ref
-                            .read(venueSelectionProvider(widget.slug).notifier)
-                            .setDate(d),
-                        onRangeChanged: (start, end) => ref
-                            .read(venueSelectionProvider(widget.slug).notifier)
-                            .setTimeRange(start, end),
-                        onJumpToAddons: () => setState(() => _selectedTab = 2),
-                        onBookPressed: () => _openBookingFlow(detail, selection),
+                          // 38% Right Column: Sticky Booking Card
+                          Expanded(
+                            flex: 38,
+                            child: _ExpandedBookingCard(
+                              detail: detail,
+                              selection: selection,
+                              availability: availAsync.valueOrNull ?? const [],
+                              quoteAsync: quoteAsync,
+                              onDateSelected: (d) => ref
+                                  .read(
+                                    venueSelectionProvider(widget.slug)
+                                        .notifier,
+                                  )
+                                  .setDate(d),
+                              onRangeChanged: (start, end) => ref
+                                  .read(
+                                    venueSelectionProvider(widget.slug)
+                                        .notifier,
+                                  )
+                                  .setTimeRange(start, end),
+                              onJumpToAddons: () =>
+                                  setState(() => _selectedTab = 2),
+                              onBookPressed: () =>
+                                  _openBookingFlow(detail, selection),
+                            ),
+                          ),
+                        ],
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ],
+              ),
             ),
           ),
-        ),
-      ),
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: IgnorePointer(
+              child: ScrollProgressBar(controller: _scrollController),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -509,7 +565,8 @@ class _VenueDetailPageState extends ConsumerState<VenueDetailPage> {
 
     final effectiveOpenness = reduce ? 1.0 : _archOpenness;
     final quote = quoteAsync.valueOrNull;
-    final estTotal = quote?.totalPayablePaise ?? detail.summary.halfDayRatePaise;
+    final estTotal =
+        quote?.totalPayablePaise ?? detail.summary.halfDayRatePaise;
     final isInstant = detail.summary.bookingMode == BookingMode.instant;
     final ctaLabel = isInstant ? l10n.bookNow : l10n.checkAvailability;
     final slotLabel =
@@ -571,108 +628,114 @@ class _VenueDetailPageState extends ConsumerState<VenueDetailPage> {
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            ArchFrame(
-                              openness: effectiveOpenness,
-                              aspectRatio: 4 / 3,
-                              showBrassBorder: effectiveOpenness < 0.85,
-                              child: ColoredBox(
-                                color: c.navy950,
-                                child: Stack(
-                                  fit: StackFit.expand,
-                                  children: [
-                                    PageView.builder(
-                                      controller: _compactHeroController,
-                                      physics: lockCompactSwipe
-                                          ? const NeverScrollableScrollPhysics()
-                                          : const PageScrollPhysics(),
-                                      itemCount: showcaseItems.length,
-                                      onPageChanged: (i) =>
-                                          setState(() => _compactHeroIndex = i),
-                                      itemBuilder: (context, index) {
-                                        final item = showcaseItems[index];
-                                        if (item.disableContainerTap) {
-                                          return item.child;
-                                        }
-                                        return GestureDetector(
-                                          onTap: () =>
-                                              _openShowcasePhotoLightbox(
-                                            context,
-                                            detail: detail,
-                                            mediaList: mediaList,
-                                            showcaseIndex: index,
-                                            spec360: spec360,
-                                          ),
-                                          child: item.child,
-                                        );
-                                      },
-                                    ),
-                                    if (lockCompactSwipe &&
-                                        showcaseItems.length > 1) ...[
-                                      if (safeCompactIndex > 0)
-                                        Positioned(
-                                          left: s.xs,
-                                          top: 0,
-                                          bottom: 0,
-                                          child: Center(
-                                            child: _CompactHeroNavButton(
-                                              icon: AppIcons.chevronLeft,
-                                              tooltip: 'Previous photo',
-                                              onTap: () =>
-                                                  _compactHeroController
-                                                      .animateToPage(
-                                                safeCompactIndex - 1,
-                                                duration: context.motion.base,
-                                                curve: context
-                                                    .motion.curveStandard,
+                            ParallaxHero(
+                              controller: _scrollController,
+                              factor: 0.14,
+                              enableScale: false,
+                              child: ArchFrame(
+                                openness: effectiveOpenness,
+                                aspectRatio: 4 / 3,
+                                showBrassBorder: effectiveOpenness < 0.85,
+                                child: ColoredBox(
+                                  color: c.navy950,
+                                  child: Stack(
+                                    fit: StackFit.expand,
+                                    children: [
+                                      PageView.builder(
+                                        controller: _compactHeroController,
+                                        physics: lockCompactSwipe
+                                            ? const NeverScrollableScrollPhysics()
+                                            : const PageScrollPhysics(),
+                                        itemCount: showcaseItems.length,
+                                        onPageChanged: (i) => setState(
+                                          () => _compactHeroIndex = i,
+                                        ),
+                                        itemBuilder: (context, index) {
+                                          final item = showcaseItems[index];
+                                          if (item.disableContainerTap) {
+                                            return item.child;
+                                          }
+                                          return GestureDetector(
+                                            onTap: () =>
+                                                _openShowcasePhotoLightbox(
+                                              context,
+                                              detail: detail,
+                                              mediaList: mediaList,
+                                              showcaseIndex: index,
+                                              spec360: spec360,
+                                            ),
+                                            child: item.child,
+                                          );
+                                        },
+                                      ),
+                                      if (lockCompactSwipe &&
+                                          showcaseItems.length > 1) ...[
+                                        if (safeCompactIndex > 0)
+                                          Positioned(
+                                            left: s.xs,
+                                            top: 0,
+                                            bottom: 0,
+                                            child: Center(
+                                              child: _CompactHeroNavButton(
+                                                icon: AppIcons.chevronLeft,
+                                                tooltip: 'Previous photo',
+                                                onTap: () =>
+                                                    _compactHeroController
+                                                        .animateToPage(
+                                                  safeCompactIndex - 1,
+                                                  duration: context.motion.base,
+                                                  curve: context
+                                                      .motion.curveStandard,
+                                                ),
                                               ),
                                             ),
                                           ),
-                                        ),
-                                      if (safeCompactIndex <
-                                          showcaseItems.length - 1)
-                                        Positioned(
-                                          right: s.xs,
-                                          top: 0,
-                                          bottom: 0,
-                                          child: Center(
-                                            child: _CompactHeroNavButton(
-                                              icon: AppIcons.chevronRight,
-                                              tooltip: 'Next photo',
-                                              onTap: () =>
-                                                  _compactHeroController
-                                                      .animateToPage(
-                                                safeCompactIndex + 1,
-                                                duration: context.motion.base,
-                                                curve: context
-                                                    .motion.curveStandard,
+                                        if (safeCompactIndex <
+                                            showcaseItems.length - 1)
+                                          Positioned(
+                                            right: s.xs,
+                                            top: 0,
+                                            bottom: 0,
+                                            child: Center(
+                                              child: _CompactHeroNavButton(
+                                                icon: AppIcons.chevronRight,
+                                                tooltip: 'Next photo',
+                                                onTap: () =>
+                                                    _compactHeroController
+                                                        .animateToPage(
+                                                  safeCompactIndex + 1,
+                                                  duration: context.motion.base,
+                                                  curve: context
+                                                      .motion.curveStandard,
+                                                ),
                                               ),
                                             ),
                                           ),
-                                        ),
-                                    ],
-                                    Positioned(
-                                      right: s.md,
-                                      bottom: s.xl,
-                                      child: Container(
-                                        padding: EdgeInsets.symmetric(
-                                          horizontal: s.sm,
-                                          vertical: s.xxs,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color:
-                                              c.navy900.withValues(alpha: 0.84),
-                                          borderRadius: r.fullBorder,
-                                          border:
-                                              Border.all(color: c.lineOnDark),
-                                        ),
-                                        child: Text(
-                                          '${safeCompactIndex + 1} / ${showcaseItems.length}',
-                                          style: t.caption.tabular
-                                              .withColor(c.onNavy),
+                                      ],
+                                      Positioned(
+                                        right: s.md,
+                                        bottom: s.xl,
+                                        child: Container(
+                                          padding: EdgeInsets.symmetric(
+                                            horizontal: s.sm,
+                                            vertical: s.xxs,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: c.navy900
+                                                .withValues(alpha: 0.84),
+                                            borderRadius: r.fullBorder,
+                                            border:
+                                                Border.all(color: c.lineOnDark),
+                                          ),
+                                          child: Text(
+                                            '${safeCompactIndex + 1} / ${showcaseItems.length}',
+                                            style: t.caption.tabular
+                                                .withColor(c.onNavy),
+                                          ),
                                         ),
                                       ),
-                                    ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
@@ -690,8 +753,8 @@ class _VenueDetailPageState extends ConsumerState<VenueDetailPage> {
                                     final selected = i == safeCompactIndex;
                                     final item = showcaseItems[i];
                                     return GestureDetector(
-                                      onTap: () => _compactHeroController
-                                          .animateToPage(
+                                      onTap: () =>
+                                          _compactHeroController.animateToPage(
                                         i,
                                         duration: context.motion.base,
                                         curve: context.motion.curveStandard,
@@ -703,7 +766,7 @@ class _VenueDetailPageState extends ConsumerState<VenueDetailPage> {
                                           borderRadius: r.smBorder,
                                           border: Border.all(
                                             color: selected
-                                                ? c.brass500
+                                                ? c.saffron400
                                                 : c.lineOnDark,
                                             width: selected ? 2 : 1,
                                           ),
@@ -723,82 +786,96 @@ class _VenueDetailPageState extends ConsumerState<VenueDetailPage> {
                   ),
                 ),
 
-              // Overlapping rounded sheet
-              SliverToBoxAdapter(
-                child: Transform.translate(
-                  offset: Offset(0, -s.md),
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: c.ivory50,
-                      borderRadius: BorderRadius.vertical(
-                        top: Radius.circular(r.lg),
+                // Overlapping rounded sheet
+                SliverToBoxAdapter(
+                  child: Transform.translate(
+                    offset: Offset(0, -s.md),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: c.ivory50,
+                        borderRadius: BorderRadius.vertical(
+                          top: Radius.circular(r.lg),
+                        ),
+                      ),
+                      padding: EdgeInsets.fromLTRB(s.lg, s.lg, s.lg, s.md),
+                      child: _VenueHeadingBlock(
+                        detail: detail,
+                        onSeeAllFacilities: () =>
+                            setState(() => _selectedTab = 1),
                       ),
                     ),
-                    padding: EdgeInsets.fromLTRB(s.lg, s.lg, s.lg, s.md),
-                    child: _VenueHeadingBlock(
-                      detail: detail,
-                      onSeeAllFacilities: () =>
-                          setState(() => _selectedTab = 1),
+                  ),
+                ),
+
+                // Sticky Sub-navigation Tabs
+                SliverPersistentHeader(
+                  pinned: true,
+                  delegate: _StickyTabsDelegate(
+                    backgroundColor: c.ivory50,
+                    topInset: _showCollapsedAppBarTitle
+                        ? (MediaQuery.paddingOf(context).top + 64.0)
+                        : 0.0,
+                    extent: 52.0 +
+                        (MediaQuery.textScalerOf(context)
+                                    .scale(1)
+                                    .clamp(1.0, 2.0) -
+                                1.0) *
+                            24.0,
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(horizontal: s.lg),
+                      child: _SaffronSlidingTabs(
+                        tabs: const [
+                          'Overview',
+                          'Facilities',
+                          'Add-ons',
+                          'Rules',
+                          'Reviews',
+                        ],
+                        selectedIndex: _selectedTab,
+                        onSelected: (i) => setState(() => _selectedTab = i),
+                      ),
                     ),
                   ),
                 ),
-              ),
 
-              // Sticky Sub-navigation Tabs
-              SliverPersistentHeader(
-                pinned: true,
-                delegate: _StickyTabsDelegate(
-                  backgroundColor: c.ivory50,
-                  topInset: _showCollapsedAppBarTitle
-                      ? (MediaQuery.paddingOf(context).top + 64.0)
-                      : 0.0,
-                  extent: 52.0 +
-                      (MediaQuery.textScalerOf(context)
-                                  .scale(1)
-                                  .clamp(1.0, 2.0) -
-                              1.0) *
-                          24.0,
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(horizontal: s.lg),
-                    child: AppTabs(
-                      tabs: const [
-                        'Overview',
-                        'Facilities',
-                        'Add-ons',
-                        'Rules',
-                        'Reviews',
-                      ],
-                      selectedIndex: _selectedTab,
-                      onSelected: (i) => setState(() => _selectedTab = i),
+                // Active Tab Content
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(s.lg, s.lg, s.lg, s.huge + s.xl),
+                  sliver: SliverToBoxAdapter(
+                    child: AnimatedSwitcher(
+                      duration: reduce
+                          ? Duration.zero
+                          : const Duration(milliseconds: 160),
+                      child: KeyedSubtree(
+                        key: ValueKey(_selectedTab),
+                        child: _VenueTabBody(
+                          tabIndex: _selectedTab,
+                          bundle: bundle,
+                          selection: selection,
+                          availability: availAsync.valueOrNull ?? const [],
+                          onDateChanged: (d) => ref
+                              .read(
+                                venueSelectionProvider(widget.slug).notifier,
+                              )
+                              .setDate(d),
+                          onRangeChanged: (start, end) => ref
+                              .read(
+                                venueSelectionProvider(widget.slug).notifier,
+                              )
+                              .setTimeRange(start, end),
+                          onAddonChanged: (id, qty) => ref
+                              .read(
+                                venueSelectionProvider(widget.slug).notifier,
+                              )
+                              .setAddonQuantity(id, qty),
+                          showCompactCalendarInOverview: true,
+                        ),
+                      ),
                     ),
                   ),
                 ),
-              ),
-
-              // Active Tab Content
-              SliverPadding(
-                padding: EdgeInsets.fromLTRB(s.lg, s.lg, s.lg, s.huge + s.xl),
-                sliver: SliverToBoxAdapter(
-                  child: _VenueTabBody(
-                    tabIndex: _selectedTab,
-                    bundle: bundle,
-                    selection: selection,
-                    availability: availAsync.valueOrNull ?? const [],
-                    onDateChanged: (d) => ref
-                        .read(venueSelectionProvider(widget.slug).notifier)
-                        .setDate(d),
-                    onRangeChanged: (start, end) => ref
-                        .read(venueSelectionProvider(widget.slug).notifier)
-                        .setTimeRange(start, end),
-                    onAddonChanged: (id, qty) => ref
-                        .read(venueSelectionProvider(widget.slug).notifier)
-                        .setAddonQuantity(id, qty),
-                    showCompactCalendarInOverview: true,
-                  ),
-                ),
-              ),
-            ],
-          ),
+              ],
+            ),
           ),
 
           // Collapsing top app bar with floating action buttons
@@ -806,74 +883,83 @@ class _VenueDetailPageState extends ConsumerState<VenueDetailPage> {
             top: 0,
             left: 0,
             right: 0,
-            child: AnimatedContainer(
-              duration: reduce ? Duration.zero : context.motion.fast,
-              color: _showCollapsedAppBarTitle
-                  ? c.surface.withValues(alpha: 0.96)
-                  : Colors.transparent,
-              child: SafeArea(
-                bottom: false,
-                child: Padding(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: s.sm,
-                    vertical: s.xs,
-                  ),
-                  child: Row(
-                    children: [
-                      AppIconButton(
-                        icon: AppIcons.back,
-                        tooltip: 'Back to venues',
-                        color: _showCollapsedAppBarTitle ? c.ink : c.onNavy,
-                        backgroundColor: _showCollapsedAppBarTitle
-                            ? null
-                            : c.navy900.withValues(alpha: 0.72),
-                        onPressed: () => context.canPop()
-                            ? context.pop()
-                            : context.go('/explore'),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                AnimatedContainer(
+                  duration: reduce ? Duration.zero : context.motion.fast,
+                  color: _showCollapsedAppBarTitle
+                      ? c.surface.withValues(alpha: 0.96)
+                      : Colors.transparent,
+                  child: SafeArea(
+                    bottom: false,
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: s.sm,
+                        vertical: s.xs,
                       ),
-                      SizedBox(width: s.xs),
-                      Expanded(
-                        child: AnimatedOpacity(
-                          duration:
-                              reduce ? Duration.zero : context.motion.fast,
-                          opacity: _showCollapsedAppBarTitle ? 1 : 0,
-                          child: Text(
-                            detail.summary.name,
-                            style: t.h3,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ),
-                      AppIconButton(
-                        icon: AppIcons.bookmark,
-                        tooltip: isSaved ? 'Remove saved venue' : 'Save venue',
-                        color: isSaved
-                            ? c.navy950
-                            : (_showCollapsedAppBarTitle ? c.ink : c.onNavy),
-                        backgroundColor: isSaved
-                            ? c.brass500
-                            : (_showCollapsedAppBarTitle
+                      child: Row(
+                        children: [
+                          AppIconButton(
+                            icon: AppIcons.back,
+                            tooltip: 'Back to venues',
+                            color: _showCollapsedAppBarTitle ? c.ink : c.onNavy,
+                            backgroundColor: _showCollapsedAppBarTitle
                                 ? null
-                                : c.navy900.withValues(alpha: 0.72)),
-                        onPressed: () => ref
-                            .read(exploreFavouritesProvider.notifier)
-                            .toggle(detail.summary.id),
+                                : c.navy900.withValues(alpha: 0.72),
+                            onPressed: () => context.canPop()
+                                ? context.pop()
+                                : context.go('/explore'),
+                          ),
+                          SizedBox(width: s.xs),
+                          Expanded(
+                            child: AnimatedOpacity(
+                              duration:
+                                  reduce ? Duration.zero : context.motion.fast,
+                              opacity: _showCollapsedAppBarTitle ? 1 : 0,
+                              child: Text(
+                                detail.summary.name,
+                                style: t.h3,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ),
+                          AppIconButton(
+                            icon: AppIcons.bookmark,
+                            tooltip:
+                                isSaved ? 'Remove saved venue' : 'Save venue',
+                            color: isSaved
+                                ? c.navy950
+                                : (_showCollapsedAppBarTitle
+                                    ? c.ink
+                                    : c.onNavy),
+                            backgroundColor: isSaved
+                                ? c.saffron400
+                                : (_showCollapsedAppBarTitle
+                                    ? null
+                                    : c.navy900.withValues(alpha: 0.72)),
+                            onPressed: () => ref
+                                .read(exploreFavouritesProvider.notifier)
+                                .toggle(detail.summary.id),
+                          ),
+                          SizedBox(width: s.xs),
+                          AppIconButton(
+                            icon: AppIcons.share,
+                            tooltip: 'Share venue',
+                            color: _showCollapsedAppBarTitle ? c.ink : c.onNavy,
+                            backgroundColor: _showCollapsedAppBarTitle
+                                ? null
+                                : c.navy900.withValues(alpha: 0.72),
+                            onPressed: () => _shareVenue(detail),
+                          ),
+                        ],
                       ),
-                      SizedBox(width: s.xs),
-                      AppIconButton(
-                        icon: AppIcons.share,
-                        tooltip: 'Share venue',
-                        color: _showCollapsedAppBarTitle ? c.ink : c.onNavy,
-                        backgroundColor: _showCollapsedAppBarTitle
-                            ? null
-                            : c.navy900.withValues(alpha: 0.72),
-                        onPressed: () => _shareVenue(detail),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
-              ),
+                ScrollProgressBar(controller: _scrollController),
+              ],
             ),
           ),
 
@@ -922,11 +1008,16 @@ class _StickyTabsDelegate extends SliverPersistentHeaderDelegate {
     double shrinkOffset,
     bool overlapsContent,
   ) {
-    return ColoredBox(
-      color: backgroundColor,
-      child: Padding(
-        padding: EdgeInsets.only(top: topInset),
-        child: child,
+    return SizedBox.expand(
+      child: ColoredBox(
+        color: backgroundColor,
+        child: Padding(
+          padding: EdgeInsets.only(top: topInset),
+          child: Align(
+            alignment: Alignment.bottomLeft,
+            child: child,
+          ),
+        ),
       ),
     );
   }
@@ -1011,7 +1102,12 @@ class _VenueHeadingBlock extends StatelessWidget {
           ],
         ),
         if (detail.facilities.isNotEmpty) ...[
-          SizedBox(height: s.lg),
+          SizedBox(height: s.md),
+          const Align(
+            alignment: Alignment.centerLeft,
+            child: DrawRule(showOrnaments: true),
+          ),
+          SizedBox(height: s.md),
           Row(
             children: [
               Expanded(
@@ -1192,80 +1288,96 @@ class _ExpandedBookingCard extends StatelessWidget {
       }
     }
 
-    return LinenCard(
+    return ClipRRect(
+      borderRadius: context.radii.mdBorder,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text('Estimate & availability', style: t.h2),
-              ),
-              Text(
-                'from ${formatInrFromPaise(detail.summary.hourlyRatePaise)}/hr',
-                style: t.caption.semibold.tabular.withColor(c.brassInk),
-              ),
-            ],
+          Container(
+            height: 3,
+            decoration: const BoxDecoration(gradient: AppColors.gradKesari),
           ),
-          SizedBox(height: s.md),
-          MonthCalendar(
-            selectedDate: selection.selectedDate,
-            onDateSelected: onDateSelected,
-            availabilityByDay: availMap,
-            firstDate: DateTime.now(),
-            lastDate: DateTime.now().add(const Duration(days: 30)),
-          ),
-          SizedBox(height: s.md),
-          DayTimelineSlotPicker(
-            startHour: selection.startHour,
-            endHour: selection.endHour,
-            bookedRanges: bookedForSelectedDay,
-            onRangeChanged: onRangeChanged,
-          ),
-          SizedBox(height: s.md),
-          if (selection.totalAddonItems > 0) ...[
-            Row(
+          LinenCard(
+            borderRadius: BorderRadius.vertical(
+              bottom: Radius.circular(context.radii.md),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(
-                  child: Text(
-                    '${selection.totalAddonItems} add-on items selected',
-                    style: t.caption.semibold,
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text('Estimate & availability', style: t.h2),
+                    ),
+                    Text(
+                      'from ${formatInrFromPaise(detail.summary.hourlyRatePaise)}/hr',
+                      style: t.caption.semibold.tabular.withColor(c.saffronInk),
+                    ),
+                  ],
+                ),
+                SizedBox(height: s.md),
+                MonthCalendar(
+                  selectedDate: selection.selectedDate,
+                  onDateSelected: onDateSelected,
+                  availabilityByDay: availMap,
+                  firstDate: DateTime.now(),
+                  lastDate: DateTime.now().add(const Duration(days: 30)),
+                ),
+                SizedBox(height: s.md),
+                DayTimelineSlotPicker(
+                  startHour: selection.startHour,
+                  endHour: selection.endHour,
+                  bookedRanges: bookedForSelectedDay,
+                  onRangeChanged: onRangeChanged,
+                ),
+                SizedBox(height: s.md),
+                if (selection.totalAddonItems > 0) ...[
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '${selection.totalAddonItems} add-on items selected',
+                          style: t.caption.semibold,
+                        ),
+                      ),
+                      AppTextButton(
+                        label: 'Edit add-ons',
+                        onPressed: onJumpToAddons,
+                      ),
+                    ],
+                  ),
+                  SizedBox(height: s.xs),
+                ],
+                quoteAsync.when(
+                  loading: () => const AppSkeletonLine(height: 80),
+                  error: (_, __) => Text(
+                    'Select an available slot to view live estimate.',
+                    style: t.caption.withColor(c.inkMuted),
+                  ),
+                  data: (quote) => PriceBreakdown(
+                    items: [
+                      for (final line in quote.lines)
+                        PriceLineItemData(
+                          label: line.label,
+                          subtitle: line.subtitle,
+                          amountPaise: line.amountPaise,
+                        ),
+                    ],
+                    depositPaise: quote.depositPaise,
+                    totalPaise: quote.totalPayablePaise,
+                    taxNote: quote.taxSummaryNote,
                   ),
                 ),
-                AppTextButton(
-                  label: 'Edit add-ons',
-                  onPressed: onJumpToAddons,
+                SizedBox(height: s.lg),
+                AppPrimaryButton(
+                  label: isInstant ? l10n.bookNow : l10n.requestVenue,
+                  trailingIcon: AppIcons.forward,
+                  expanded: true,
+                  onPressed: onBookPressed,
                 ),
               ],
             ),
-            SizedBox(height: s.xs),
-          ],
-          quoteAsync.when(
-            loading: () => const AppSkeletonLine(height: 80),
-            error: (_, __) => Text(
-              'Select an available slot to view live estimate.',
-              style: t.caption.withColor(c.inkMuted),
-            ),
-            data: (quote) => PriceBreakdown(
-              items: [
-                for (final line in quote.lines)
-                  PriceLineItemData(
-                    label: line.label,
-                    subtitle: line.subtitle,
-                    amountPaise: line.amountPaise,
-                  ),
-              ],
-              depositPaise: quote.depositPaise,
-              totalPaise: quote.totalPayablePaise,
-              taxNote: quote.taxSummaryNote,
-            ),
-          ),
-          SizedBox(height: s.lg),
-          AppPrimaryButton(
-            label: isInstant ? l10n.bookNow : l10n.requestVenue,
-            trailingIcon: AppIcons.forward,
-            expanded: true,
-            onPressed: onBookPressed,
           ),
         ],
       ),
@@ -1444,7 +1556,8 @@ class _OverviewTab extends StatelessWidget {
           SizedBox(height: s.lg),
           OpenSection(
             title: 'Capacity by seating layout',
-            subtitle: 'Tap any layout plate to inspect arrangement at full scale.',
+            subtitle:
+                'Tap any layout plate to inspect arrangement at full scale.',
             child: ResponsiveGrid(
               compactColumns: 2,
               mediumColumns: 4,
@@ -1494,7 +1607,8 @@ class _OverviewTab extends StatelessWidget {
                 if (extras.floorplanUrl != null) ...[
                   _ClickableFloorplanPreview(
                     url: extras.floorplanUrl!,
-                    caption: extras.floorplanCaption ?? 'Architectural floor plan',
+                    caption:
+                        extras.floorplanCaption ?? 'Architectural floor plan',
                     onTap: () => _openFloorplanLightbox(
                       context,
                       extras.floorplanUrl!,
@@ -1750,7 +1864,8 @@ class _ClickableLayoutCard extends StatelessWidget {
                   child: AspectRatio(
                     aspectRatio: 4 / 3,
                     child: AppBundledImage(
-                      assetPath: VenueMediaResolver.resolveLayoutAsset(layoutName),
+                      assetPath:
+                          VenueMediaResolver.resolveLayoutAsset(layoutName),
                       fallbackAsset: AppDecorAssets.hairlineGridIvory,
                       useCardFallback: true,
                     ),
@@ -1818,7 +1933,10 @@ class _ClickableFloorplanPreview extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Text('Architectural floor plan', style: t.body.semibold),
+                        Text(
+                          'Architectural floor plan',
+                          style: t.body.semibold,
+                        ),
                         SizedBox(height: s.xxs),
                         Text(
                           caption,
@@ -1971,9 +2089,10 @@ class _AddonsTab extends StatelessWidget {
             maxQuantity: addon.maxQuantity,
             minQuantity: addon.minQty,
             isIncluded: addon.isIncluded,
-            stockBadge: addon.availableStock != null && addon.availableStock! <= 5
-                ? '${addon.availableStock} left'
-                : null,
+            stockBadge:
+                addon.availableStock != null && addon.availableStock! <= 5
+                    ? '${addon.availableStock} left'
+                    : null,
             icon: resolveVenueIconKey(addon.iconKey),
             thumbnail: SjbNetworkImage(
               url: VenueMediaResolver.resolveAddonImageUrl(
@@ -2011,8 +2130,7 @@ class _RulesTab extends ConsumerWidget {
     final settingsTiers =
         ref.watch(publicSettingsProvider).valueOrNull?.cancellationTiers ??
             const <Map<String, dynamic>>[];
-    final rawTiers =
-        overrideTiers.isNotEmpty ? overrideTiers : settingsTiers;
+    final rawTiers = overrideTiers.isNotEmpty ? overrideTiers : settingsTiers;
     final tierRows = formatCancellationTierRows(rawTiers);
 
     return Column(
@@ -2149,7 +2267,8 @@ class _ReviewsTab extends ConsumerWidget {
                         Row(
                           children: [
                             Expanded(
-                              child: Text(rev.authorName, style: t.body.semibold),
+                              child:
+                                  Text(rev.authorName, style: t.body.semibold),
                             ),
                             AppRating(score: rev.rating.toDouble()),
                           ],
@@ -2252,37 +2371,51 @@ class VenueStickyPriceBar extends StatelessWidget {
                       maxWidth: maxCtaWidth,
                       minHeight: 44,
                     ),
-                    child: FilledButton(
-                      onPressed: isLoading ? null : onCtaPressed,
-                      style: FilledButton.styleFrom(
-                        backgroundColor: c.primaryButtonFill,
-                        foregroundColor: c.primaryButtonText,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: r.fullBorder,
-                        ),
-                        padding: EdgeInsets.symmetric(
-                          horizontal: s.md,
-                          vertical: s.sm,
-                        ),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: isLoading || onCtaPressed == null
+                            ? null
+                            : AppColors.gradKesariCTA,
+                        color: isLoading || onCtaPressed == null
+                            ? c.primaryButtonFill
+                                .withValues(alpha: AppColors.disabledOpacity)
+                            : null,
+                        borderRadius: r.fullBorder,
                       ),
-                      child: isLoading
-                          ? SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: c.primaryButtonText,
+                      child: FilledButton(
+                        onPressed: isLoading ? null : onCtaPressed,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: Colors.transparent,
+                          shadowColor: Colors.transparent,
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: r.fullBorder,
+                          ),
+                          padding: EdgeInsets.symmetric(
+                            horizontal: s.md,
+                            vertical: s.sm,
+                          ),
+                        ),
+                        child: isLoading
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  ctaLabel,
+                                  maxLines: 1,
+                                  style: t.body.semibold.withColor(
+                                    Colors.white,
+                                  ),
+                                ),
                               ),
-                            )
-                          : FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Text(
-                                ctaLabel,
-                                maxLines: 1,
-                                style: t.body.semibold
-                                    .withColor(c.primaryButtonText),
-                              ),
-                            ),
+                      ),
                     ),
                   ),
                 ],
@@ -2326,6 +2459,77 @@ class _CompactHeroNavButton extends StatelessWidget {
           ),
           alignment: Alignment.center,
           child: AppIcon(icon, size: 17, color: c.onNavy),
+        ),
+      ),
+    );
+  }
+}
+
+/// Editorial tabs with sliding `gradGoldHairline` underline indicator (UIUX §6.4).
+class _SaffronSlidingTabs extends StatelessWidget {
+  const _SaffronSlidingTabs({
+    required this.tabs,
+    required this.selectedIndex,
+    required this.onSelected,
+  });
+
+  final List<String> tabs;
+  final int selectedIndex;
+  final ValueChanged<int> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.text;
+    final s = context.space;
+    final reduce = context.motionPrefs.reduceMotion;
+
+    return Container(
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: c.line)),
+      ),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            for (var i = 0; i < tabs.length; i++)
+              InkWell(
+                onTap: () => onSelected(i),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      constraints:
+                          BoxConstraints(minHeight: s.minTouchTarget - 4),
+                      padding: EdgeInsets.symmetric(
+                        horizontal: s.md,
+                        vertical: s.xs,
+                      ),
+                      child: Center(
+                        child: Text(
+                          tabs[i],
+                          style: (i == selectedIndex ? t.body.semibold : t.body)
+                              .withColor(
+                            i == selectedIndex ? c.ink : c.inkMuted,
+                          ),
+                        ),
+                      ),
+                    ),
+                    AnimatedContainer(
+                      duration: reduce ? Duration.zero : context.motion.fast,
+                      curve: context.motion.curveEmphasizedDecel,
+                      height: 2,
+                      width: i == selectedIndex ? 48 : 0,
+                      decoration: BoxDecoration(
+                        gradient: i == selectedIndex
+                            ? AppColors.gradGoldHairline
+                            : null,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
         ),
       ),
     );

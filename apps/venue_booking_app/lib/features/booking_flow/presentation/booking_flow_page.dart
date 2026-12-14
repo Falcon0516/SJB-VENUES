@@ -215,7 +215,8 @@ class _BookingFlowPageState extends ConsumerState<BookingFlowPage> {
               bottom: false,
               child: Center(
                 child: ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: s.renterContentMaxWidth),
+                  constraints:
+                      BoxConstraints(maxWidth: s.renterContentMaxWidth),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -266,14 +267,50 @@ class _BookingFlowPageState extends ConsumerState<BookingFlowPage> {
                       ),
                       Padding(
                         padding: EdgeInsets.symmetric(horizontal: s.lg),
-                        child: BookingStepper(
-                          steps: _steps,
-                          currentIndex: draft.currentStep,
-                          onStepTap: (idx) {
-                            if (idx <= draft.currentStep) {
-                              controller.setStep(idx);
-                            }
-                          },
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            BookingStepper(
+                              steps: _steps,
+                              currentIndex: draft.currentStep,
+                              onStepTap: (idx) {
+                                if (idx <= draft.currentStep) {
+                                  controller.setStep(idx);
+                                }
+                              },
+                            ),
+                            SizedBox(height: s.xxs),
+                            Container(
+                              height: 2.5,
+                              width: double.infinity,
+                              decoration: BoxDecoration(
+                                color: c.line,
+                                borderRadius: context.radii.fullBorder,
+                              ),
+                              alignment: Alignment.centerLeft,
+                              child: TweenAnimationBuilder<double>(
+                                tween: Tween<double>(
+                                  end: (draft.currentStep + 1) / _steps.length,
+                                ),
+                                duration: reduce
+                                    ? Duration.zero
+                                    : context.motion.base,
+                                curve: context.motion.curveEmphasizedDecel,
+                                builder: (context, factor, child) {
+                                  return FractionallySizedBox(
+                                    widthFactor: factor.clamp(0.0, 1.0),
+                                    child: child,
+                                  );
+                                },
+                                child: Container(
+                                  decoration: BoxDecoration(
+                                    gradient: AppColors.gradKesari,
+                                    borderRadius: context.radii.fullBorder,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                       SizedBox(height: s.sm),
@@ -401,62 +438,78 @@ class _LiveSideSummaryCard extends StatelessWidget {
     final s = context.space;
     final quote = state.quote;
 
-    return LinenCard(
+    return ClipRRect(
+      borderRadius: context.radii.mdBorder,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Text('BOOKING SNAPSHOT', style: t.overline),
-          SizedBox(height: s.xxs),
-          Text(draft.venueName, style: t.h2),
-          SizedBox(height: s.xs),
-          Text(
-            formatDateTimeRangeIst(draft.startsAtUtc, draft.endsAtUtc),
-            style: t.body.tabular.withColor(c.inkMuted),
+          Container(
+            height: 3,
+            decoration: const BoxDecoration(gradient: AppColors.gradKesari),
           ),
-          SizedBox(height: s.xs),
-          Text(
-            '${draft.layout.label} layout · ${formatGuests(draft.attendees)}',
-            style: t.caption,
-          ),
-          SizedBox(height: s.md),
-          Divider(color: c.line, height: 1),
-          SizedBox(height: s.md),
-          if (state.isQuoting && quote == null)
-            const AppSkeletonBox(height: 120)
-          else if (quote != null)
-            PriceBreakdown(
-              items: buildPriceBreakdownLines(
-                quote,
-                isIntraState: draft.isIntraState,
-              ),
-              depositPaise: quote.depositPaise,
-              totalPaise: quote.totalPayablePaise,
-              animateTotal: false,
+          LinenCard(
+            borderRadius: BorderRadius.vertical(
+              bottom: Radius.circular(context.radii.md),
             ),
-          if (onContinue != null || onBackStep != null) ...[
-            SizedBox(height: s.lg),
-            Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (onBackStep != null) ...[
-                  AppSecondaryButton(
-                    label: 'Back',
-                    leadingIcon: AppIcons.back,
-                    onPressed: onBackStep,
-                  ),
-                  SizedBox(width: s.sm),
-                ],
-                if (onContinue != null)
-                  Expanded(
-                    child: AppPrimaryButton(
-                      label: 'Continue',
-                      trailingIcon: AppIcons.forward,
-                      expanded: true,
-                      onPressed: onContinue,
+                Text('BOOKING SNAPSHOT', style: t.overline),
+                SizedBox(height: s.xxs),
+                Text(draft.venueName, style: t.h2),
+                SizedBox(height: s.xs),
+                Text(
+                  formatDateTimeRangeIst(draft.startsAtUtc, draft.endsAtUtc),
+                  style: t.body.tabular.withColor(c.inkMuted),
+                ),
+                SizedBox(height: s.xs),
+                Text(
+                  '${draft.layout.label} layout · ${formatGuests(draft.attendees)}',
+                  style: t.caption,
+                ),
+                SizedBox(height: s.md),
+                Divider(color: c.line, height: 1),
+                SizedBox(height: s.md),
+                if (state.isQuoting && quote == null)
+                  const AppSkeletonBox(height: 120)
+                else if (quote != null)
+                  PriceBreakdown(
+                    items: buildPriceBreakdownLines(
+                      quote,
+                      isIntraState: draft.isIntraState,
                     ),
+                    depositPaise: quote.depositPaise,
+                    totalPaise: quote.totalPayablePaise,
+                    animateTotal: false,
                   ),
+                if (onContinue != null || onBackStep != null) ...[
+                  SizedBox(height: s.lg),
+                  Row(
+                    children: [
+                      if (onBackStep != null) ...[
+                        AppSecondaryButton(
+                          label: 'Back',
+                          leadingIcon: AppIcons.back,
+                          onPressed: onBackStep,
+                        ),
+                        SizedBox(width: s.sm),
+                      ],
+                      if (onContinue != null)
+                        Expanded(
+                          child: AppPrimaryButton(
+                            label: 'Continue',
+                            trailingIcon: AppIcons.forward,
+                            expanded: true,
+                            onPressed: onContinue,
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
               ],
             ),
-          ],
+          ),
         ],
       ),
     );

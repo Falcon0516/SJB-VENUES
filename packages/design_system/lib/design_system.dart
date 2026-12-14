@@ -1,4 +1,4 @@
-/// SJB Venue Hub Design System ("The Quiet Atrium").
+/// SJB Venue Hub Design System ("Saffron Atrium").
 ///
 /// Consumed by all feature packages and apps. Never import raw Material colour/style literals
 /// outside this package.
@@ -6,6 +6,12 @@ library;
 
 // Brand
 export 'brand/brand_mark.dart';
+export 'brand/heritage_banner.dart';
+export 'brand/heritage_banner_artwork.dart';
+export 'brand/heritage_models.dart';
+export 'brand/heritage_reveal.dart';
+export 'brand/heritage_sheet.dart';
+export 'brand/saffron_header_theme.dart';
 // Components
 export 'components/buttons.dart';
 export 'components/cards.dart';
@@ -31,16 +37,22 @@ export 'layout/page_header.dart';
 export 'layout/responsive_grid.dart';
 // Motion
 export 'motion/count_up.dart';
+export 'motion/count_up_stats_strip.dart';
 export 'motion/draw_ring.dart';
 export 'motion/draw_rule.dart';
 export 'motion/flip_counter.dart';
 export 'motion/hatch_painter.dart';
+export 'motion/heritage_header_delegate.dart';
 export 'motion/hero_gallery.dart';
 export 'motion/ken_burns.dart';
 export 'motion/match_gauge.dart';
+export 'motion/parallax_hero.dart';
 export 'motion/parallax_image.dart';
+export 'motion/payment_blessing.dart';
 export 'motion/pull_to_refresh_indicator.dart';
 export 'motion/route_transitions.dart';
+export 'motion/scroll_progress_bar.dart';
+export 'motion/scroll_reveal.dart';
 export 'motion/shimmer.dart';
 export 'motion/sparkline.dart';
 export 'motion/splash_sequence.dart';

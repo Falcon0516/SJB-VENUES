@@ -133,6 +133,15 @@ jobs:
           channel: stable
           cache: true
 
+      - name: Verify Heritage Banner artwork & slots
+        run: |
+          python3 -m pip install --quiet pillow
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            python3 tools/verify_heritage.py --require-final
+          else
+            python3 tools/verify_heritage.py
+          fi
+
       - name: Bootstrap workspace & l10n
         run: |
           flutter pub get
@@ -218,6 +227,15 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
+
+      - name: Verify Heritage Banner artwork & slots
+        run: |
+          python3 -m pip install --quiet pillow
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            python3 tools/verify_heritage.py --require-final
+          else
+            python3 tools/verify_heritage.py
+          fi
 
       - name: Bootstrap workspace & l10n
         run: |

@@ -840,6 +840,7 @@ class _AppOtpInputState extends State<AppOtpInput>
     }
 
     final code = _currentCode;
+    setState(() {});
     widget.onChanged?.call(code);
     if (code.length == widget.length) {
       widget.onCompleted(code);
@@ -864,42 +865,62 @@ class _AppOtpInputState extends State<AppOtpInput>
             final v = _shakeController.value;
             final dx = v == 0 || v == 1
                 ? 0.0
-                : 8.0 * (v < 0.25 ? 1 : v < 0.5 ? -1 : v < 0.75 ? 0.6 : -0.4);
+                : 8.0 *
+                    (v < 0.25
+                        ? 1
+                        : v < 0.5
+                            ? -1
+                            : v < 0.75
+                                ? 0.6
+                                : -0.4);
             return Transform.translate(offset: Offset(dx, 0), child: child);
           },
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              for (var i = 0; i < widget.length; i++)
-                SizedBox(
-                  width: 48,
-                  height: 56,
-                  child: TextField(
-                    controller: _controllers[i],
-                    focusNode: _focusNodes[i],
-                    keyboardType: TextInputType.number,
-                    textAlign: TextAlign.center,
-                    style: t.h2.tabular,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    onChanged: (v) => _handleInput(i, v),
-                    decoration: InputDecoration(
-                      contentPadding: EdgeInsets.zero,
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: r.smBorder,
-                        borderSide: BorderSide(
-                          color: hasError ? c.danger : c.line,
+              for (var i = 0; i < widget.length; i++) ...[
+                Builder(
+                  builder: (context) {
+                    final isFilled = _controllers[i].text.isNotEmpty;
+                    return SizedBox(
+                      width: 48,
+                      height: 56,
+                      child: TextField(
+                        controller: _controllers[i],
+                        focusNode: _focusNodes[i],
+                        keyboardType: TextInputType.number,
+                        textAlign: TextAlign.center,
+                        style: t.h2.tabular.withColor(c.ink),
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly,
+                        ],
+                        onChanged: (v) => _handleInput(i, v),
+                        decoration: InputDecoration(
+                          filled: true,
+                          fillColor: isFilled ? c.saffron100 : c.surface,
+                          contentPadding: EdgeInsets.zero,
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: r.smBorder,
+                            borderSide: BorderSide(
+                              color: hasError
+                                  ? c.danger
+                                  : (isFilled ? c.saffron400 : c.line),
+                              width: isFilled ? 1.5 : 1.0,
+                            ),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: r.smBorder,
+                            borderSide: BorderSide(
+                              color: hasError ? c.danger : c.focusRing,
+                              width: 2,
+                            ),
+                          ),
                         ),
                       ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: r.smBorder,
-                        borderSide: BorderSide(
-                          color: hasError ? c.danger : c.focusRing,
-                          width: 2,
-                        ),
-                      ),
-                    ),
-                  ),
+                    );
+                  },
                 ),
+              ],
             ],
           ),
         ),

@@ -26,7 +26,7 @@ abstract final class AppToast {
       AppToastTone.danger => AppIcons.alert,
     };
     final accent = switch (tone) {
-      AppToastTone.info => c.brass500,
+      AppToastTone.info => c.saffron400,
       AppToastTone.success => c.success,
       AppToastTone.warning => c.warning,
       AppToastTone.danger => c.danger,
@@ -36,13 +36,14 @@ abstract final class AppToast {
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
-          duration: duration ??
-              Duration(seconds: onAction != null ? 6 : 4),
+          duration: duration ?? Duration(seconds: onAction != null ? 6 : 4),
           backgroundColor: c.navy900,
           behavior: SnackBarBehavior.floating,
           shape: RoundedRectangleBorder(
             borderRadius: r.mdBorder,
-            side: BorderSide(color: c.lineOnDark),
+            side: BorderSide(
+              color: c.saffron400.withValues(alpha: 0.35),
+            ),
           ),
           content: Row(
             children: [
@@ -59,7 +60,7 @@ abstract final class AppToast {
           action: actionLabel != null && onAction != null
               ? SnackBarAction(
                   label: actionLabel,
-                  textColor: c.brass500,
+                  textColor: c.saffron400,
                   onPressed: onAction,
                 )
               : null,
@@ -68,7 +69,7 @@ abstract final class AppToast {
   }
 }
 
-/// Calm editorial modal dialog with mandatory top-right close button.
+/// Calm editorial modal dialog with warm saffron-cream border and mandatory top-right close button.
 class AppDialog extends StatelessWidget {
   const AppDialog({
     required this.title,
@@ -97,10 +98,17 @@ class AppDialog extends StatelessWidget {
     bool dismissible = true,
     VoidCallback? onClose,
   }) {
-    return showDialog<T>(
+    final reduce = context.motionPrefs.reduceMotion;
+    final motion = context.motion;
+    final c = context.colors;
+
+    return showGeneralDialog<T>(
       context: context,
       barrierDismissible: dismissible,
-      builder: (_) => AppDialog(
+      barrierLabel: title,
+      barrierColor: c.navy950.withValues(alpha: 0.45),
+      transitionDuration: reduce ? Duration.zero : motion.base,
+      pageBuilder: (_, __, ___) => AppDialog(
         title: title,
         body: body,
         actions: actions,
@@ -108,6 +116,21 @@ class AppDialog extends StatelessWidget {
         showCloseButton: showCloseButton,
         onClose: onClose,
       ),
+      transitionBuilder: (ctx, animation, secondaryAnimation, child) {
+        if (reduce) return child;
+        final curved = CurvedAnimation(
+          parent: animation,
+          curve: motion.curveEmphasizedDecel,
+          reverseCurve: motion.curveEmphasizedAccel,
+        );
+        return FadeTransition(
+          opacity: curved,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.96, end: 1).animate(curved),
+            child: child,
+          ),
+        );
+      },
     );
   }
 
@@ -132,7 +155,9 @@ class AppDialog extends StatelessWidget {
       backgroundColor: c.surfaceRaised,
       shape: RoundedRectangleBorder(
         borderRadius: r.lgBorder,
-        side: BorderSide(color: c.line),
+        side: BorderSide(
+          color: c.isDark ? c.lineOnDark : c.saffron300.withValues(alpha: 0.55),
+        ),
       ),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 460),
@@ -220,12 +245,20 @@ class AppBottomSheet extends StatelessWidget {
     bool dismissible = true,
     VoidCallback? onClose,
   }) {
+    final reduce = context.motionPrefs.reduceMotion;
+    final motion = context.motion;
     return showModalBottomSheet<T>(
       context: context,
       isScrollControlled: true,
       isDismissible: dismissible,
       enableDrag: dismissible,
       useSafeArea: true,
+      sheetAnimationStyle: AnimationStyle(
+        duration: reduce ? Duration.zero : motion.base,
+        reverseDuration: reduce ? Duration.zero : motion.fast,
+        curve: motion.curveEmphasizedDecel,
+        reverseCurve: motion.curveEmphasizedAccel,
+      ),
       builder: (_) => AppBottomSheet(
         title: title,
         subtitle: subtitle,
@@ -248,6 +281,12 @@ class AppBottomSheet extends StatelessWidget {
       decoration: BoxDecoration(
         color: c.surface,
         borderRadius: BorderRadius.vertical(top: Radius.circular(r.lg)),
+        border: Border(
+          top: BorderSide(
+            color:
+                c.isDark ? c.lineOnDark : c.saffron300.withValues(alpha: 0.55),
+          ),
+        ),
       ),
       padding: EdgeInsets.fromLTRB(
         s.lg,
@@ -494,6 +533,101 @@ class AppTooltip extends StatelessWidget {
     return Tooltip(
       message: message,
       child: child,
+    );
+  }
+}
+
+/// Modal dialog displayed when an authentication session expires (UIUX §12.2).
+/// Never displays Heritage portraits; offers one primary Re-authenticate action.
+class SessionExpiredDialog extends StatelessWidget {
+  const SessionExpiredDialog({
+    required this.onReauthenticate,
+    this.title = 'Session expired',
+    this.message =
+        'For your security, your session has ended. Sign in again to continue.',
+    this.actionLabel = 'Re-authenticate',
+    super.key,
+  });
+
+  final VoidCallback onReauthenticate;
+  final String title;
+  final String message;
+  final String actionLabel;
+
+  static Future<void> show(
+    BuildContext context, {
+    required VoidCallback onReauthenticate,
+    String title = 'Session expired',
+    String message =
+        'For your security, your session has ended. Sign in again to continue.',
+    String actionLabel = 'Re-authenticate',
+  }) {
+    final reduce = context.motionPrefs.reduceMotion;
+    final motion = context.motion;
+    final c = context.colors;
+    return showGeneralDialog<void>(
+      context: context,
+      barrierLabel: title,
+      barrierColor: c.navy950.withValues(alpha: 0.5),
+      transitionDuration: reduce ? Duration.zero : motion.base,
+      pageBuilder: (ctx, _, __) => SessionExpiredDialog(
+        title: title,
+        message: message,
+        actionLabel: actionLabel,
+        onReauthenticate: () {
+          Navigator.of(ctx).pop();
+          onReauthenticate();
+        },
+      ),
+      transitionBuilder: (ctx, animation, _, child) {
+        if (reduce) return child;
+        final curved = CurvedAnimation(
+          parent: animation,
+          curve: motion.curveEmphasizedDecel,
+          reverseCurve: motion.curveEmphasizedAccel,
+        );
+        return FadeTransition(
+          opacity: curved,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.96, end: 1).animate(curved),
+            child: child,
+          ),
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.text;
+    final s = context.space;
+    final r = context.radii;
+
+    return AppDialog(
+      title: title,
+      icon: AppIcons.lock,
+      showCloseButton: false,
+      body: Container(
+        width: double.infinity,
+        padding: EdgeInsets.all(s.md),
+        decoration: BoxDecoration(
+          color: c.navy900,
+          borderRadius: r.mdBorder,
+          border: Border.all(color: c.lineOnDark),
+        ),
+        child: Text(
+          message,
+          style: t.body.withColor(c.onNavy),
+        ),
+      ),
+      actions: [
+        AppPrimaryButton(
+          label: actionLabel,
+          leadingIcon: AppIcons.lock,
+          onPressed: onReauthenticate,
+        ),
+      ],
     );
   }
 }

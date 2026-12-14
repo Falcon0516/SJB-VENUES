@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// Canonical colour tokens for The Quiet Atrium (blueprint §14.2 & DESIGN_CONCEPT.md §6).
+/// Canonical colour tokens for Saffron Atrium (with Midnight Navy alignment).
 @immutable
 class AppColors extends ThemeExtension<AppColors> {
   const AppColors({
@@ -34,13 +34,172 @@ class AppColors extends ThemeExtension<AppColors> {
     required this.onNavyMuted,
     required this.scrimTop,
     required this.scrimBottom,
+    this.saffron300 = const Color(0xFFFFB067),
+    this.saffron500 = const Color(0xFFE8590C),
+    this.saffron600 = const Color(0xFFC84A0A),
+    this.saffron700 = const Color(0xFFA63A06),
+    this.royal = const Color(0xFF1B3A5C),
+    this.sacredRed = const Color(0xFFA31621),
   });
+
+  static const String brandTheme =
+      String.fromEnvironment('BRAND_THEME', defaultValue: 'saffron');
 
   static const double hoverOpacity = 0.04;
   static const double pressedOpacity = 0.08;
   static const double disabledOpacity = 0.54;
 
-  static const AppColors light = AppColors(
+  static const Color heritageSurfaceLight = Color(0xFFFFF8F0);
+  static const Color heritageSurfaceDark = Color(0xFF0F2238);
+
+  static const LinearGradient gradKesari = LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [Color(0xFFFF9A3D), Color(0xFFE8590C), Color(0xFFA63A06)],
+    stops: [0, 0.55, 1],
+  );
+
+  static const LinearGradient gradKesariCTA = LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [Color(0xFFC84A0A), Color(0xFFA63A06)],
+  );
+
+  static const LinearGradient gradDawn = LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: [Color(0xFFFFE2BF), Color(0xFFFFF1DF), Color(0xFFFFF8F0)],
+    stops: [0, 0.4, 1],
+  );
+
+  static const LinearGradient gradDawnDark = LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: [Color(0xFF15253C), Color(0xFF0F1A2B), Color(0xFF0A1320)],
+    stops: [0, 0.4, 1],
+  );
+
+  static const RadialGradient gradIndigoNight = RadialGradient(
+    center: Alignment(-0.6, -1),
+    radius: 1.2,
+    colors: [Color(0xFF1B3A5C), Color(0xFF0F2238), Color(0xFF0A1827)],
+    stops: [0, 0.55, 1],
+  );
+
+  static const RadialGradient gradNavyNight = gradIndigoNight;
+
+  static const RadialGradient gradSunrise = RadialGradient(
+    center: Alignment.bottomCenter,
+    radius: 0.9,
+    colors: [Color(0x8CFF9A3D), Color(0x40E8590C), Color(0x00E8590C)],
+    stops: [0, 0.5, 1],
+  );
+
+  static const LinearGradient gradGoldHairline = LinearGradient(
+    colors: [
+      Color(0x00FFB067),
+      Color(0xFFFFB067),
+      Color(0xFFFF9A3D),
+      Color(0xFFFFB067),
+      Color(0x00FFB067),
+    ],
+    stops: [0, 0.2, 0.5, 0.8, 1],
+  );
+
+  static const SweepGradient gradHeritageRing = SweepGradient(
+    colors: [
+      Color(0xFFFF9A3D),
+      Color(0xFFE8590C),
+      Color(0xFFA63A06),
+      Color(0xFFFFB067),
+      Color(0xFFFF9A3D),
+    ],
+  );
+
+  static const LinearGradient gradScrimWarm = LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: [Color(0x000F2238), Color(0xB80F2238)],
+  );
+
+  static const LinearGradient gradScrimWarmDark = LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: [Color(0x0009111E), Color(0xC209111E)],
+  );
+
+  static const AppColors _saffronLight = AppColors(
+    brightness: Brightness.light,
+    ink: Color(0xFF1C1411),
+    inkMuted: Color(0xFF5A4B42),
+    navy900: Color(0xFF0F2238),
+    navy700: Color(0xFF1B3A5C),
+    navy950: Color(0xFF0A1827),
+    brass500: Color(0xFFFF9A3D),
+    brassInk: Color(0xFFA63A06),
+    brass100: Color(0xFFFFE9D2),
+    ivory50: Color(0xFFFFF8F0),
+    ivory100: Color(0xFFFDEBD7),
+    surface: Color(0xFFFFFFFF),
+    surfaceRaised: Color(0xFFFFFFFF),
+    line: Color(0xFFEBD3BD),
+    lineStrong: Color(0xFFD9B999),
+    lineOnDark: Color(0xFF2A4260),
+    success: Color(0xFF2F7D5B),
+    successInk: Color(0xFF1E6346),
+    successSoft: Color(0xFFE7F2EC),
+    warning: Color(0xFFC99A06),
+    warningInk: Color(0xFF7A4A06),
+    warningSoft: Color(0xFFFFF4CC),
+    danger: Color(0xFFC62828),
+    dangerSoft: Color(0xFFFBE9E9),
+    info: Color(0xFF2F5D8A),
+    infoSoft: Color(0xFFE8EFF6),
+    onNavy: Color(0xFFFFF6EA),
+    onNavyMuted: Color(0xFFD5DCE4),
+    scrimTop: Color(0x000F2238),
+    scrimBottom: Color(0xB80F2238),
+  );
+
+  static const AppColors _saffronDark = AppColors(
+    brightness: Brightness.dark,
+    ink: Color(0xFFFFF3E6),
+    inkMuted: Color(0xFFC9B8AA),
+    navy900: Color(0xFF09111E),
+    navy700: Color(0xFF26486E),
+    navy950: Color(0xFF060E18),
+    brass500: Color(0xFFFF9A3D),
+    brassInk: Color(0xFFFFB067),
+    brass100: Color(0xFF2B2014),
+    saffron500: Color(0xFFF26A1B),
+    saffron600: Color(0xFFE8590C),
+    saffron700: Color(0xFFC84A0A),
+    royal: Color(0xFF6D9BC9),
+    sacredRed: Color(0xFFFF8A8F),
+    ivory50: Color(0xFF0A1320),
+    ivory100: Color(0xFF0F1A2B),
+    surface: Color(0xFF132136),
+    surfaceRaised: Color(0xFF1B2D47),
+    line: Color(0xFF273A54),
+    lineStrong: Color(0xFF395275),
+    lineOnDark: Color(0xFF2A4260),
+    success: Color(0xFF4FA57F),
+    successInk: Color(0xFF7FD1AC),
+    successSoft: Color(0xFF14281F),
+    warning: Color(0xFFE3B93A),
+    warningInk: Color(0xFFF5D77A),
+    warningSoft: Color(0xFF2C2410),
+    danger: Color(0xFFE57373),
+    dangerSoft: Color(0xFF2D1A1D),
+    info: Color(0xFF6D9BC9),
+    infoSoft: Color(0xFF172534),
+    onNavy: Color(0xFFFFF3E6),
+    onNavyMuted: Color(0xFFD5DCE4),
+    scrimTop: Color(0x0009111E),
+    scrimBottom: Color(0xC209111E),
+  );
+
+  static const AppColors _quietLight = AppColors(
     brightness: Brightness.light,
     ink: Color(0xFF111824),
     inkMuted: Color(0xFF434D5B),
@@ -50,6 +209,10 @@ class AppColors extends ThemeExtension<AppColors> {
     brass500: Color(0xFFB08D57),
     brassInk: Color(0xFF7A5C29),
     brass100: Color(0xFFF1E9DA),
+    saffron300: Color(0xFFD4B377),
+    saffron500: Color(0xFFB08D57),
+    saffron600: Color(0xFF916E39),
+    saffron700: Color(0xFF7A5C29),
     ivory50: Color(0xFFF6F2EA),
     ivory100: Color(0xFFECE6D8),
     surface: Color(0xFFFFFFFF),
@@ -73,7 +236,7 @@ class AppColors extends ThemeExtension<AppColors> {
     scrimBottom: Color(0xB80F2238),
   );
 
-  static const AppColors dark = AppColors(
+  static const AppColors _quietDark = AppColors(
     brightness: Brightness.dark,
     ink: Color(0xFFF5F2EB),
     inkMuted: Color(0xFFB0BCCB),
@@ -83,6 +246,12 @@ class AppColors extends ThemeExtension<AppColors> {
     brass500: Color(0xFFD4B377),
     brassInk: Color(0xFFE4C78F),
     brass100: Color(0xFF2B2417),
+    saffron300: Color(0xFFE4C78F),
+    saffron500: Color(0xFFD4B377),
+    saffron600: Color(0xFFB08D57),
+    saffron700: Color(0xFF916E39),
+    royal: Color(0xFF6D9BC9),
+    sacredRed: Color(0xFFFF8A8F),
     ivory50: Color(0xFF0A1320),
     ivory100: Color(0xFF0F1A2B),
     surface: Color(0xFF132136),
@@ -106,6 +275,12 @@ class AppColors extends ThemeExtension<AppColors> {
     scrimBottom: Color(0xC209111E),
   );
 
+  static const AppColors light =
+      brandTheme == 'quiet' ? _quietLight : _saffronLight;
+
+  static const AppColors dark =
+      brandTheme == 'quiet' ? _quietDark : _saffronDark;
+
   final Brightness brightness;
   final Color ink;
   final Color inkMuted;
@@ -115,6 +290,12 @@ class AppColors extends ThemeExtension<AppColors> {
   final Color brass500;
   final Color brassInk;
   final Color brass100;
+  final Color saffron300;
+  final Color saffron500;
+  final Color saffron600;
+  final Color saffron700;
+  final Color royal;
+  final Color sacredRed;
   final Color ivory50;
   final Color ivory100;
   final Color surface;
@@ -139,13 +320,26 @@ class AppColors extends ThemeExtension<AppColors> {
 
   bool get isDark => brightness == Brightness.dark;
 
+  // Saffron & semantic aliases
+  Color get saffron400 => brass500;
+  Color get saffronInk => brassInk;
+  Color get saffron100 => brass100;
+  Color get canvas => ivory50;
+  Color get canvasRecessed => ivory100;
+  Color get anchor => navy900;
+  Color get anchorHover => navy700;
+  Color get anchorDeep => navy950;
+  Color get onAnchor => onNavy;
+  Color get onAnchorMuted => onNavyMuted;
+  Color get selectionBorder => isDark ? saffron400 : saffron600;
+
   Color get hoverOverlay => ink.withValues(alpha: hoverOpacity);
   Color get pressedOverlay => ink.withValues(alpha: pressedOpacity);
-  Color get primaryButtonFill => isDark ? brass500 : navy900;
-  Color get primaryButtonText => isDark ? navy950 : onNavy;
-  Color get focusRing => isDark ? brass500 : navy900;
+  Color get primaryButtonFill => isDark ? saffron400 : saffron600;
+  Color get primaryButtonText => isDark ? anchorDeep : const Color(0xFFFFFFFF);
+  Color get focusRing => isDark ? saffron400 : royal;
   Color get dangerInk =>
-      isDark ? const Color(0xFFF39A9A) : const Color(0xFF962525);
+      isDark ? const Color(0xFFF5A3A3) : const Color(0xFF962525);
 
   @override
   AppColors copyWith({
@@ -158,6 +352,12 @@ class AppColors extends ThemeExtension<AppColors> {
     Color? brass500,
     Color? brassInk,
     Color? brass100,
+    Color? saffron300,
+    Color? saffron500,
+    Color? saffron600,
+    Color? saffron700,
+    Color? royal,
+    Color? sacredRed,
     Color? ivory50,
     Color? ivory100,
     Color? surface,
@@ -190,6 +390,12 @@ class AppColors extends ThemeExtension<AppColors> {
       brass500: brass500 ?? this.brass500,
       brassInk: brassInk ?? this.brassInk,
       brass100: brass100 ?? this.brass100,
+      saffron300: saffron300 ?? this.saffron300,
+      saffron500: saffron500 ?? this.saffron500,
+      saffron600: saffron600 ?? this.saffron600,
+      saffron700: saffron700 ?? this.saffron700,
+      royal: royal ?? this.royal,
+      sacredRed: sacredRed ?? this.sacredRed,
       ivory50: ivory50 ?? this.ivory50,
       ivory100: ivory100 ?? this.ivory100,
       surface: surface ?? this.surface,
@@ -227,6 +433,12 @@ class AppColors extends ThemeExtension<AppColors> {
       brass500: Color.lerp(brass500, other.brass500, t)!,
       brassInk: Color.lerp(brassInk, other.brassInk, t)!,
       brass100: Color.lerp(brass100, other.brass100, t)!,
+      saffron300: Color.lerp(saffron300, other.saffron300, t)!,
+      saffron500: Color.lerp(saffron500, other.saffron500, t)!,
+      saffron600: Color.lerp(saffron600, other.saffron600, t)!,
+      saffron700: Color.lerp(saffron700, other.saffron700, t)!,
+      royal: Color.lerp(royal, other.royal, t)!,
+      sacredRed: Color.lerp(sacredRed, other.sacredRed, t)!,
       ivory50: Color.lerp(ivory50, other.ivory50, t)!,
       ivory100: Color.lerp(ivory100, other.ivory100, t)!,
       surface: Color.lerp(surface, other.surface, t)!,

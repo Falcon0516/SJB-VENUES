@@ -56,3 +56,4 @@ flutter:
     - assets/decor/events/
     - assets/decor/objects/
     - assets/videos/
+    - assets/config/campus_stats.json

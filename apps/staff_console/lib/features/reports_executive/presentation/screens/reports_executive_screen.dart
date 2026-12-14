@@ -31,6 +31,7 @@ class _ReportsExecutiveScreenState
     extends ConsumerState<ReportsExecutiveScreen> {
   late int _tabIndex;
   late final DateTime _anchorUtc = DateTime.now().toUtc();
+  final ScrollController _scrollController = ScrollController();
   ReportDatePreset _preset = ReportDatePreset.thisMonth;
   CanonicalReportType _selectedType = CanonicalReportType.utilisation;
   String? _venueId;
@@ -39,6 +40,12 @@ class _ReportsExecutiveScreenState
   void initState() {
     super.initState();
     _tabIndex = widget.initialTabIndex;
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
   }
 
   ({DateTime from, DateTime to}) _dateRangeForPreset() {
@@ -78,8 +85,8 @@ class _ReportsExecutiveScreenState
         final venues = ref.watch(adminVenuesProvider).valueOrNull ?? const [];
         final effectiveTab = hasExecutive ? _tabIndex : 1;
 
-        final stackExportActions =
-            context.isCompact || MediaQuery.textScalerOf(context).scale(1) >= 1.5;
+        final stackExportActions = context.isCompact ||
+            MediaQuery.textScalerOf(context).scale(1) >= 1.5;
         final exportActions = Wrap(
           spacing: s.xs,
           runSpacing: s.xs,
@@ -109,74 +116,84 @@ class _ReportsExecutiveScreenState
           ],
         );
 
-        return ListView(
-          padding: EdgeInsets.all(s.lg),
+        return Column(
           children: [
-            PageHeader(
-              title: effectiveTab == 0
-                  ? 'Executive Overview'
-                  : 'Operational Reports',
-              description:
-                  'Hall utilisation, gross revenue, approval turnaround, and financial exports.',
-              primaryAction: stackExportActions ? null : exportActions,
-            ),
-            if (stackExportActions) ...[
-              exportActions,
-              SizedBox(height: s.md),
-            ],
-            if (hasExecutive) ...[
-              AppTabs(
-                tabs: const ['Executive overview', 'Operational reports'],
-                selectedIndex: effectiveTab,
-                onSelected: (i) => setState(() => _tabIndex = i),
-              ),
-              SizedBox(height: s.md),
-            ],
-            LinenCard(
-              padding: EdgeInsets.all(s.md),
-              child: Wrap(
-                spacing: s.md,
-                runSpacing: s.sm,
-                crossAxisAlignment: WrapCrossAlignment.center,
+            ScrollProgressBar(controller: _scrollController),
+            Expanded(
+              child: ListView(
+                controller: _scrollController,
+                padding: EdgeInsets.all(s.lg),
                 children: [
-                  Wrap(
-                    spacing: s.xs,
-                    children: [
-                      for (final p in ReportDatePreset.values)
-                        AppChoiceChip(
-                          label: switch (p) {
-                            ReportDatePreset.thisMonth => 'This month',
-                            ReportDatePreset.last30Days => 'Last 30 days',
-                            ReportDatePreset.thisQuarter => 'Quarter',
-                            ReportDatePreset.financialYear => 'FY 2026–27',
-                          },
-                          selected: _preset == p,
-                          onSelected: () => setState(() => _preset = p),
-                        ),
-                    ],
+                  PageHeader(
+                    title: effectiveTab == 0
+                        ? 'Executive Overview'
+                        : 'Operational Reports',
+                    description:
+                        'Hall utilisation, gross revenue, approval turnaround, and financial exports.',
+                    primaryAction: stackExportActions ? null : exportActions,
                   ),
-                  if (venues.isNotEmpty)
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 260),
-                      child: AppDropdown<String>(
-                        items: ['', for (final v in venues) v.id],
-                        value: _venueId ?? '',
-                        itemLabel: (id) => id.isEmpty
-                            ? 'All campus venues'
-                            : venues.firstWhere((v) => v.id == id).name,
-                        onChanged: (v) => setState(
-                          () => _venueId = (v == null || v.isEmpty) ? null : v,
-                        ),
-                      ),
+                  if (stackExportActions) ...[
+                    exportActions,
+                    SizedBox(height: s.md),
+                  ],
+                  if (hasExecutive) ...[
+                    AppTabs(
+                      tabs: const ['Executive overview', 'Operational reports'],
+                      selectedIndex: effectiveTab,
+                      onSelected: (i) => setState(() => _tabIndex = i),
                     ),
+                    SizedBox(height: s.md),
+                  ],
+                  LinenCard(
+                    padding: EdgeInsets.all(s.md),
+                    child: Wrap(
+                      spacing: s.md,
+                      runSpacing: s.sm,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Wrap(
+                          spacing: s.xs,
+                          children: [
+                            for (final p in ReportDatePreset.values)
+                              AppChoiceChip(
+                                label: switch (p) {
+                                  ReportDatePreset.thisMonth => 'This month',
+                                  ReportDatePreset.last30Days => 'Last 30 days',
+                                  ReportDatePreset.thisQuarter => 'Quarter',
+                                  ReportDatePreset.financialYear =>
+                                    'FY 2026–27',
+                                },
+                                selected: _preset == p,
+                                onSelected: () => setState(() => _preset = p),
+                              ),
+                          ],
+                        ),
+                        if (venues.isNotEmpty)
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 260),
+                            child: AppDropdown<String>(
+                              items: ['', for (final v in venues) v.id],
+                              value: _venueId ?? '',
+                              itemLabel: (id) => id.isEmpty
+                                  ? 'All campus venues'
+                                  : venues.firstWhere((v) => v.id == id).name,
+                              onChanged: (v) => setState(
+                                () => _venueId =
+                                    (v == null || v.isEmpty) ? null : v,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  SizedBox(height: s.lg),
+                  if (effectiveTab == 0)
+                    _buildExecutiveTab(context, range, c)
+                  else
+                    _buildOperationalTab(context, range),
                 ],
               ),
             ),
-            SizedBox(height: s.lg),
-            if (effectiveTab == 0)
-              _buildExecutiveTab(context, range, c)
-            else
-              _buildOperationalTab(context, range),
           ],
         );
       },
@@ -363,21 +380,29 @@ class _ReportsExecutiveScreenState
       data: (exec) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Principal home colonnade shadow executive banner (DESIGN_CONCEPT.md §5)
-          Container(
-            decoration: BoxDecoration(
-              color: c.navy900,
-              borderRadius: context.radii.mdBorder,
-            ),
-            clipBehavior: Clip.antiAlias,
+          // Midnight Navy executive insight card (PlasterCard + subtle gradSunrise glow)
+          PlasterCard(
+            showWindowLight: true,
+            padding: EdgeInsets.zero,
             child: Stack(
               children: [
                 Positioned.fill(
                   child: Opacity(
-                    opacity: 0.22,
+                    opacity: 0.20,
                     child: Image(
                       image: AppDecorAssets.colonnadeShadow.fullImage(),
                       fit: BoxFit.cover,
+                    ),
+                  ),
+                ),
+                const Positioned.fill(
+                  child: IgnorePointer(
+                    child: Opacity(
+                      opacity: 0.40,
+                      child: DecoratedBox(
+                        decoration:
+                            BoxDecoration(gradient: AppColors.gradSunrise),
+                      ),
                     ),
                   ),
                 ),
@@ -388,7 +413,7 @@ class _ReportsExecutiveScreenState
                     children: [
                       Text(
                         'PRINCIPAL BRIEFING · ${exec.generatedAtLabel.toUpperCase()}',
-                        style: context.text.overline.withColor(c.brass500),
+                        style: context.text.overline.withColor(c.saffron300),
                       ),
                       SizedBox(height: s.xs),
                       Text(

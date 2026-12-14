@@ -87,7 +87,8 @@ class _CustomiseResultsViewState extends ConsumerState<CustomiseResultsView> {
       id: id,
       slug: id,
       name: capLabel,
-      description: 'Pre-selected equipment recommendation matched to your event brief.',
+      description:
+          'Pre-selected equipment recommendation matched to your event brief.',
       unit: AddonUnit.piece,
       unitPricePaise: isChair ? 2500 : 15000,
       maxQuantity: isChair ? 300 : 25,
@@ -124,7 +125,8 @@ class _CustomiseResultsViewState extends ConsumerState<CustomiseResultsView> {
     if (widget.results.isEmpty) {
       return EmptyStateView(
         title: 'No matching halls found',
-        message: 'Try increasing your budget ceiling or adjusting expected attendance.',
+        message:
+            'Try increasing your budget ceiling or adjusting expected attendance.',
         icon: AppIcons.search,
         actionLabel: 'Edit preferences',
         onAction: widget.onEditPreferences,
@@ -133,13 +135,10 @@ class _CustomiseResultsViewState extends ConsumerState<CustomiseResultsView> {
 
     final best = widget.results.first;
     final others = widget.results.skip(1).toList();
-    final missingPrompt = !widget.missingPromptDismissed
-        ? best.missingPreferencePrompt
-        : null;
-    final bestDetail = ref
-        .watch(venueDetailProvider(best.venue.slug))
-        .valueOrNull
-        ?.detail;
+    final missingPrompt =
+        !widget.missingPromptDismissed ? best.missingPreferencePrompt : null;
+    final bestDetail =
+        ref.watch(venueDetailProvider(best.venue.slug)).valueOrNull?.detail;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -358,7 +357,6 @@ class _RecommendationCard extends StatelessWidget {
               size: isBestMatch ? 64 : 52,
               textColor: isBestMatch ? c.onNavy : c.ink,
               trackColor: isBestMatch ? c.lineOnDark : c.line,
-              activeColor: c.brass500,
             ),
           ],
         ),
@@ -408,8 +406,8 @@ class _RecommendationCard extends StatelessWidget {
                   Text(
                     formatInrFromPaise(rec.estimatedTotalPaise),
                     style: (isBestMatch ? t.h2 : t.h3).tabular.withColor(
-                      isBestMatch ? c.brass500 : c.brassInk,
-                    ),
+                          isBestMatch ? c.saffron300 : c.saffronInk,
+                        ),
                   ),
                 ],
               ),
@@ -426,7 +424,24 @@ class _RecommendationCard extends StatelessWidget {
     );
 
     if (isBestMatch) {
-      return PlasterCard(showWindowLight: true, child: inner);
+      return ClipRRect(
+        borderRadius: r.mdBorder,
+        child: Stack(
+          children: [
+            PlasterCard(showWindowLight: true, child: inner),
+            const Positioned.fill(
+              child: IgnorePointer(
+                child: Opacity(
+                  opacity: 0.22,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(gradient: AppColors.gradSunrise),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
     }
     return Container(
       padding: EdgeInsets.all(s.lg),

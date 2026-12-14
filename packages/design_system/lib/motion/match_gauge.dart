@@ -1,10 +1,11 @@
 import 'dart:math' as math;
 
 import 'package:design_system/theme/app_theme.dart';
+import 'package:design_system/tokens/colors.dart';
 import 'package:design_system/tokens/typography.dart';
 import 'package:flutter/widgets.dart';
 
-/// Circular match score gauge that sweeps smoothly over 600 ms.
+/// Circular match score gauge that sweeps smoothly over 600 ms using `gradKesari` (M11).
 class MatchGauge extends StatefulWidget {
   const MatchGauge({
     required this.percentage,
@@ -63,16 +64,15 @@ class _MatchGaugeState extends State<MatchGauge>
     final reduce = context.motionPrefs.reduceMotion;
     final c = context.colors;
     final inheritedColor = DefaultTextStyle.of(context).style.color;
-    final hasLightInheritedText = inheritedColor != null &&
-        inheritedColor.computeLuminance() > 0.5;
+    final hasLightInheritedText =
+        inheritedColor != null && inheritedColor.computeLuminance() > 0.5;
     final onDark = context.isOnDarkSurface || hasLightInheritedText;
     final resolvedTextColor = widget.textColor ?? (onDark ? c.onNavy : c.ink);
     final resolvedTrackColor =
         widget.trackColor ?? (onDark ? c.lineOnDark : c.line);
+    final useKesariGradient = widget.activeColor == null && target >= 75;
     final resolvedActiveColor = widget.activeColor ??
-        (target >= 75
-            ? c.brass500
-            : (onDark ? c.onNavyMuted : c.navy900));
+        (target >= 75 ? c.saffron400 : (onDark ? c.onNavyMuted : c.navy900));
     final style = (widget.labelStyle ?? context.text.caption.semibold).tabular;
 
     return RepaintBoundary(
@@ -81,7 +81,8 @@ class _MatchGaugeState extends State<MatchGauge>
         builder: (context, _) {
           final t = reduce
               ? 1.0
-              : context.motion.curveStandard.transform(_controller.value);
+              : context.motion.curveEmphasizedDecel
+                  .transform(_controller.value);
           final progress = (target / 100.0) * t;
           final displayPct = (target * t).round();
           return SizedBox(
@@ -91,6 +92,7 @@ class _MatchGaugeState extends State<MatchGauge>
               painter: _MatchGaugePainter(
                 progress: progress,
                 activeColor: resolvedActiveColor,
+                useKesariGradient: useKesariGradient,
                 trackColor: resolvedTrackColor,
                 strokeWidth: widget.strokeWidth,
               ),
@@ -112,12 +114,14 @@ class _MatchGaugePainter extends CustomPainter {
   const _MatchGaugePainter({
     required this.progress,
     required this.activeColor,
+    required this.useKesariGradient,
     required this.trackColor,
     required this.strokeWidth,
   });
 
   final double progress;
   final Color activeColor;
+  final bool useKesariGradient;
   final Color trackColor;
   final double strokeWidth;
 
@@ -137,16 +141,23 @@ class _MatchGaugePainter extends CustomPainter {
         ..strokeWidth = strokeWidth,
     );
     if (progress <= 0) return;
+
+    final arcPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth
+      ..strokeCap = StrokeCap.round;
+    if (useKesariGradient) {
+      arcPaint.shader = AppColors.gradKesari.createShader(rect);
+    } else {
+      arcPaint.color = activeColor;
+    }
+
     canvas.drawArc(
       rect,
       -math.pi / 2,
       math.pi * 2 * progress.clamp(0, 1),
       false,
-      Paint()
-        ..color = activeColor
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = strokeWidth
-        ..strokeCap = StrokeCap.round,
+      arcPaint,
     );
   }
 
@@ -154,6 +165,7 @@ class _MatchGaugePainter extends CustomPainter {
   bool shouldRepaint(_MatchGaugePainter oldDelegate) =>
       oldDelegate.progress != progress ||
       oldDelegate.activeColor != activeColor ||
+      oldDelegate.useKesariGradient != useKesariGradient ||
       oldDelegate.trackColor != trackColor ||
       oldDelegate.strokeWidth != strokeWidth;
 }

@@ -1,7 +1,7 @@
 import 'package:design_system/theme/app_theme.dart';
 import 'package:flutter/widgets.dart';
 
-/// Subtle 1.4 s shimmer placeholder synced to ivory/navy tokens.
+/// Subtle 1.4 s warm dawn shimmer placeholder synced to Saffron Atrium tokens (M16).
 class Shimmer extends StatefulWidget {
   const Shimmer({
     required this.child,
@@ -65,8 +65,8 @@ class _ShimmerState extends State<Shimmer> with SingleTickerProviderStateMixin {
     }
 
     final c = context.colors;
-    final baseColor = c.ivory100;
-    final highlightColor = c.surface;
+    final baseColor = c.canvasRecessed;
+    final highlightColor = c.isDark ? c.surfaceRaised : const Color(0xFFFFE2BF);
 
     return RepaintBoundary(
       child: AnimatedBuilder(

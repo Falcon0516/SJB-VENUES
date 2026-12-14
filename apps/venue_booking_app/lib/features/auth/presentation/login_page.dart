@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:venue_booking_app/features/auth/data/renter_auth_repository.dart';
-import 'package:venue_booking_app/features/splash/splash.dart';
 
 class LoginPage extends ConsumerWidget {
   const LoginPage({this.fromLocation, super.key});
@@ -58,8 +57,9 @@ class LoginPage extends ConsumerWidget {
   }
 
   Future<void> _handleDemoSignIn(BuildContext context, WidgetRef ref) async {
-    final ok =
-        await ref.read(renterAuthControllerProvider.notifier).signInDemoAccount();
+    final ok = await ref
+        .read(renterAuthControllerProvider.notifier)
+        .signInDemoAccount();
     if (!context.mounted) return;
     if (ok) {
       context.go(_safeFrom);
@@ -80,6 +80,7 @@ class LoginPage extends ConsumerWidget {
     final env = ref.watch(appEnvProvider);
     final actionState = ref.watch(renterAuthControllerProvider);
     final isExpanded = context.isExpanded;
+    final isShortViewport = MediaQuery.sizeOf(context).height < 720;
 
     final formContent = Column(
       mainAxisSize: MainAxisSize.min,
@@ -94,14 +95,14 @@ class LoginPage extends ConsumerWidget {
               onPressed: () => _handleBack(context, ref),
             ),
           ),
-          SizedBox(height: s.md),
+          SizedBox(height: isShortViewport ? s.xs : s.md),
         ],
         const BrandWordmark(
           showMark: true,
         ),
-        SizedBox(height: s.lg),
+        SizedBox(height: isShortViewport ? s.sm : s.lg),
         Text('Welcome', style: t.h1),
-        SizedBox(height: s.xs),
+        SizedBox(height: isShortViewport ? s.xxs : s.xs),
         Text(
           'Sign in to submit requests, track approvals, and access your campus passes.',
           style: t.body.withColor(c.inkMuted),
@@ -129,7 +130,7 @@ class LoginPage extends ConsumerWidget {
             ),
           ),
         ],
-        SizedBox(height: s.lg),
+        SizedBox(height: isShortViewport ? s.sm : s.lg),
         AppPrimaryButton(
           label: 'Continue with Google',
           leadingIcon: AppIcons.userCheck,
@@ -139,7 +140,7 @@ class LoginPage extends ConsumerWidget {
               ? null
               : () => _handleGoogleSignIn(context, ref),
         ),
-        SizedBox(height: s.sm),
+        SizedBox(height: isShortViewport ? s.xs : s.sm),
         AppSecondaryButton(
           label: 'Continue with phone',
           leadingIcon: AppIcons.phone,
@@ -148,7 +149,7 @@ class LoginPage extends ConsumerWidget {
               ? null
               : () => context.push('/login/phone${_encodedFromQuery()}'),
         ),
-        SizedBox(height: s.sm),
+        SizedBox(height: isShortViewport ? s.xs : s.sm),
         AppSecondaryButton(
           label: 'Continue with email',
           leadingIcon: AppIcons.mail,
@@ -157,9 +158,9 @@ class LoginPage extends ConsumerWidget {
               ? null
               : () => context.push('/login/email${_encodedFromQuery()}'),
         ),
-        SizedBox(height: s.md),
+        SizedBox(height: isShortViewport ? s.xs : s.md),
         Divider(color: c.line, height: 1),
-        SizedBox(height: s.sm),
+        SizedBox(height: isShortViewport ? s.xs : s.sm),
         Wrap(
           alignment: WrapAlignment.spaceBetween,
           crossAxisAlignment: WrapCrossAlignment.center,
@@ -201,70 +202,117 @@ class LoginPage extends ConsumerWidget {
 
     final scaffold = isExpanded
         ? Scaffold(
-            backgroundColor: c.surface,
-            body: Row(
+            backgroundColor: c.ivory50,
+            body: Column(
               children: [
-                const Expanded(
-                  child: _SplitPhotoPanel(),
-                ),
+                const HeritageBannerArtwork(),
                 Expanded(
-                  child: SafeArea(
-                    child: Center(
-                      child: SingleChildScrollView(
-                        padding: EdgeInsets.all(s.xl),
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 400),
-                          child: formContent,
+                  child: Row(
+                    children: [
+                      const Expanded(
+                        child: _SplitPhotoPanel(),
+                      ),
+                      Expanded(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: c.isDark
+                                ? AppColors.gradDawnDark
+                                : AppColors.gradDawn,
+                          ),
+                          child: SafeArea(
+                            top: false,
+                            child: Center(
+                              child: SingleChildScrollView(
+                                padding: EdgeInsets.all(
+                                  isShortViewport ? s.sm : s.xl,
+                                ),
+                                child: ConstrainedBox(
+                                  constraints:
+                                      const BoxConstraints(maxWidth: 420),
+                                  child: ClipRRect(
+                                    borderRadius: context.radii.mdBorder,
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        Container(
+                                          height: 3,
+                                          decoration: const BoxDecoration(
+                                            gradient: AppColors.gradKesari,
+                                          ),
+                                        ),
+                                        LinenCard(
+                                          padding: EdgeInsets.all(
+                                            isShortViewport ? s.md : s.lg,
+                                          ),
+                                          borderRadius: BorderRadius.vertical(
+                                            bottom: Radius.circular(
+                                              context.radii.md,
+                                            ),
+                                          ),
+                                          child: formContent,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
                         ),
                       ),
-                    ),
+                    ],
                   ),
                 ),
               ],
             ),
           )
         : Scaffold(
-            backgroundColor: c.surface,
+            backgroundColor: c.ivory50,
             body: Column(
               children: [
-                // Calm 25% top photograph strip
-                Expanded(
-                  flex: 25,
+                const SafeArea(
+                  bottom: false,
+                  child: HeritageBannerArtwork(),
+                ),
+                // Compact dark Midnight Navy atrium header
+                SizedBox(
+                  height: isShortViewport ? 68 : 136,
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      const AppBundledImage(
-                        assetPath: 'assets/hero/login_split.webp',
-                        fallbackAsset: AppDecorAssets.stoneWallNavy,
-                        semanticLabel: 'SJB campus colonnade',
+                      ColoredBox(
+                        color: c.navy900,
+                        child: Image(
+                          image: AppDecorAssets.atriumDawnPortrait.fullImage(),
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) =>
+                              ColoredBox(color: c.navy900),
+                        ),
                       ),
                       DecoratedBox(
                         decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [c.scrimTop, c.scrimBottom],
-                            stops: const [0.25, 1.0],
-                          ),
+                          gradient: c.isDark
+                              ? AppColors.gradScrimWarmDark
+                              : AppColors.gradScrimWarm,
                         ),
                       ),
                       Positioned(
                         top: s.sm,
                         left: s.sm,
-                        child: SafeArea(
-                          bottom: false,
-                          child: AppIconButton(
-                            icon: AppIcons.back,
-                            tooltip: 'Back',
-                            color: c.ink,
-                            backgroundColor: c.surface,
-                            borderColor: c.line,
-                            onPressed: () => _handleBack(context, ref),
-                          ),
+                        child: AppIconButton(
+                          icon: AppIcons.back,
+                          tooltip: 'Back',
+                          color: c.ink,
+                          backgroundColor: c.surface,
+                          borderColor: c.line,
+                          onPressed: () => _handleBack(context, ref),
                         ),
                       ),
                       Positioned(
                         left: s.lg,
+                        right: s.lg,
                         bottom: s.md,
                         child: Text(
                           'SJB Institute of Technology · Kengeri',
@@ -275,12 +323,23 @@ class LoginPage extends ConsumerWidget {
                   ),
                 ),
                 Expanded(
-                  flex: 75,
-                  child: SafeArea(
-                    top: false,
-                    child: SingleChildScrollView(
-                      padding: EdgeInsets.fromLTRB(s.lg, s.lg, s.lg, s.xl),
-                      child: formContent,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: c.isDark
+                          ? AppColors.gradDawnDark
+                          : AppColors.gradDawn,
+                    ),
+                    child: SafeArea(
+                      top: false,
+                      child: SingleChildScrollView(
+                        padding: EdgeInsets.fromLTRB(
+                          s.lg,
+                          isShortViewport ? s.sm : s.lg,
+                          s.lg,
+                          s.xl,
+                        ),
+                        child: formContent,
+                      ),
                     ),
                   ),
                 ),
@@ -309,50 +368,54 @@ class _SplitPhotoPanel extends StatelessWidget {
     final s = context.space;
     final t = context.text;
 
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        const AppBundledImage(
-          assetPath: 'assets/hero/login_split.webp',
-          fallbackAsset: AppDecorAssets.stoneWallNavy,
-          semanticLabel: 'SJB Institute of Technology campus hall',
-        ),
-        DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [c.scrimTop, c.scrimBottom],
-              stops: const [0.35, 1.0],
+    return ColoredBox(
+      color: c.navy900,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Semantics(
+            image: true,
+            label: 'SJB Institute of Technology campus atrium at dawn',
+            child: Image(
+              image: AppDecorAssets.atriumDawnLandscape.fullImage(),
+              fit: BoxFit.cover,
+              errorBuilder: (_, __, ___) => ColoredBox(color: c.navy900),
             ),
           ),
-        ),
-        Positioned(
-          left: s.xl,
-          right: s.xl,
-          bottom: s.xl,
-          child: SafeArea(
-            top: false,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(width: 48, height: 1.5, color: c.brass500),
-                SizedBox(height: s.md),
-                Text(
-                  'A quiet atrium for lectures, convocations, and civic gatherings.',
-                  style: t.h1.withColor(c.onNavy),
-                ),
-                SizedBox(height: s.xs),
-                Text(
-                  'SJB Institute of Technology, Kengeri, Bengaluru',
-                  style: t.body.withColor(c.onNavyMuted),
-                ),
-              ],
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: c.isDark
+                  ? AppColors.gradScrimWarmDark
+                  : AppColors.gradScrimWarm,
             ),
           ),
-        ),
-      ],
+          Positioned(
+            left: s.xl,
+            right: s.xl,
+            bottom: s.xl,
+            child: SafeArea(
+              top: false,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const DrawRule(width: 64, showOrnaments: true),
+                  SizedBox(height: s.md),
+                  Text(
+                    'A quiet atrium for lectures, convocations, and civic gatherings.',
+                    style: t.h1.withColor(c.onNavy),
+                  ),
+                  SizedBox(height: s.xs),
+                  Text(
+                    'Light of the Sacred Self · SJB Institute of Technology, Kengeri, Bengaluru',
+                    style: t.body.withColor(c.onNavyMuted),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

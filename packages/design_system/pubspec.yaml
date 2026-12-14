@@ -33,6 +33,11 @@ flutter:
     - assets/decor/surfaces/
     - assets/decor/patterns/
     - assets/decor/overlays/
+    - assets/decor/atrium/
+    - assets/heritage/
+    - assets/heritage/banner/
+    - assets/heritage/provisional/
+    - assets/heritage/final/
     - assets/icons/
     - assets/splash/
     - assets/splash/frames_portrait/
@@ -53,4 +58,18 @@ flutter:
         - asset: assets/fonts/Inter-SemiBold.ttf
           weight: 600
         - asset: assets/fonts/Inter-Bold.ttf
+          weight: 700
+    - family: NotoSansKannada
+      fonts:
+        - asset: assets/fonts/NotoSansKannada-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/NotoSansKannada-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/NotoSansKannada-Bold.ttf
+          weight: 700
+    - family: NotoSerifKannada
+      fonts:
+        - asset: assets/fonts/NotoSerifKannada-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/NotoSerifKannada-Bold.ttf
           weight: 700

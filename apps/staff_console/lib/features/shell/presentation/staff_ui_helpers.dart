@@ -41,8 +41,8 @@ String staffAddonCardAsset(
   String? addonName,
   String? iconKey,
 }) {
-  final raw =
-      '${addonIdOrSlug ?? ''} ${iconKey ?? ''} ${addonName ?? ''}'.toLowerCase();
+  final raw = '${addonIdOrSlug ?? ''} ${iconKey ?? ''} ${addonName ?? ''}'
+      .toLowerCase();
   if (raw.contains('wireless') || raw.contains('mic')) {
     return 'assets/addons/wireless_mic@card.webp';
   }
@@ -52,7 +52,9 @@ String staffAddonCardAsset(
       raw.contains('pa_')) {
     return 'assets/addons/speakers@card.webp';
   }
-  if (raw.contains('projector') || raw.contains('led') || raw.contains('wall')) {
+  if (raw.contains('projector') ||
+      raw.contains('led') ||
+      raw.contains('wall')) {
     return 'assets/addons/projector@card.webp';
   }
   if (raw.contains('light')) {
@@ -184,6 +186,82 @@ Future<SavedFileResult?> saveBytesWithFilesToast(
       return null;
     },
   );
+}
+
+/// Calm Midnight Navy primary decision button for Staff Console approval CTAs.
+///
+/// Uses `c.navy900` (`#0F2238` light / `c.navy700` dark) instead of Saffron
+/// gradients so high-risk Approve actions stay institutional and calm (UIUX §7.2).
+class StaffCalmApproveButton extends StatelessWidget {
+  const StaffCalmApproveButton({
+    required this.label,
+    required this.onPressed,
+    this.leadingIcon = AppIcons.check,
+    this.isLoading = false,
+    this.expanded = false,
+    super.key,
+  });
+
+  final String label;
+  final VoidCallback? onPressed;
+  final AppIcons? leadingIcon;
+  final bool isLoading;
+  final bool expanded;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final s = context.space;
+    final r = context.radii;
+    final fill = c.isDark ? c.navy700 : c.navy900;
+    final fg = c.onAnchor;
+
+    return FilledButton(
+      onPressed: isLoading ? null : onPressed,
+      style: FilledButton.styleFrom(
+        backgroundColor: fill,
+        disabledBackgroundColor:
+            fill.withValues(alpha: AppColors.disabledOpacity),
+        foregroundColor: fg,
+        disabledForegroundColor:
+            fg.withValues(alpha: AppColors.disabledOpacity),
+        elevation: 0,
+        minimumSize: Size(
+          expanded ? double.infinity : s.minTouchTarget,
+          s.buttonHeight,
+        ),
+        padding: EdgeInsets.symmetric(horizontal: s.lg),
+        shape: RoundedRectangleBorder(borderRadius: r.mdBorder),
+        textStyle: context.text.body.semibold,
+      ),
+      child: isLoading
+          ? SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                valueColor: AlwaysStoppedAnimation<Color>(fg),
+              ),
+            )
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (leadingIcon != null) ...[
+                  AppIcon(leadingIcon!, size: 18, color: fg),
+                  SizedBox(width: s.xs),
+                ],
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+    );
+  }
 }
 
 /// Disposes modal [TextEditingController]s only when the dialog route unmounts

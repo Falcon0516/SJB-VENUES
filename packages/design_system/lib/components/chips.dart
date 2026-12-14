@@ -4,7 +4,7 @@ import 'package:design_system/theme/app_theme.dart';
 import 'package:design_system/tokens/typography.dart';
 import 'package:flutter/material.dart';
 
-/// 40 px category chip with leading outline icon (selected = navy fill + ivory text).
+/// 40 px category chip with leading outline icon (selected = Midnight Navy fill + saffron accent).
 class CategoryChip extends StatelessWidget {
   const CategoryChip({
     required this.label,
@@ -24,6 +24,7 @@ class CategoryChip extends StatelessWidget {
     final c = context.colors;
     final s = context.space;
     final r = context.radii;
+    final reduce = context.motionPrefs.reduceMotion;
 
     return Semantics(
       button: true,
@@ -35,13 +36,19 @@ class CategoryChip extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           borderRadius: r.smBorder,
-          child: Container(
+          child: AnimatedContainer(
+            duration: reduce ? Duration.zero : context.motion.fast,
+            curve: context.motion.curveEmphasizedDecel,
             height: s.categoryChipHeight,
             padding: EdgeInsets.symmetric(horizontal: s.md),
             decoration: BoxDecoration(
               borderRadius: r.smBorder,
               border: Border.all(
-                color: selected ? c.navy900 : c.line,
+                color: selected
+                    ? (c.isDark
+                        ? c.saffron400.withValues(alpha: 0.75)
+                        : c.navy900)
+                    : c.line,
               ),
             ),
             child: Row(
@@ -50,7 +57,7 @@ class CategoryChip extends StatelessWidget {
                 AppIcon(
                   icon,
                   size: 16,
-                  color: selected ? c.brass500 : c.inkMuted,
+                  color: selected ? c.saffron400 : c.inkMuted,
                 ),
                 SizedBox(width: s.xs),
                 Text(
@@ -59,6 +66,17 @@ class CategoryChip extends StatelessWidget {
                     selected ? c.onNavy : c.ink,
                   ),
                 ),
+                if (selected) ...[
+                  SizedBox(width: s.xs),
+                  Container(
+                    width: 5,
+                    height: 5,
+                    decoration: BoxDecoration(
+                      color: c.saffron400,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -68,7 +86,7 @@ class CategoryChip extends StatelessWidget {
   }
 }
 
-/// 36 px filter chip with navy selected fill.
+/// 36 px filter chip with Midnight Navy selected fill (or warm saffron100 wash when [secondaryBrass]).
 class AppFilterChip extends StatelessWidget {
   const AppFilterChip({
     required this.label,
@@ -90,12 +108,12 @@ class AppFilterChip extends StatelessWidget {
     final c = context.colors;
     final s = context.space;
     final r = context.radii;
-    final fill = selected
-        ? (secondaryBrass ? c.brass100 : c.navy900)
-        : c.surface;
-    final fg = selected
-        ? (secondaryBrass ? c.ink : c.onNavy)
-        : c.ink;
+    final reduce = context.motionPrefs.reduceMotion;
+    final fill =
+        selected ? (secondaryBrass ? c.saffron100 : c.navy900) : c.surface;
+    final fg = selected ? (secondaryBrass ? c.ink : c.onNavy) : c.ink;
+    final iconColor =
+        selected ? (secondaryBrass ? c.saffronInk : c.saffron400) : c.inkMuted;
 
     return Semantics(
       button: true,
@@ -104,7 +122,9 @@ class AppFilterChip extends StatelessWidget {
       child: InkWell(
         onTap: () => onSelected(!selected),
         borderRadius: r.smBorder,
-        child: Container(
+        child: AnimatedContainer(
+          duration: reduce ? Duration.zero : context.motion.fast,
+          curve: context.motion.curveEmphasizedDecel,
           height: s.chipHeight,
           padding: EdgeInsets.symmetric(horizontal: s.sm),
           decoration: BoxDecoration(
@@ -112,7 +132,11 @@ class AppFilterChip extends StatelessWidget {
             borderRadius: r.smBorder,
             border: Border.all(
               color: selected
-                  ? (secondaryBrass ? c.brass500 : c.navy900)
+                  ? (secondaryBrass
+                      ? c.saffron400
+                      : (c.isDark
+                          ? c.saffron400.withValues(alpha: 0.75)
+                          : c.navy900))
                   : c.line,
             ),
           ),
@@ -120,7 +144,7 @@ class AppFilterChip extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (leadingIcon != null) ...[
-                AppIcon(leadingIcon!, size: 15, color: fg),
+                AppIcon(leadingIcon!, size: 15, color: iconColor),
                 SizedBox(width: s.xs),
               ],
               Text(
@@ -249,31 +273,47 @@ class StatusPill extends StatelessWidget {
     final s = context.space;
     final r = context.radii;
 
-    final (bg, fg, iconFg, defaultIcon) = switch (tone) {
+    final (bg, fg, iconFg, borderColor, defaultIcon) = switch (tone) {
       StatusTone.success => (
           c.successSoft,
           c.successInk,
           c.successInk,
+          c.success.withValues(alpha: 0.3),
           AppIcons.checkCircle,
         ),
       StatusTone.warning => (
           c.warningSoft,
           c.warningInk,
           c.warningInk,
+          c.warning.withValues(alpha: 0.45),
           AppIcons.hourglass,
         ),
       StatusTone.danger => (
           c.dangerSoft,
           c.dangerInk,
           c.dangerInk,
+          c.danger.withValues(alpha: 0.3),
           AppIcons.alert,
         ),
-      StatusTone.info => (c.infoSoft, c.info, c.info, AppIcons.info),
-      StatusTone.brass => (c.brass100, c.ink, c.brassInk, AppIcons.clock),
+      StatusTone.info => (
+          c.infoSoft,
+          c.info,
+          c.info,
+          c.info.withValues(alpha: 0.3),
+          AppIcons.info,
+        ),
+      StatusTone.brass => (
+          c.saffron100,
+          c.ink,
+          c.saffronInk,
+          c.saffron400.withValues(alpha: 0.45),
+          AppIcons.clock,
+        ),
       StatusTone.neutral => (
           c.ivory100,
           c.inkMuted,
           c.inkMuted,
+          c.line,
           AppIcons.info,
         ),
     };
@@ -283,6 +323,7 @@ class StatusPill extends StatelessWidget {
       decoration: BoxDecoration(
         color: bg,
         borderRadius: r.fullBorder,
+        border: Border.all(color: borderColor),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -316,7 +357,11 @@ class BookingStatusPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final (label, tone, icon) = switch (status) {
       BookingStatus.draft => ('Draft', StatusTone.neutral, AppIcons.edit),
-      BookingStatus.requested => ('Pending', StatusTone.warning, AppIcons.hourglass),
+      BookingStatus.requested => (
+          'Pending',
+          StatusTone.warning,
+          AppIcons.hourglass
+        ),
       BookingStatus.underReview => (
           'Under review',
           StatusTone.info,
@@ -353,7 +398,11 @@ class BookingStatusPill extends StatelessWidget {
           AppIcons.stampRejected
         ),
       BookingStatus.expired => ('Expired', StatusTone.neutral, AppIcons.clock),
-      BookingStatus.cancelled => ('Cancelled', StatusTone.danger, AppIcons.close),
+      BookingStatus.cancelled => (
+          'Cancelled',
+          StatusTone.danger,
+          AppIcons.close
+        ),
     };
 
     return StatusPill(label: label, tone: tone, icon: icon);

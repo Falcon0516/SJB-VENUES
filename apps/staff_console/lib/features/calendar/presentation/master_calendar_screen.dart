@@ -104,9 +104,7 @@ class _MasterCalendarScreenState extends ConsumerState<MasterCalendarScreen> {
       actionLabel: 'Undo',
       duration: const Duration(seconds: 30),
       onAction: () async {
-        await ref
-            .read(staffConsoleRepositoryProvider)
-            .undoPriorityReservation(
+        await ref.read(staffConsoleRepositoryProvider).undoPriorityReservation(
               blockId: outcome.blockId,
               undoToken: outcome.undoToken,
               staffMe: ref.read(authControllerProvider).staffMe,
@@ -266,7 +264,9 @@ class _MasterCalendarScreenState extends ConsumerState<MasterCalendarScreen> {
                             scrollDirection: Axis.horizontal,
                             child: Row(
                               children: [
-                                for (var i = 0; i < actionButtons.length; i++) ...[
+                                for (var i = 0;
+                                    i < actionButtons.length;
+                                    i++) ...[
                                   if (i > 0) SizedBox(width: s.xs),
                                   actionButtons[i],
                                 ],
@@ -383,7 +383,7 @@ class _MasterCalendarScreenState extends ConsumerState<MasterCalendarScreen> {
                         ),
                         SizedBox(width: s.md),
                         _CalendarLegendDot(
-                          color: c.brass500,
+                          color: c.saffron600,
                           label: 'Priority',
                         ),
                         SizedBox(width: s.md),
@@ -414,7 +414,7 @@ class _MasterCalendarScreenState extends ConsumerState<MasterCalendarScreen> {
                         label: 'Internal event',
                       ),
                       _CalendarLegendDot(
-                        color: c.brass500,
+                        color: c.saffron600,
                         label: 'Institute priority',
                       ),
                       _CalendarLegendDot(
@@ -479,8 +479,7 @@ class _MasterCalendarScreenState extends ConsumerState<MasterCalendarScreen> {
                                     setState(() {
                                       _dragVenueId = venueId;
                                       _dragAnchorHour = _snapHalfHour(h);
-                                      _dragCurrentHour =
-                                          _snapHalfHour(h + 1.0);
+                                      _dragCurrentHour = _snapHalfHour(h + 1.0);
                                     });
                                   },
                                   onDragUpdate: (h) {
@@ -509,8 +508,10 @@ class _MasterCalendarScreenState extends ConsumerState<MasterCalendarScreen> {
                                         initialVenueId: vId,
                                         initialDateIst: query.focusedDateIst,
                                         initialStartHour: startH,
-                                        initialEndHour:
-                                            endH.clamp(_minHour + 0.5, _maxHour),
+                                        initialEndHour: endH.clamp(
+                                          _minHour + 0.5,
+                                          _maxHour,
+                                        ),
                                       );
                                     }
                                   },
@@ -800,9 +801,10 @@ class _DayResourceTimeline extends StatelessWidget {
                                   .where((e) => e.venueId == venue.id)
                                   .toList(growable: false);
 
-                              final isDraggingThisRow = dragVenueId == venue.id &&
-                                  dragAnchorHour != null &&
-                                  dragCurrentHour != null;
+                              final isDraggingThisRow =
+                                  dragVenueId == venue.id &&
+                                      dragAnchorHour != null &&
+                                      dragCurrentHour != null;
 
                               return GestureDetector(
                                 behavior: HitTestBehavior.opaque,
@@ -821,9 +823,8 @@ class _DayResourceTimeline extends StatelessWidget {
                                               (details.localPosition.dx /
                                                   hourWidth),
                                         ),
-                                onPanEnd: !canCreateBlock
-                                    ? null
-                                    : (_) => onDragEnd(),
+                                onPanEnd:
+                                    !canCreateBlock ? null : (_) => onDragEnd(),
                                 child: Container(
                                   height: 76,
                                   decoration: BoxDecoration(
@@ -844,8 +845,9 @@ class _DayResourceTimeline extends StatelessWidget {
                                               decoration: BoxDecoration(
                                                 border: Border(
                                                   right: BorderSide(
-                                                    color: c.line
-                                                        .withValues(alpha: 0.45),
+                                                    color: c.line.withValues(
+                                                      alpha: 0.45,
+                                                    ),
                                                   ),
                                                 ),
                                               ),
@@ -906,7 +908,8 @@ class _DayResourceTimeline extends StatelessWidget {
   ) {
     final c = context.colors;
     final startH = a < b ? a : b;
-    final endH = (a < b ? b : a) <= startH + 0.5 ? startH + 0.5 : (a < b ? b : a);
+    final endH =
+        (a < b ? b : a) <= startH + 0.5 ? startH + 0.5 : (a < b ? b : a);
     final left = (startH - minHour) * hourWidth;
     final width = ((endH - startH) * hourWidth).clamp(24.0, 800.0);
 
@@ -945,7 +948,7 @@ class _DayResourceTimeline extends StatelessWidget {
       CalendarColorKey.confirmed => (c.successSoft, c.success, c.ink),
       CalendarColorKey.pendingHold => (c.warningSoft, c.warning, c.ink),
       CalendarColorKey.internal => (c.infoSoft, c.info, c.ink),
-      CalendarColorKey.institutePriority => (c.brass100, c.brass500, c.ink),
+      CalendarColorKey.institutePriority => (c.saffron100, c.saffron600, c.ink),
       CalendarColorKey.maintenance => (c.ivory100, c.line, c.inkMuted),
     };
 
@@ -1351,7 +1354,8 @@ class _CalendarEventInspectorPanel extends ConsumerWidget {
     final t = context.text;
     final c = context.colors;
     final r = context.radii;
-    final asset = staffVenueCardAsset(event.venueId, venueName: event.venueName);
+    final asset =
+        staffVenueCardAsset(event.venueId, venueName: event.venueName);
 
     final content = Column(
       mainAxisSize: MainAxisSize.min,
@@ -1449,7 +1453,10 @@ class _CalendarEventInspectorPanel extends ConsumerWidget {
                 spacing: s.xs,
                 runSpacing: s.xs,
                 children: [
-                  const StatusPill(label: 'Submitted', tone: StatusTone.neutral),
+                  const StatusPill(
+                    label: 'Submitted',
+                    tone: StatusTone.neutral,
+                  ),
                   const StatusPill(label: 'Reviewed', tone: StatusTone.info),
                   StatusPill(
                     label: event.colorKey.label,
@@ -1529,7 +1536,9 @@ class _CalendarLegendDot extends StatelessWidget {
           width: 14,
           height: 14,
           decoration: BoxDecoration(
-            color: hatched ? context.colors.ivory100 : color.withValues(alpha: 0.2),
+            color: hatched
+                ? context.colors.ivory100
+                : color.withValues(alpha: 0.2),
             borderRadius: context.radii.smBorder,
             border: Border.all(color: color),
           ),

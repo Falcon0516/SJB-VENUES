@@ -26,36 +26,57 @@ class VenueBookingApp extends ConsumerWidget {
             ? instName
             : 'SJB Venue Hub');
 
-    return MotionPreferencesScope(
-      preferences: motionPrefs,
-      child: MaterialApp.router(
-        title: appTitle,
-        debugShowCheckedModeBanner: false,
-        theme: AppTheme.light(isDesktop: isDesktop),
-        darkTheme: AppTheme.dark(isDesktop: isDesktop),
-        themeMode: themeMode,
-        routerConfig: router,
-        localizationsDelegates: const [
-          AppLocalizations.delegate,
-          GlobalMaterialLocalizations.delegate,
-          GlobalWidgetsLocalizations.delegate,
-          GlobalCupertinoLocalizations.delegate,
-        ],
-        supportedLocales: AppLocalizations.supportedLocales,
-        builder: (context, child) {
-          if (settings?.maintenanceMode ?? false) {
-            return Column(
+    return HeritageProvider(
+      child: MotionPreferencesScope(
+        preferences: motionPrefs,
+        child: MaterialApp.router(
+          title: appTitle,
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.light(isDesktop: isDesktop),
+          darkTheme: AppTheme.dark(isDesktop: isDesktop),
+          themeMode: themeMode,
+          routerConfig: router,
+          localizationsDelegates: const [
+            AppLocalizations.delegate,
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          supportedLocales: AppLocalizations.supportedLocales,
+          builder: (context, child) {
+            final navProgressController =
+                ref.watch(topNavProgressControllerProvider);
+            final body = (settings?.maintenanceMode ?? false)
+                ? Column(
+                    children: [
+                      const OfflineBanner(
+                        message:
+                            'Scheduled maintenance is underway. Browsing and saved passes remain available.',
+                      ),
+                      Expanded(child: child ?? const SizedBox.shrink()),
+                    ],
+                  )
+                : (child ?? const SizedBox.shrink());
+            return Stack(
               children: [
-                const OfflineBanner(
-                  message:
-                      'Scheduled maintenance is underway. Browsing and saved passes remain available.',
+                body,
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: IgnorePointer(
+                    child: SafeArea(
+                      bottom: false,
+                      child: TopNavProgressHairline(
+                        controller: navProgressController,
+                      ),
+                    ),
+                  ),
                 ),
-                Expanded(child: child ?? const SizedBox.shrink()),
               ],
             );
-          }
-          return child ?? const SizedBox.shrink();
-        },
+          },
+        ),
       ),
     );
   }

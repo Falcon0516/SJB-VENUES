@@ -161,6 +161,10 @@ enum AppIcons {
   checkDouble(name: 'check_double', assetPath: 'assets/icons/check_double.svg', group: 'Navigation & Chrome'),
   bookmark(name: 'bookmark', assetPath: 'assets/icons/bookmark.svg', group: 'Navigation & Chrome'),
   compass(name: 'compass', assetPath: 'assets/icons/compass.svg', group: 'Navigation & Chrome'),
+  lotus(name: 'lotus', assetPath: 'assets/icons/lotus.svg', group: 'Saffron Atrium'),
+  diya(name: 'diya', assetPath: 'assets/icons/diya.svg', group: 'Saffron Atrium'),
+  jali(name: 'jali', assetPath: 'assets/icons/jali.svg', group: 'Saffron Atrium'),
+  bellTemple(name: 'bell_temple', assetPath: 'assets/icons/bell_temple.svg', group: 'Saffron Atrium'),
   ;
 
   const AppIcons({

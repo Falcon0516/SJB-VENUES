@@ -3,18 +3,26 @@ import 'dart:math' as math;
 import 'package:design_system/design_system.dart';
 import 'package:flutter/material.dart';
 
-/// Quiet, low-opacity architectural seal shown on a decided folio (`DESIGN_CONCEPT.md` §5).
+enum StampSealTone { approved, rejected, needsChanges }
+
+/// Quiet, low-opacity architectural office seal shown on a decided folio (M21).
+///
+/// Includes the monochrome college emblem ④ in its centre and maps ring/ink
+/// tones semantically: Approved = `success` green, Rejected = `danger` sacredRed,
+/// Needs changes = `warning` gold. Never places portraits inside stamps.
 class StampSeal extends StatelessWidget {
   const StampSeal({
     required this.label,
     this.isPositive = true,
+    this.tone,
     this.subtitle,
-    this.size = 96,
+    this.size = 104,
     super.key,
   });
 
   final String label;
   final bool isPositive;
+  final StampSealTone? tone;
   final String? subtitle;
   final double size;
 
@@ -22,11 +30,18 @@ class StampSeal extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final t = context.text;
-    final sealColor = isPositive ? c.brass500 : c.danger;
+    final effectiveTone =
+        tone ?? (isPositive ? StampSealTone.approved : StampSealTone.rejected);
+    final sealColor = switch (effectiveTone) {
+      StampSealTone.approved => c.success,
+      StampSealTone.rejected => c.danger,
+      StampSealTone.needsChanges => c.warningInk,
+    };
+    final emblem = HeritageContent.of(context).emblem;
 
     return IgnorePointer(
       child: Opacity(
-        opacity: 0.22,
+        opacity: 0.24,
         child: Transform.rotate(
           angle: -math.pi / 18,
           child: SizedBox(
@@ -40,11 +55,28 @@ class StampSeal extends StatelessWidget {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
-                        'SJBIT',
-                        style: t.overline.withColor(sealColor),
-                        textAlign: TextAlign.center,
+                      ClipOval(
+                        child: ColorFiltered(
+                          colorFilter:
+                              ColorFilter.mode(sealColor, BlendMode.modulate),
+                          child: emblem.isSvg
+                              ? const BrandMark(
+                                  size: 20,
+                                  variant: BrandMarkVariant.mono,
+                                )
+                              : Image(
+                                  image: emblem.toImageProvider(),
+                                  width: 22,
+                                  height: 22,
+                                  fit: BoxFit.contain,
+                                  errorBuilder: (_, __, ___) => const BrandMark(
+                                    size: 20,
+                                    variant: BrandMarkVariant.mono,
+                                  ),
+                                ),
+                        ),
                       ),
+                      const SizedBox(height: 2),
                       Text(
                         label.toUpperCase(),
                         style: t.caption.semibold.withColor(sealColor),

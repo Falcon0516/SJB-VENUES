@@ -1,5 +1,6 @@
 import 'package:design_system/icons/app_icons.dart';
 import 'package:design_system/theme/app_theme.dart';
+import 'package:design_system/theme/component_themes.dart';
 import 'package:design_system/tokens/colors.dart';
 import 'package:design_system/tokens/typography.dart';
 import 'package:flutter/material.dart';
@@ -59,6 +60,87 @@ class _PressableButtonShellState extends State<_PressableButtonShell> {
   }
 }
 
+/// M9 single diagonal sheen (`360 ms`, `topLeft -> bottomRight`) triggered once on hover-enter or press.
+class _SingleSheenOverlay extends StatefulWidget {
+  const _SingleSheenOverlay({
+    required this.triggerActive,
+    required this.enabled,
+  });
+
+  final bool triggerActive;
+  final bool enabled;
+
+  @override
+  State<_SingleSheenOverlay> createState() => _SingleSheenOverlayState();
+}
+
+class _SingleSheenOverlayState extends State<_SingleSheenOverlay>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 360),
+  );
+
+  @override
+  void didUpdateWidget(covariant _SingleSheenOverlay oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.enabled || context.motionPrefs.disableSheen) {
+      if (_controller.isAnimating) {
+        _controller.stop();
+      }
+      _controller.value = 0;
+      return;
+    }
+    if (!oldWidget.triggerActive && widget.triggerActive) {
+      _controller.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.enabled || context.motionPrefs.disableSheen) {
+      return const SizedBox.shrink();
+    }
+    return RepaintBoundary(
+      child: IgnorePointer(
+        child: AnimatedBuilder(
+          animation: _controller,
+          builder: (context, _) {
+            if (_controller.status == AnimationStatus.dismissed ||
+                _controller.value == 0 ||
+                _controller.value == 1) {
+              return const SizedBox.shrink();
+            }
+            final t = context.motion.curveEmphasizedDecel
+                .transform(_controller.value);
+            final sweep = -1.4 + (t * 2.8);
+            return DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment(sweep - 0.55, -1),
+                  end: Alignment(sweep + 0.55, 1),
+                  colors: [
+                    Colors.white.withValues(alpha: 0),
+                    Colors.white.withValues(alpha: 0.22),
+                    Colors.white.withValues(alpha: 0),
+                  ],
+                  stops: const [0.0, 0.5, 1.0],
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
 class _ButtonContent extends StatelessWidget {
   const _ButtonContent({
     required this.label,
@@ -111,8 +193,9 @@ class _ButtonContent extends StatelessWidget {
   }
 }
 
-/// Primary navy (or ivory when inverted on dark header) CTA button.
-class AppPrimaryButton extends StatelessWidget {
+/// Primary Saffron CTA button (`gradKesariCTA` gradient fill + M9 single diagonal sheen + focus ring),
+/// or high-contrast ivory when [inverted] on dark surfaces.
+class AppPrimaryButton extends StatefulWidget {
   const AppPrimaryButton({
     required this.label,
     required this.onPressed,
@@ -133,52 +216,112 @@ class AppPrimaryButton extends StatelessWidget {
   final bool inverted;
 
   @override
+  State<AppPrimaryButton> createState() => _AppPrimaryButtonState();
+}
+
+class _AppPrimaryButtonState extends State<AppPrimaryButton> {
+  bool _focused = false;
+
+  @override
   Widget build(BuildContext context) {
     final c = context.colors;
     final s = context.space;
     final r = context.radii;
-    final fill = inverted ? c.onNavy : c.primaryButtonFill;
-    final hoverFill = inverted ? c.onNavyMuted : c.navy700;
-    final fg = inverted ? c.navy950 : c.primaryButtonText;
+    final enabled = widget.onPressed != null && !widget.isLoading;
+    final fg = widget.inverted ? c.navy950 : c.primaryButtonText;
+    final effectiveFg =
+        enabled ? fg : fg.withValues(alpha: AppColors.disabledOpacity);
 
     return _PressableButtonShell(
-      onPressed: onPressed,
-      isLoading: isLoading,
+      onPressed: widget.onPressed,
+      isLoading: widget.isLoading,
       builder: (context, {required hovered, required pressed}) {
+        final decoration = widget.inverted
+            ? BoxDecoration(
+                color: !enabled
+                    ? c.onNavy.withValues(alpha: AppColors.disabledOpacity)
+                    : (hovered ? c.onNavyMuted : c.onNavy),
+                borderRadius: r.mdBorder,
+              )
+            : AppGradientButtonStyle.decoration(
+                c,
+                r,
+                hovered: hovered && enabled,
+                disabled: !enabled,
+              );
+
         final button = FilledButton(
-          onPressed: isLoading ? null : onPressed,
+          onPressed: widget.isLoading ? null : widget.onPressed,
+          onFocusChange: (focused) => setState(() => _focused = focused),
           style: FilledButton.styleFrom(
-            backgroundColor: hovered && onPressed != null ? hoverFill : fill,
+            backgroundColor: Colors.transparent,
+            disabledBackgroundColor: Colors.transparent,
+            shadowColor: Colors.transparent,
+            surfaceTintColor: Colors.transparent,
             foregroundColor: fg,
-            disabledBackgroundColor:
-                fill.withValues(alpha: AppColors.disabledOpacity),
             disabledForegroundColor:
                 fg.withValues(alpha: AppColors.disabledOpacity),
+            overlayColor: widget.inverted
+                ? c.navy950.withValues(alpha: AppColors.pressedOpacity)
+                : Colors.white.withValues(alpha: AppColors.pressedOpacity),
+            elevation: 0,
             minimumSize: Size(
-              expanded ? double.infinity : s.minTouchTarget,
+              widget.expanded ? double.infinity : s.minTouchTarget,
               s.buttonHeight,
             ),
             shape: RoundedRectangleBorder(borderRadius: r.mdBorder),
             textStyle: context.text.body.semibold,
           ),
           child: _ButtonContent(
-            label: label,
-            color: onPressed == null
-                ? fg.withValues(alpha: AppColors.disabledOpacity)
-                : fg,
-            isLoading: isLoading,
-            leadingIcon: leadingIcon,
-            trailingIcon: trailingIcon,
+            label: widget.label,
+            color: effectiveFg,
+            isLoading: widget.isLoading,
+            leadingIcon: widget.leadingIcon,
+            trailingIcon: widget.trailingIcon,
           ),
         );
-        return expanded ? SizedBox(width: double.infinity, child: button) : button;
+
+        final decorated = AnimatedContainer(
+          duration: context.motionPrefs.reduceMotion
+              ? Duration.zero
+              : context.motion.instant,
+          decoration: BoxDecoration(
+            borderRadius: r.mdBorder,
+            border: _focused && enabled
+                ? Border.all(color: c.focusRing, width: 2)
+                : null,
+          ),
+          child: ClipRRect(
+            borderRadius: r.mdBorder,
+            child: Stack(
+              fit: StackFit.passthrough,
+              children: [
+                Positioned.fill(
+                  child: DecoratedBox(decoration: decoration),
+                ),
+                button,
+                if (!widget.inverted)
+                  Positioned.fill(
+                    child: _SingleSheenOverlay(
+                      triggerActive: hovered || pressed,
+                      enabled: enabled,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+
+        return widget.expanded
+            ? SizedBox(width: double.infinity, child: decorated)
+            : decorated;
       },
     );
   }
 }
 
-/// Secondary 1 px outlined button.
-class AppSecondaryButton extends StatelessWidget {
+/// Secondary 1.2 px saffron-outlined button with warm saffron100 hover wash.
+class AppSecondaryButton extends StatefulWidget {
   const AppSecondaryButton({
     required this.label,
     required this.onPressed,
@@ -197,54 +340,66 @@ class AppSecondaryButton extends StatelessWidget {
   final bool expanded;
 
   @override
+  State<AppSecondaryButton> createState() => _AppSecondaryButtonState();
+}
+
+class _AppSecondaryButtonState extends State<AppSecondaryButton> {
+  bool _focused = false;
+
+  @override
   Widget build(BuildContext context) {
     final c = context.colors;
     final s = context.space;
     final r = context.radii;
-    final fg = c.ink;
+    final enabled = widget.onPressed != null && !widget.isLoading;
+    final fg = c.saffronInk;
+    final outlineColor = !enabled
+        ? c.line
+        : (_focused ? c.focusRing : (c.isDark ? c.saffron400 : c.saffronInk));
 
     return _PressableButtonShell(
-      onPressed: onPressed,
-      isLoading: isLoading,
+      onPressed: widget.onPressed,
+      isLoading: widget.isLoading,
       builder: (context, {required hovered, required pressed}) {
         final button = OutlinedButton(
-          onPressed: isLoading ? null : onPressed,
+          onPressed: widget.isLoading ? null : widget.onPressed,
+          onFocusChange: (focused) => setState(() => _focused = focused),
           style: OutlinedButton.styleFrom(
             foregroundColor: fg,
             disabledForegroundColor:
                 fg.withValues(alpha: AppColors.disabledOpacity),
-            backgroundColor: hovered && onPressed != null
-                ? c.hoverOverlay
+            backgroundColor: hovered && enabled
+                ? c.saffron100.withValues(alpha: c.isDark ? 0.55 : 0.72)
                 : Colors.transparent,
             side: BorderSide(
-              color: onPressed == null
-                  ? c.line
-                  : (c.isDark ? c.lineOnDark : c.navy900),
+              color: outlineColor,
+              width: _focused && enabled ? 2.0 : 1.2,
             ),
             minimumSize: Size(
-              expanded ? double.infinity : s.minTouchTarget,
+              widget.expanded ? double.infinity : s.minTouchTarget,
               s.buttonHeight,
             ),
             shape: RoundedRectangleBorder(borderRadius: r.mdBorder),
             textStyle: context.text.body.semibold,
           ),
           child: _ButtonContent(
-            label: label,
-            color: onPressed == null
-                ? fg.withValues(alpha: AppColors.disabledOpacity)
-                : fg,
-            isLoading: isLoading,
-            leadingIcon: leadingIcon,
-            trailingIcon: trailingIcon,
+            label: widget.label,
+            color:
+                enabled ? fg : fg.withValues(alpha: AppColors.disabledOpacity),
+            isLoading: widget.isLoading,
+            leadingIcon: widget.leadingIcon,
+            trailingIcon: widget.trailingIcon,
           ),
         );
-        return expanded ? SizedBox(width: double.infinity, child: button) : button;
+        return widget.expanded
+            ? SizedBox(width: double.infinity, child: button)
+            : button;
       },
     );
   }
 }
 
-/// Text button with subtle brass underline on web/desktop hover.
+/// Text button with subtle saffron underline on web/desktop hover.
 class AppTextButton extends StatelessWidget {
   const AppTextButton({
     required this.label,
@@ -267,7 +422,7 @@ class AppTextButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final s = context.space;
-    final fg = color ?? (c.isDark ? c.brass500 : c.navy900);
+    final fg = color ?? (c.isDark ? c.saffron400 : c.royal);
 
     return _PressableButtonShell(
       onPressed: onPressed,
@@ -281,9 +436,10 @@ class AppTextButton extends StatelessWidget {
                 fg.withValues(alpha: AppColors.disabledOpacity),
             minimumSize: Size(s.minTouchTarget, s.minTouchTarget),
             textStyle: context.text.body.semibold.copyWith(
-              decoration:
-                  hovered && onPressed != null ? TextDecoration.underline : null,
-              decorationColor: c.brass500,
+              decoration: hovered && onPressed != null
+                  ? TextDecoration.underline
+                  : null,
+              decorationColor: c.saffron400,
               decorationThickness: 1.5,
             ),
           ),
@@ -336,7 +492,9 @@ class AppDestructiveButton extends StatelessWidget {
           foregroundColor: fg,
           backgroundColor: filled
               ? c.danger
-              : (hovered && onPressed != null ? c.dangerSoft : Colors.transparent),
+              : (hovered && onPressed != null
+                  ? c.dangerSoft
+                  : Colors.transparent),
           side: filled ? BorderSide.none : BorderSide(color: c.danger),
           minimumSize: Size(
             expanded ? double.infinity : s.minTouchTarget,
@@ -355,7 +513,9 @@ class AppDestructiveButton extends StatelessWidget {
             leadingIcon: leadingIcon,
           ),
         );
-        return expanded ? SizedBox(width: double.infinity, child: button) : button;
+        return expanded
+            ? SizedBox(width: double.infinity, child: button)
+            : button;
       },
     );
   }
@@ -424,10 +584,11 @@ class AppIconButton extends StatelessWidget {
               ),
               child: Text(
                 badgeCount! > 99 ? '99+' : '$badgeCount',
-                style: context.text.caption.tabular.withColor(c.navy950).copyWith(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                    ),
+                style:
+                    context.text.caption.tabular.withColor(c.navy950).copyWith(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                        ),
               ),
             ),
           ),

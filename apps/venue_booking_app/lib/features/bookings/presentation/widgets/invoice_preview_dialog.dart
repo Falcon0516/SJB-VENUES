@@ -53,7 +53,9 @@ class _InvoicePreviewDialogState extends ConsumerState<InvoicePreviewDialog> {
     if (result.isOk) {
       final nav = Navigator.of(context);
       final rootCtx = nav.context;
-      nav.pop();
+      if (nav.canPop()) {
+        nav.pop();
+      }
       if (rootCtx.mounted) {
         await BookingFileActions.presentSavedOutcome(
           rootCtx,

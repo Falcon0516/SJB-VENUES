@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:api_client/api_client.dart';
@@ -16,6 +17,7 @@ import 'package:venue_booking_app/features/explore/data/explore_repository.dart'
 import 'package:venue_booking_app/features/explore/domain/explore_models.dart';
 import 'package:venue_booking_app/features/explore/presentation/explore_providers.dart';
 import 'package:venue_booking_app/features/explore/presentation/widgets/explore_filter_sheet.dart';
+import 'package:venue_booking_app/features/explore/presentation/widgets/venue_hub_heritage_header.dart';
 import 'package:venue_booking_app/features/notifications/notifications.dart';
 import 'package:venue_booking_app/features/profile/controllers/profile_controller.dart';
 import 'package:venue_booking_app/features/splash/splash.dart';
@@ -33,6 +35,7 @@ class ExplorePage extends ConsumerStatefulWidget {
 }
 
 class _ExplorePageState extends ConsumerState<ExplorePage> {
+  final ScrollController _scrollController = ScrollController();
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
   final Debouncer _searchDebouncer = Debouncer(
@@ -42,6 +45,12 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
   bool _hasAnimatedEntrance = false;
   bool _searchFocused = false;
   bool _didHydrateQueryParams = false;
+  late final List<FocusNode> _heritageFocusNodes = List<FocusNode>.generate(
+    kVenueHubHeaderHeritageItems.length,
+    (i) => FocusNode(
+      debugLabel: 'venue_hub_heritage_${kVenueHubHeaderHeritageItems[i].id}',
+    ),
+  );
 
   @override
   void initState() {
@@ -76,6 +85,10 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
 
   @override
   void dispose() {
+    for (final node in _heritageFocusNodes) {
+      node.dispose();
+    }
+    _scrollController.dispose();
     _searchController.dispose();
     _searchFocusNode.dispose();
     _searchDebouncer.dispose();
@@ -87,7 +100,8 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
     ref.read(exploreVisibleLimitProvider.notifier).state =
         ExploreRepository.pageLimit;
     final qp = next.toQueryParams();
-    final target = Uri(path: '/explore', queryParameters: qp.isEmpty ? null : qp);
+    final target =
+        Uri(path: '/explore', queryParameters: qp.isEmpty ? null : qp);
     if (mounted) {
       GoRouter.of(context).replace<void>(target.toString());
     }
@@ -95,7 +109,8 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
 
   Future<void> _openFilterPanel() async {
     final current = ref.read(exploreFilterProvider);
-    final updated = await showExploreFilters(context: context, initial: current);
+    final updated =
+        await showExploreFilters(context: context, initial: current);
     if (updated != null && mounted) {
       _updateFilter(updated);
     }
@@ -141,23 +156,6 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
     final l10n = AppLocalizations.of(context);
     final env = ref.watch(appEnvProvider);
     final branding = ref.watch(publicSettingsProvider).valueOrNull?.branding;
-    final shortName = branding?.shortName?.trim();
-    final instName = branding?.institutionName?.trim();
-    final address = branding?.address?.trim();
-    final brandTitle = (shortName != null && shortName.isNotEmpty)
-        ? shortName
-        : ((instName != null && instName.isNotEmpty)
-            ? instName
-            : 'SJB Venue Hub');
-    final brandSubtitle = (address != null && address.isNotEmpty)
-        ? address
-        : ((shortName != null &&
-                shortName.isNotEmpty &&
-                instName != null &&
-                instName.isNotEmpty)
-            ? instName
-            : 'Spaces for every occasion');
-    final brandLogoUrl = branding?.logoUrl?.trim();
     final brandAccentColor = parseHexColor(branding?.accentColor);
 
     final filter = ref.watch(exploreFilterProvider);
@@ -172,7 +170,8 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
     final favourites = ref.watch(exploreFavouritesProvider);
     final recentSearches = ref.watch(recentSearchesProvider);
     final upcomingAsync = ref.watch(upcomingBookingProvider);
-    final unreadCount = ref.watch(unreadNotificationCountProvider).valueOrNull ?? 0;
+    final unreadCount =
+        ref.watch(unreadNotificationCountProvider).valueOrNull ?? 0;
     final user = ref.watch(effectiveRenterUserProvider);
     final profileState = ref.watch(profileControllerProvider);
     final clock = ref.watch(exploreClockProvider);
@@ -192,11 +191,25 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
     final topPad = MediaQuery.paddingOf(context).top;
 
     final textScale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0);
-    return ColoredBox(
-      color: c.ivory50,
+    final viewportWidth = MediaQuery.sizeOf(context).width;
+    final isMobileStacked = viewportWidth <= 640;
+    final bp = context.breakpoint;
+    final headerBodyHeight = isMobileStacked
+        ? 196.0
+        : switch (bp) {
+            AppBreakpoint.compact => 136.0,
+            AppBreakpoint.medium => 136.0,
+            AppBreakpoint.expanded => 150.0,
+            AppBreakpoint.large => 150.0,
+          };
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: c.isDark ? AppColors.gradDawnDark : AppColors.gradDawn,
+      ),
       child: AppPullToRefreshIndicator(
         onRefresh: _onRefresh,
         child: CustomScrollView(
+          controller: _scrollController,
           slivers: [
             if (isOfflineBannerVisible)
               SliverToBoxAdapter(
@@ -209,23 +222,21 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
                 ),
               ),
 
-            // Compact dusk atrium banner with pinned frosted Search Pill
+            // Dark saffron-washed atrium header with Heritage lockup and pinned Search Bar
             SliverPersistentHeader(
               pinned: true,
               delegate: _ExploreAtriumHeaderDelegate(
                 topPadding: isOfflineBannerVisible ? 0 : topPad,
                 textScale: textScale,
-                brandTitle: brandTitle,
-                brandSubtitle: brandSubtitle,
-                brandLogoUrl: (brandLogoUrl != null && brandLogoUrl.isNotEmpty)
-                    ? env.normalizeAssetUrl(brandLogoUrl)
-                    : null,
-                brandAccentColor: brandAccentColor,
+                headerBodyHeight: headerBodyHeight,
+                isMobileStacked: isMobileStacked,
+                heritageFocusNodes: _heritageFocusNodes,
                 userName: user?.name ?? 'Guest',
                 isSignedIn: user != null,
                 avatarImage: avatarProvider,
                 unreadCount: unreadCount,
                 activeFilterCount: filter.activeBadgeCount,
+                isSearchFocused: _searchFocused,
                 searchController: _searchController,
                 searchFocusNode: _searchFocusNode,
                 searchHint: l10n.searchHint,
@@ -295,7 +306,9 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
                             selected: selected,
                             onTap: () {
                               HapticFeedback.selectionClick();
-                              _updateFilter(filter.copyWith(category: item.key));
+                              _updateFilter(
+                                filter.copyWith(category: item.key),
+                              );
                             },
                           );
                         },
@@ -496,7 +509,8 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
                           onAction: activeBanners.first.actionRoute == null
                               ? null
                               : () {
-                                  final route = activeBanners.first.actionRoute!;
+                                  final route =
+                                      activeBanners.first.actionRoute!;
                                   if (route.startsWith('/venues/')) {
                                     context.push(route);
                                   } else {
@@ -514,9 +528,15 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
                           title: l10n.featuredVenues,
                           subtitle: greeting,
                         ),
+                        SizedBox(height: s.xxs),
+                        const Align(
+                          alignment: Alignment.centerLeft,
+                          child: DrawRule(showOrnaments: true),
+                        ),
                         SizedBox(height: s.sm),
                         _FeaturedMultiPhotoHero(
                           venue: featured,
+                          scrollController: _scrollController,
                           useFakeApi: env.useFakeApi,
                           originBaseUrl: env.originBaseUrl,
                           isFavourited: favourites.contains(featured.id),
@@ -593,7 +613,10 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
                               originBaseUrl: env.originBaseUrl,
                               isFavourited: favourites.contains(venues[i].id),
                               animateEntrance: shouldAnimateEntrance,
-                              staggerDelay: context.motion.staggerBase * i,
+                              staggerDelay: StaggerGrid.delayFor(
+                                i,
+                                step: const Duration(milliseconds: 48),
+                              ),
                               onToggleFavourite: () => ref
                                   .read(exploreFavouritesProvider.notifier)
                                   .toggle(venues[i].id),
@@ -647,13 +670,15 @@ class _ExploreAtriumHeaderDelegate extends SliverPersistentHeaderDelegate {
   const _ExploreAtriumHeaderDelegate({
     required this.topPadding,
     required this.textScale,
-    required this.brandTitle,
-    required this.brandSubtitle,
+    required this.headerBodyHeight,
+    required this.isMobileStacked,
+    required this.heritageFocusNodes,
     required this.userName,
     required this.isSignedIn,
     required this.avatarImage,
     required this.unreadCount,
     required this.activeFilterCount,
+    required this.isSearchFocused,
     required this.searchController,
     required this.searchFocusNode,
     required this.searchHint,
@@ -663,21 +688,19 @@ class _ExploreAtriumHeaderDelegate extends SliverPersistentHeaderDelegate {
     required this.onFilterTap,
     required this.onAvatarTap,
     required this.onBellTap,
-    this.brandLogoUrl,
-    this.brandAccentColor,
   });
 
   final double topPadding;
   final double textScale;
-  final String brandTitle;
-  final String brandSubtitle;
-  final String? brandLogoUrl;
-  final Color? brandAccentColor;
+  final double headerBodyHeight;
+  final bool isMobileStacked;
+  final List<FocusNode> heritageFocusNodes;
   final String userName;
   final bool isSignedIn;
   final ImageProvider? avatarImage;
   final int unreadCount;
   final int activeFilterCount;
+  final bool isSearchFocused;
   final TextEditingController searchController;
   final FocusNode searchFocusNode;
   final String searchHint;
@@ -689,10 +712,11 @@ class _ExploreAtriumHeaderDelegate extends SliverPersistentHeaderDelegate {
   final VoidCallback onBellTap;
 
   @override
-  double get minExtent => topPadding + 74 + (textScale - 1.0) * 14;
+  double get minExtent => topPadding + 78 + (textScale - 1.0) * 14;
 
   @override
-  double get maxExtent => topPadding + 152 + (textScale - 1.0) * 32;
+  double get maxExtent =>
+      topPadding + headerBodyHeight + (textScale - 1.0) * 28;
 
   @override
   Widget build(
@@ -707,229 +731,287 @@ class _ExploreAtriumHeaderDelegate extends SliverPersistentHeaderDelegate {
 
     final span = (maxExtent - minExtent).clamp(1.0, double.infinity);
     final collapseT = (shrinkOffset / span).clamp(0.0, 1.0);
-    final brandOpacity = (1.0 - collapseT * 1.4).clamp(0.0, 1.0);
+    final brandOpacity = (1.0 - collapseT * 2.0).clamp(0.0, 1.0);
+    final disableBlur = context.motionPrefs.disableHeaderScale;
+    final viewPad = MediaQuery.paddingOf(context);
 
-    return Container(
-      decoration: BoxDecoration(color: c.navy900),
-      clipBehavior: Clip.antiAlias,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          const Opacity(
-            opacity: 0.42,
-            child: AppBundledImage(
-              assetPath: 'assets/hero/explore_header.webp',
-              fallbackAsset: AppDecorAssets.navyPlaster,
-            ),
-          ),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  c.navy950.withValues(alpha: 0.35),
-                  c.navy900.withValues(alpha: 0.9),
-                ],
+    final rightActions = <Widget>[
+      DecoratedBox(
+        decoration: SjbSaffronHeaderTokens.navyChipDecoration(r.fullBorder),
+        child: AppIconButton(
+          icon: AppIcons.bell,
+          tooltip: 'Notifications',
+          color: SjbSaffronHeaderTokens.cream,
+          badgeCount: unreadCount,
+          onPressed: onBellTap,
+        ),
+      ),
+      SizedBox(width: s.xs),
+      Semantics(
+        button: true,
+        label: isSignedIn ? 'Open profile for $userName' : 'Sign in to account',
+        child: DecoratedBox(
+          decoration: SjbSaffronHeaderTokens.navyChipDecoration(r.fullBorder),
+          child: Padding(
+            padding: const EdgeInsets.all(3),
+            child: InkWell(
+              onTap: onAvatarTap,
+              borderRadius: r.fullBorder,
+              child: AppAvatar(
+                name: userName,
+                image: avatarImage,
+                size: 36,
+                verified: isSignedIn,
               ),
             ),
           ),
-          Padding(
-            padding: EdgeInsets.fromLTRB(s.lg, topPadding + s.xs, s.lg, s.sm),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                if (brandOpacity > 0.04)
-                  Expanded(
-                    child: Opacity(
-                      opacity: brandOpacity,
-                      child: Row(
-                        children: [
-                          if (brandLogoUrl != null)
-                            ClipRRect(
-                              borderRadius: r.smBorder,
-                              child: SizedBox(
-                                width: 26,
-                                height: 26,
-                                child: SjbNetworkImage(
-                                  url: brandLogoUrl!,
-                                  fit: BoxFit.contain,
-                                ),
-                              ),
-                            )
-                          else
-                            const BrandMark(
-                              size: 26,
-                              variant: BrandMarkVariant.ivory,
-                            ),
-                          SizedBox(width: s.sm),
-                          Expanded(
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  brandTitle,
-                                  style:
-                                      t.bodyLarge.semibold.withColor(c.onNavy),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                Text(
-                                  brandSubtitle,
-                                  style: t.caption.withColor(
-                                    brandAccentColor ?? c.brass500,
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ],
-                            ),
-                          ),
-                          AppIconButton(
-                            icon: AppIcons.bell,
-                            tooltip: 'Notifications',
-                            color: c.onNavy,
-                            badgeCount: unreadCount,
-                            onPressed: onBellTap,
-                          ),
-                          SizedBox(width: s.xs),
-                          Semantics(
-                            button: true,
-                            label: isSignedIn
-                                ? 'Open profile for $userName'
-                                : 'Sign in to account',
-                            child: InkWell(
-                              onTap: onAvatarTap,
-                              borderRadius: r.fullBorder,
-                              child: AppAvatar(
-                                name: userName,
-                                image: avatarImage,
-                                size: 36,
-                                verified: isSignedIn,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+        ),
+      ),
+    ];
+
+    return ClipRect(
+      child: SjbSaffronHeaderBand(
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (collapseT > 0.05 && !disableBlur)
+              ClipRect(
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(
+                    sigmaX: 12 * collapseT,
+                    sigmaY: 12 * collapseT,
                   ),
-                ClipRRect(
-                  borderRadius: r.fullBorder,
-                  child: BackdropFilter(
-                    filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-                    child: Container(
-                      constraints: const BoxConstraints(minHeight: 52),
-                      decoration: BoxDecoration(
-                        color: c.surface.withValues(alpha: 0.94),
-                        borderRadius: r.fullBorder,
-                        border: Border.all(color: c.line),
-                        boxShadow: context.elevation.e2,
-                      ),
-                      child: Focus(
-                        focusNode: searchFocusNode,
-                        child: TextField(
-                          controller: searchController,
-                          onChanged: onSearchChanged,
-                          onSubmitted: onSearchSubmitted,
-                          style: t.body.withColor(c.ink),
-                          textInputAction: TextInputAction.search,
-                          decoration: InputDecoration(
-                            hintText: searchHint,
-                            hintStyle: t.body.withColor(c.inkMuted),
-                            border: InputBorder.none,
-                            enabledBorder: InputBorder.none,
-                            focusedBorder: InputBorder.none,
-                            filled: false,
-                            isDense: true,
-                            contentPadding: EdgeInsets.symmetric(
-                              vertical: s.sm,
-                            ),
-                            prefixIcon: Padding(
-                              padding: EdgeInsets.only(left: s.md, right: s.xs),
-                              child: AppIcon(
-                                AppIcons.search,
-                                size: 18,
-                                color: c.brassInk,
-                              ),
-                            ),
-                            prefixIconConstraints: const BoxConstraints(
-                              minWidth: 38,
-                              minHeight: 38,
-                            ),
-                            suffixIcon: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                if (searchController.text.isNotEmpty)
-                                  IconButton(
-                                    tooltip: 'Clear search',
-                                    onPressed: onSearchClear,
-                                    icon: AppIcon(
-                                      AppIcons.close,
-                                      size: 16,
-                                      color: c.inkMuted,
-                                    ),
-                                  ),
-                                Padding(
-                                  padding: EdgeInsets.only(right: s.xs),
-                                  child: Semantics(
-                                    button: true,
-                                    label: 'Filter venues',
-                                    child: InkWell(
-                                      onTap: onFilterTap,
-                                      borderRadius: r.fullBorder,
-                                      child: Container(
-                                        padding: EdgeInsets.symmetric(
-                                          horizontal: s.sm,
-                                          vertical: s.xs,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: activeFilterCount > 0
-                                              ? c.navy900
-                                              : c.ivory100,
-                                          borderRadius: r.fullBorder,
-                                          border: Border.all(
-                                            color: activeFilterCount > 0
-                                                ? c.brass500
-                                                : c.line,
+                  child: const SizedBox.expand(),
+                ),
+              ),
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                s.lg + viewPad.left,
+                topPadding + s.xxs,
+                s.lg + viewPad.right,
+                s.xs + 4,
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  if (brandOpacity > 0.04)
+                    Expanded(
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          if (isMobileStacked) {
+                            if (constraints.maxHeight < 76) {
+                              return const SizedBox.shrink();
+                            }
+                            final topRowHeight =
+                                math.min<double>(constraints.maxHeight * 0.44, 52);
+                            return Opacity(
+                              opacity: brandOpacity,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  SizedBox(
+                                    height: topRowHeight,
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          child: Align(
+                                            alignment: Alignment.centerLeft,
+                                            child: FittedBox(
+                                              fit: BoxFit.scaleDown,
+                                              alignment: Alignment.centerLeft,
+                                              child: VenueHubHeritageLogos(
+                                                logoSize: topRowHeight,
+                                                focusNodes: heritageFocusNodes,
+                                              ),
+                                            ),
                                           ),
                                         ),
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            AppIcon(
-                                              AppIcons.sliders,
-                                              size: 16,
+                                        SizedBox(width: s.sm),
+                                        ...rightActions,
+                                      ],
+                                    ),
+                                  ),
+                                  SizedBox(height: s.xxs),
+                                  const Expanded(
+                                    child: VenueHubHeaderTitleLockup(
+                                      allowMobileTwoLineTitle: true,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          }
+
+                          if (constraints.maxHeight < 28) {
+                            return const SizedBox.shrink();
+                          }
+                          return Opacity(
+                            opacity: brandOpacity,
+                            child: Row(
+                              children: [
+                                ConstrainedBox(
+                                  constraints: BoxConstraints(
+                                    maxWidth: constraints.maxWidth * 0.44,
+                                  ),
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    alignment: Alignment.centerLeft,
+                                    child: VenueHubHeritageLogos(
+                                      logoSize: constraints.maxHeight,
+                                      focusNodes: heritageFocusNodes,
+                                    ),
+                                  ),
+                                ),
+                                SizedBox(width: s.sm),
+                                Expanded(
+                                  child: SizedBox(
+                                    height: constraints.maxHeight,
+                                    child: const VenueHubHeaderTitleLockup(),
+                                  ),
+                                ),
+                                SizedBox(width: s.sm),
+                                ...rightActions,
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  if (brandOpacity > 0.04) SizedBox(height: s.xxs),
+                  Container(
+                    decoration: BoxDecoration(
+                      borderRadius: r.fullBorder,
+                      boxShadow: const <BoxShadow>[
+                        BoxShadow(
+                          color: SjbSaffronHeaderTokens.searchShadowNavy,
+                          blurRadius: 24,
+                          offset: Offset(0, 8),
+                        ),
+                      ],
+                    ),
+                    child: ClipRRect(
+                      borderRadius: r.fullBorder,
+                      child: AnimatedContainer(
+                        duration: context.motionPrefs
+                            .effectiveDuration(context.motion.fast),
+                        constraints: const BoxConstraints(minHeight: 52),
+                        decoration: BoxDecoration(
+                          color: c.navy950.withValues(alpha: 0.94),
+                          borderRadius: r.fullBorder,
+                          border: Border.all(
+                            color: isSearchFocused
+                                ? c.saffron400
+                                : Colors.white.withValues(alpha: 0.14),
+                            width: isSearchFocused ? 1.5 : 1,
+                          ),
+                        ),
+                        child: Focus(
+                          focusNode: searchFocusNode,
+                          child: TextField(
+                            controller: searchController,
+                            onChanged: onSearchChanged,
+                            onSubmitted: onSearchSubmitted,
+                            style: t.body.withColor(c.onNavy),
+                            cursorColor: c.saffron400,
+                            textInputAction: TextInputAction.search,
+                            decoration: InputDecoration(
+                              hintText: searchHint,
+                              hintStyle: t.body.withColor(c.onNavyMuted),
+                              border: InputBorder.none,
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
+                              filled: false,
+                              isDense: true,
+                              contentPadding: EdgeInsets.symmetric(
+                                vertical: s.sm,
+                              ),
+                              prefixIcon: Padding(
+                                padding: EdgeInsets.only(left: s.md, right: s.xs),
+                                child: AppIcon(
+                                  AppIcons.search,
+                                  size: 18,
+                                  color: c.saffron400,
+                                ),
+                              ),
+                              prefixIconConstraints: const BoxConstraints(
+                                minWidth: 38,
+                                minHeight: 38,
+                              ),
+                              suffixIcon: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (searchController.text.isNotEmpty)
+                                    IconButton(
+                                      tooltip: 'Clear search',
+                                      onPressed: onSearchClear,
+                                      icon: AppIcon(
+                                        AppIcons.close,
+                                        size: 16,
+                                        color: c.onNavyMuted,
+                                      ),
+                                    ),
+                                  Padding(
+                                    padding: EdgeInsets.only(right: s.xs),
+                                    child: Semantics(
+                                      button: true,
+                                      label: 'Filter venues',
+                                      child: InkWell(
+                                        onTap: onFilterTap,
+                                        borderRadius: r.fullBorder,
+                                        child: Container(
+                                          padding: EdgeInsets.symmetric(
+                                            horizontal: s.sm,
+                                            vertical: s.xs,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: activeFilterCount > 0
+                                                ? c.saffron400
+                                                : c.navy700,
+                                            borderRadius: r.fullBorder,
+                                            border: Border.all(
                                               color: activeFilterCount > 0
-                                                  ? c.onNavy
-                                                  : c.ink,
+                                                  ? c.saffron400
+                                                  : c.lineOnDark,
                                             ),
-                                            if (activeFilterCount > 0) ...[
-                                              SizedBox(width: s.xxs),
-                                              Text(
-                                                '$activeFilterCount',
-                                                style: t.caption.tabular
-                                                    .withColor(c.brass500),
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              AppIcon(
+                                                AppIcons.sliders,
+                                                size: 16,
+                                                color: activeFilterCount > 0
+                                                    ? c.navy950
+                                                    : c.onNavy,
                                               ),
+                                              if (activeFilterCount > 0) ...[
+                                                SizedBox(width: s.xxs),
+                                                Text(
+                                                  '$activeFilterCount',
+                                                  style: t
+                                                      .caption.semibold.tabular
+                                                      .withColor(c.navy950),
+                                                ),
+                                              ],
                                             ],
-                                          ],
+                                          ),
                                         ),
                                       ),
                                     ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -938,15 +1020,15 @@ class _ExploreAtriumHeaderDelegate extends SliverPersistentHeaderDelegate {
   bool shouldRebuild(covariant _ExploreAtriumHeaderDelegate old) {
     return old.topPadding != topPadding ||
         old.textScale != textScale ||
-        old.brandTitle != brandTitle ||
-        old.brandSubtitle != brandSubtitle ||
-        old.brandLogoUrl != brandLogoUrl ||
-        old.brandAccentColor != brandAccentColor ||
+        old.headerBodyHeight != headerBodyHeight ||
+        old.isMobileStacked != isMobileStacked ||
+        old.heritageFocusNodes != heritageFocusNodes ||
         old.userName != userName ||
         old.isSignedIn != isSignedIn ||
         old.avatarImage != avatarImage ||
         old.unreadCount != unreadCount ||
         old.activeFilterCount != activeFilterCount ||
+        old.isSearchFocused != isSearchFocused ||
         old.searchHint != searchHint;
   }
 }
@@ -1064,14 +1146,15 @@ class _CategoryThumbnailPill extends StatelessWidget {
           onTap: onTap,
           borderRadius: r.mdBorder,
           child: AnimatedContainer(
-            duration: context.motion.fast,
+            duration:
+                context.motionPrefs.effectiveDuration(context.motion.fast),
             curve: context.motion.curveStandard,
             width: 96,
-            padding: EdgeInsets.all(s.xxs),
+            padding: EdgeInsets.fromLTRB(s.xxs, s.xxs, s.xxs, 2),
             decoration: BoxDecoration(
               borderRadius: r.mdBorder,
               border: Border.all(
-                color: selected ? c.brass500 : c.line,
+                color: selected ? c.saffron400 : c.line,
                 width: selected ? 1.5 : 1,
               ),
             ),
@@ -1107,6 +1190,18 @@ class _CategoryThumbnailPill extends StatelessWidget {
                     ),
                   ),
                 ),
+                const SizedBox(height: 2),
+                AnimatedContainer(
+                  duration: context.motionPrefs
+                      .effectiveDuration(context.motion.fast),
+                  curve: context.motion.curveStandard,
+                  height: 2,
+                  width: selected ? 44 : 0,
+                  decoration: BoxDecoration(
+                    gradient: selected ? AppColors.gradKesari : null,
+                    borderRadius: r.fullBorder,
+                  ),
+                ),
               ],
             ),
           ),
@@ -1132,7 +1227,7 @@ class _CompactCustomiseBar extends StatelessWidget {
       button: true,
       label: 'Match space with Customise wizard',
       child: Material(
-        color: c.surface,
+        color: c.saffron100,
         borderRadius: r.mdBorder,
         child: InkWell(
           onTap: onTap,
@@ -1142,7 +1237,7 @@ class _CompactCustomiseBar extends StatelessWidget {
             padding: EdgeInsets.symmetric(horizontal: s.sm, vertical: s.xxs),
             decoration: BoxDecoration(
               borderRadius: r.mdBorder,
-              border: Border.all(color: c.line),
+              border: Border.all(color: c.saffron400.withValues(alpha: 0.45)),
             ),
             child: Row(
               children: [
@@ -1168,7 +1263,7 @@ class _CompactCustomiseBar extends StatelessWidget {
                   ),
                 ),
                 SizedBox(width: s.xs),
-                AppIcon(AppIcons.forward, size: 16, color: c.brassInk),
+                AppIcon(AppIcons.forward, size: 16, color: c.saffronInk),
               ],
             ),
           ),
@@ -1181,6 +1276,7 @@ class _CompactCustomiseBar extends StatelessWidget {
 class _FeaturedMultiPhotoHero extends StatefulWidget {
   const _FeaturedMultiPhotoHero({
     required this.venue,
+    required this.scrollController,
     required this.useFakeApi,
     required this.isFavourited,
     required this.onToggleFavourite,
@@ -1189,6 +1285,7 @@ class _FeaturedMultiPhotoHero extends StatefulWidget {
   });
 
   final VenueSummaryDto venue;
+  final ScrollController scrollController;
   final bool useFakeApi;
   final String? originBaseUrl;
   final bool isFavourited;
@@ -1228,94 +1325,96 @@ class _FeaturedMultiPhotoHeroState extends State<_FeaturedMultiPhotoHero> {
     final aspect = context.isCompact ? 4 / 3 : 16 / 9;
 
     final photoStack = Stack(
-                fit: StackFit.expand,
-                children: [
-                  PageView.builder(
-                    controller: _pageController,
-                    itemCount: gallery.length,
-                    onPageChanged: (i) => setState(() => _pageIndex = i),
-                    itemBuilder: (context, index) => SjbNetworkImage.fromMedia(
-                      gallery[index],
-                      logicalWidth: 900,
-                      devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+      fit: StackFit.expand,
+      children: [
+        ParallaxHero(
+          controller: widget.scrollController,
+          factor: 0.14,
+          enableScale: false,
+          child: PageView.builder(
+            controller: _pageController,
+            itemCount: gallery.length,
+            onPageChanged: (i) => setState(() => _pageIndex = i),
+            itemBuilder: (context, index) => SjbNetworkImage.fromMedia(
+              gallery[index],
+              logicalWidth: 900,
+              devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+            ),
+          ),
+        ),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: c.isDark
+                ? AppColors.gradScrimWarmDark
+                : AppColors.gradScrimWarm,
+          ),
+        ),
+        Positioned(
+          top: s.sm,
+          left: s.sm,
+          child: Container(
+            padding: EdgeInsets.symmetric(
+              horizontal: s.sm,
+              vertical: s.xxs,
+            ),
+            decoration: BoxDecoration(
+              color: c.navy900.withValues(alpha: 0.90),
+              borderRadius: r.fullBorder,
+              border: Border.all(color: c.saffron400),
+            ),
+            child: Text(
+              venue.bookingMode == BookingMode.instant
+                  ? 'Instant book'
+                  : 'Featured hall',
+              style: t.caption.semibold.withColor(c.saffron400),
+            ),
+          ),
+        ),
+        Positioned(
+          top: s.sm,
+          right: s.sm,
+          child: _AnimatedBookmarkButton(
+            saved: widget.isFavourited,
+            onPressed: widget.onToggleFavourite,
+          ),
+        ),
+        Positioned(
+          left: s.md,
+          right: s.md,
+          bottom: s.md,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      venue.name,
+                      style: t.h2.withColor(c.onNavy),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
-                  ),
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [c.scrimTop, c.scrimBottom],
-                        stops: const [0.45, 1.0],
-                      ),
+                    Text(
+                      '${venue.campusLocation} · ${venue.capacity} seats',
+                      style: t.caption.withColor(c.onNavyMuted),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
-                  ),
-                  Positioned(
-                    top: s.sm,
-                    left: s.sm,
-                    child: Container(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: s.sm,
-                        vertical: s.xxs,
-                      ),
-                      decoration: BoxDecoration(
-                        color: c.navy900.withValues(alpha: 0.88),
-                        borderRadius: r.fullBorder,
-                        border: Border.all(color: c.brass500),
-                      ),
-                      child: Text(
-                        venue.bookingMode == BookingMode.instant
-                            ? 'Instant book'
-                            : 'Featured hall',
-                        style: t.caption.semibold.withColor(c.brass500),
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    top: s.sm,
-                    right: s.sm,
-                    child: _AnimatedBookmarkButton(
-                      saved: widget.isFavourited,
-                      onPressed: widget.onToggleFavourite,
-                    ),
-                  ),
-                  Positioned(
-                    left: s.md,
-                    right: s.md,
-                    bottom: s.md,
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                venue.name,
-                                style: t.h2.withColor(c.onNavy),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              Text(
-                                '${venue.campusLocation} · ${venue.capacity} seats',
-                                style: t.caption.withColor(c.onNavyMuted),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ],
-                          ),
-                        ),
-                        if (gallery.length > 1)
-                          _GalleryDots(
-                            count: gallery.length,
-                            activeIndex: _pageIndex,
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
-              );
+                  ],
+                ),
+              ),
+              if (gallery.length > 1)
+                _GalleryDots(
+                  count: gallery.length,
+                  activeIndex: _pageIndex,
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
 
     final card = Container(
       decoration: BoxDecoration(
@@ -1330,6 +1429,10 @@ class _FeaturedMultiPhotoHeroState extends State<_FeaturedMultiPhotoHero> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            Container(
+              height: 3,
+              decoration: const BoxDecoration(gradient: AppColors.gradKesari),
+            ),
             if (context.isExpanded)
               SizedBox(height: 320, child: photoStack)
             else
@@ -1551,7 +1654,7 @@ class _ExploreVenueTileState extends State<_ExploreVenueTile> {
     );
 
     if (!widget.animateEntrance) return card;
-    return StaggeredItem(
+    return ScrollReveal(
       delay: widget.staggerDelay,
       child: card,
     );

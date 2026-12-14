@@ -1,9 +1,10 @@
 import 'dart:math' as math;
 
 import 'package:design_system/theme/app_theme.dart';
+import 'package:design_system/tokens/colors.dart';
 import 'package:flutter/material.dart';
 
-/// Restrained thin brass pull-to-refresh wrapper (no generic Material spinner).
+/// Restrained thin saffron pull-to-refresh wrapper (M17).
 class AppPullToRefreshIndicator extends StatelessWidget {
   const AppPullToRefreshIndicator({
     required this.onRefresh,
@@ -19,7 +20,7 @@ class AppPullToRefreshIndicator extends StatelessWidget {
     final c = context.colors;
     return RefreshIndicator.adaptive(
       onRefresh: onRefresh,
-      color: c.brass500,
+      color: c.isDark ? c.saffron400 : c.saffron600,
       backgroundColor: c.surfaceRaised,
       strokeWidth: 2,
       child: child,
@@ -27,9 +28,12 @@ class AppPullToRefreshIndicator extends StatelessWidget {
   }
 }
 
-/// Custom thin brass arc indicator usable inside custom refresh headers.
-class BrassArcIndicator extends StatefulWidget {
-  const BrassArcIndicator({
+/// Backwards-compatible alias for [SaffronArcIndicator].
+typedef BrassArcIndicator = SaffronArcIndicator;
+
+/// Custom thin saffron arc indicator usable inside custom refresh headers (M17).
+class SaffronArcIndicator extends StatefulWidget {
+  const SaffronArcIndicator({
     this.size = 24,
     this.progress,
     super.key,
@@ -39,10 +43,10 @@ class BrassArcIndicator extends StatefulWidget {
   final double? progress;
 
   @override
-  State<BrassArcIndicator> createState() => _BrassArcIndicatorState();
+  State<SaffronArcIndicator> createState() => _SaffronArcIndicatorState();
 }
 
-class _BrassArcIndicatorState extends State<BrassArcIndicator>
+class _SaffronArcIndicatorState extends State<SaffronArcIndicator>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
 
@@ -62,7 +66,7 @@ class _BrassArcIndicatorState extends State<BrassArcIndicator>
   }
 
   @override
-  void didUpdateWidget(covariant BrassArcIndicator oldWidget) {
+  void didUpdateWidget(covariant SaffronArcIndicator oldWidget) {
     super.didUpdateWidget(oldWidget);
     _syncSpin();
   }
@@ -97,10 +101,13 @@ class _BrassArcIndicatorState extends State<BrassArcIndicator>
             width: widget.size,
             height: widget.size,
             child: CustomPaint(
-              painter: _BrassArcPainter(
-                color: c.brass500,
-                startAngle: p == null ? _controller.value * math.pi * 2 : -math.pi / 2,
-                sweepAngle: p == null ? math.pi * 1.15 : (p.clamp(0, 1) * math.pi * 1.8),
+              painter: _SaffronArcPainter(
+                fallbackColor: c.saffron400,
+                startAngle:
+                    p == null ? _controller.value * math.pi * 2 : -math.pi / 2,
+                sweepAngle: p == null
+                    ? math.pi * 1.15
+                    : (p.clamp(0, 1) * math.pi * 1.8),
               ),
             ),
           );
@@ -110,14 +117,14 @@ class _BrassArcIndicatorState extends State<BrassArcIndicator>
   }
 }
 
-class _BrassArcPainter extends CustomPainter {
-  const _BrassArcPainter({
-    required this.color,
+class _SaffronArcPainter extends CustomPainter {
+  const _SaffronArcPainter({
+    required this.fallbackColor,
     required this.startAngle,
     required this.sweepAngle,
   });
 
-  final Color color;
+  final Color fallbackColor;
   final double startAngle;
   final double sweepAngle;
 
@@ -130,7 +137,8 @@ class _BrassArcPainter extends CustomPainter {
       sweepAngle,
       false,
       Paint()
-        ..color = color
+        ..color = fallbackColor
+        ..shader = AppColors.gradKesari.createShader(rect)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.75
         ..strokeCap = StrokeCap.round,
@@ -138,8 +146,8 @@ class _BrassArcPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_BrassArcPainter oldDelegate) =>
+  bool shouldRepaint(_SaffronArcPainter oldDelegate) =>
       oldDelegate.startAngle != startAngle ||
       oldDelegate.sweepAngle != sweepAngle ||
-      oldDelegate.color != color;
+      oldDelegate.fallbackColor != fallbackColor;
 }

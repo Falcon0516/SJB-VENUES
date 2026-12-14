@@ -12,6 +12,7 @@ import 'package:go_router/go_router.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:venue_booking_app/features/auth/data/renter_auth_repository.dart';
 import 'package:venue_booking_app/features/auth/domain/auth_models.dart';
+import 'package:venue_booking_app/features/auth/presentation/widgets/saffron_auth_shell.dart';
 import 'package:venue_booking_app/features/booking_flow/presentation/widgets/demo_fill_helper.dart';
 import 'package:venue_booking_app/features/profile/controllers/profile_controller.dart';
 import 'package:venue_booking_app/features/profile/data/profile_service.dart';
@@ -166,27 +167,36 @@ class _ProfileOnboardingPageState extends ConsumerState<ProfileOnboardingPage> {
           } else if (k.contains('address')) {
             nextAnswers[field.key] =
                 'No. 42, BGS Health & Education City, Kengeri, Bengaluru 560060';
-          } else if (k.contains('description') || k.contains('about') || k.contains('bio')) {
+          } else if (k.contains('description') ||
+              k.contains('about') ||
+              k.contains('bio')) {
             nextAnswers[field.key] =
                 'Community service and educational outreach organisation hosting civic events.';
           } else if (k.contains('dept') || k.contains('department')) {
             nextAnswers[field.key] = 'Academic Outreach Cell';
-          } else if (k.contains('desig') || k.contains('role') || k.contains('title')) {
+          } else if (k.contains('desig') ||
+              k.contains('role') ||
+              k.contains('title')) {
             nextAnswers[field.key] = 'Programme Convenor';
           } else if (k.contains('phone') || k.contains('mobile')) {
             nextAnswers[field.key] = '+919845012345';
           } else if (type == DynamicFieldType.toggle) {
             nextAnswers[field.key] = true;
-          } else if (type == DynamicFieldType.number || type == DynamicFieldType.slider) {
+          } else if (type == DynamicFieldType.number ||
+              type == DynamicFieldType.slider) {
             nextAnswers[field.key] = (field.min ?? 10).round();
-          } else if (type == DynamicFieldType.dropdown && field.options.isNotEmpty) {
+          } else if (type == DynamicFieldType.dropdown &&
+              field.options.isNotEmpty) {
             nextAnswers[field.key] = field.options.first.value;
-          } else if (type == DynamicFieldType.multiChoice && field.options.isNotEmpty) {
+          } else if (type == DynamicFieldType.multiChoice &&
+              field.options.isNotEmpty) {
             nextAnswers[field.key] = [field.options.first.value];
-          } else if (type == DynamicFieldType.singleChoice && field.options.isNotEmpty) {
+          } else if (type == DynamicFieldType.singleChoice &&
+              field.options.isNotEmpty) {
             nextAnswers[field.key] = field.options.first.value;
           } else if (type == DynamicFieldType.longText) {
-            nextAnswers[field.key] = 'Sample ${field.label} details for venue booking profile.';
+            nextAnswers[field.key] =
+                'Sample ${field.label} details for venue booking profile.';
           } else if (type == DynamicFieldType.url) {
             nextAnswers[field.key] = 'https://sjbit.edu.in';
           } else if (type == DynamicFieldType.text) {
@@ -222,8 +232,8 @@ class _ProfileOnboardingPageState extends ConsumerState<ProfileOnboardingPage> {
   Future<String?> _pickImage(DynamicFormField field) async {
     final completer =
         Completer<({String name, String mime, Uint8List bytes})?>();
-    final sheetFuture = AppBottomSheet.show<
-        ({String name, String mime, Uint8List bytes})?>(
+    final sheetFuture =
+        AppBottomSheet.show<({String name, String mime, Uint8List bytes})?>(
       context,
       title: field.label,
       subtitle: 'Take a photo or choose an image from your device.',
@@ -353,203 +363,161 @@ class _ProfileOnboardingPageState extends ConsumerState<ProfileOnboardingPage> {
     final actionState = ref.watch(renterAuthControllerProvider);
     final env = ref.watch(appEnvProvider);
 
-    return Scaffold(
-      backgroundColor: c.ivory50,
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: EdgeInsets.all(s.lg),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 560),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
+    return SaffronAuthShell(
+      title: 'Complete your profile',
+      subtitle:
+          'This appears on your venue requests and GST tax invoices. You can edit more details anytime.',
+      maxWidth: 560,
+      headerTrailing: !env.isProduction
+          ? DemoFillActionButton(
+              isLoading: actionState.isBusy,
+              onPressed: () => _handleDemoFillProfile(formAsync.valueOrNull),
+            )
+          : null,
+      cardChild: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          AppTextField(
+            controller: _nameController,
+            label: 'Full name',
+            hintText: 'Meera Kulkarni',
+            prefixIcon: AppIcons.profile,
+            requiredField: true,
+            errorText: _nameError,
+            onChanged: (_) {
+              if (_nameError != null) {
+                setState(() => _nameError = null);
+              }
+            },
+          ),
+          SizedBox(height: s.md),
+          Text('Renter category', style: t.caption.semibold),
+          SizedBox(height: s.xs),
+          Wrap(
+            spacing: s.xs,
+            runSpacing: s.xs,
+            children: [
+              AppChoiceChip(
+                label: 'External organisation',
+                icon: AppIcons.building,
+                selected: _renterType == RenterType.externalOrganisation,
+                onSelected: () => setState(
+                  () => _renterType = RenterType.externalOrganisation,
+                ),
+              ),
+              AppChoiceChip(
+                label: 'External individual',
+                icon: AppIcons.profile,
+                selected: _renterType == RenterType.externalIndividual,
+                onSelected: () => setState(
+                  () => _renterType = RenterType.externalIndividual,
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: s.md),
+          AppTextField(
+            controller: _orgController,
+            label: _renterType == RenterType.externalOrganisation
+                ? 'Organisation or institution name'
+                : 'Organisation (optional)',
+            hintText: 'Rotary Club of Kengeri',
+            prefixIcon: AppIcons.building,
+            requiredField: _renterType == RenterType.externalOrganisation,
+            errorText: _orgError,
+            onChanged: (_) {
+              if (_orgError != null) {
+                setState(() => _orgError = null);
+              }
+            },
+          ),
+          SizedBox(height: s.md),
+          AppTextField(
+            controller: _professionController,
+            label: 'Role or profession',
+            hintText: 'Programme Convenor',
+            prefixIcon: AppIcons.documentId,
+          ),
+          formAsync.when(
+            loading: () => Padding(
+              padding: EdgeInsets.only(top: s.md),
+              child: const AppSkeletonLine(height: 44),
+            ),
+            error: (_, __) => const SizedBox.shrink(),
+            data: (dto) {
+              final schema = _convertDynamicSchema(dto);
+              if (schema.sections.isEmpty) {
+                return const SizedBox.shrink();
+              }
+              return Padding(
+                padding: EdgeInsets.only(top: s.lg),
+                child: DynamicFormRenderer(
+                  schema: schema,
+                  answers: _dynamicAnswers,
+                  onPickImageAsync: _pickImage,
+                  onChanged: (next) => setState(() => _dynamicAnswers = next),
+                ),
+              );
+            },
+          ),
+          SizedBox(height: s.md),
+          Divider(color: c.line, height: 1),
+          SizedBox(height: s.sm),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Checkbox(
+                value: _acceptedTerms,
+                onChanged: (v) => setState(() {
+                  _acceptedTerms = v ?? false;
+                  _consentError = null;
+                }),
+              ),
+              Expanded(
+                child: Padding(
+                  padding: EdgeInsets.only(top: s.xs),
+                  child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('Complete your profile', style: t.h1),
-                            SizedBox(height: s.xs),
-                            Text(
-                              'This appears on your venue requests and GST tax invoices. You can edit more details anytime.',
-                              style: t.body.withColor(c.inkMuted),
-                            ),
-                          ],
-                        ),
+                      Text(
+                        'I agree to SJB Institute of Technology venue booking terms and privacy notice.',
+                        style: t.body,
                       ),
-                      if (!env.isProduction) ...[
-                        SizedBox(width: s.sm),
-                        DemoFillActionButton(
-                          isLoading: actionState.isBusy,
-                          onPressed: () =>
-                              _handleDemoFillProfile(formAsync.valueOrNull),
-                        ),
-                      ],
-                    ],
-                  ),
-                  SizedBox(height: s.lg),
-                  LinenCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        AppTextField(
-                          controller: _nameController,
-                          label: 'Full name',
-                          hintText: 'Meera Kulkarni',
-                          prefixIcon: AppIcons.profile,
-                          requiredField: true,
-                          errorText: _nameError,
-                          onChanged: (_) {
-                            if (_nameError != null) {
-                              setState(() => _nameError = null);
-                            }
-                          },
-                        ),
-                        SizedBox(height: s.md),
-                        Text('Renter category', style: t.caption.semibold),
-                        SizedBox(height: s.xs),
-                        Wrap(
-                          spacing: s.xs,
-                          runSpacing: s.xs,
-                          children: [
-                            AppChoiceChip(
-                              label: 'External organisation',
-                              icon: AppIcons.building,
-                              selected:
-                                  _renterType == RenterType.externalOrganisation,
-                              onSelected: () => setState(
-                                () =>
-                                    _renterType = RenterType.externalOrganisation,
-                              ),
-                            ),
-                            AppChoiceChip(
-                              label: 'External individual',
-                              icon: AppIcons.profile,
-                              selected:
-                                  _renterType == RenterType.externalIndividual,
-                              onSelected: () => setState(
-                                () => _renterType = RenterType.externalIndividual,
-                              ),
-                            ),
-                          ],
-                        ),
-                        SizedBox(height: s.md),
-                        AppTextField(
-                          controller: _orgController,
-                          label: _renterType == RenterType.externalOrganisation
-                              ? 'Organisation or institution name'
-                              : 'Organisation (optional)',
-                          hintText: 'Rotary Club of Kengeri',
-                          prefixIcon: AppIcons.building,
-                          requiredField:
-                              _renterType == RenterType.externalOrganisation,
-                          errorText: _orgError,
-                          onChanged: (_) {
-                            if (_orgError != null) {
-                              setState(() => _orgError = null);
-                            }
-                          },
-                        ),
-                        SizedBox(height: s.md),
-                        AppTextField(
-                          controller: _professionController,
-                          label: 'Role or profession',
-                          hintText: 'Programme Convenor',
-                          prefixIcon: AppIcons.documentId,
-                        ),
-                        formAsync.when(
-                          loading: () => Padding(
-                            padding: EdgeInsets.only(top: s.md),
-                            child: const AppSkeletonLine(height: 44),
+                      Wrap(
+                        spacing: s.xs,
+                        children: [
+                          AppTextButton(
+                            label: 'Booking terms',
+                            onPressed: () => context.push('/policies/terms'),
                           ),
-                          error: (_, __) => const SizedBox.shrink(),
-                          data: (dto) {
-                            final schema = _convertDynamicSchema(dto);
-                            if (schema.sections.isEmpty) {
-                              return const SizedBox.shrink();
-                            }
-                            return Padding(
-                              padding: EdgeInsets.only(top: s.lg),
-                              child: DynamicFormRenderer(
-                                schema: schema,
-                                answers: _dynamicAnswers,
-                                onPickImageAsync: _pickImage,
-                                onChanged: (next) =>
-                                    setState(() => _dynamicAnswers = next),
-                              ),
-                            );
-                          },
-                        ),
-                        SizedBox(height: s.md),
-                        Divider(color: c.line, height: 1),
-                        SizedBox(height: s.sm),
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Checkbox(
-                              value: _acceptedTerms,
-                              onChanged: (v) => setState(() {
-                                _acceptedTerms = v ?? false;
-                                _consentError = null;
-                              }),
-                            ),
-                            Expanded(
-                              child: Padding(
-                                padding: EdgeInsets.only(top: s.xs),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      'I agree to SJB Institute of Technology venue booking terms and privacy notice.',
-                                      style: t.body,
-                                    ),
-                                    Wrap(
-                                      spacing: s.xs,
-                                      children: [
-                                        AppTextButton(
-                                          label: 'Booking terms',
-                                          onPressed: () =>
-                                              context.push('/policies/terms'),
-                                        ),
-                                        AppTextButton(
-                                          label: 'Privacy notice',
-                                          onPressed: () =>
-                                              context.push('/policies/privacy'),
-                                        ),
-                                      ],
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        if (_consentError != null) ...[
-                          SizedBox(height: s.xs),
-                          Text(
-                            _consentError!,
-                            style: t.caption.withColor(c.danger),
+                          AppTextButton(
+                            label: 'Privacy notice',
+                            onPressed: () => context.push('/policies/privacy'),
                           ),
                         ],
-                        SizedBox(height: s.lg),
-                        AppPrimaryButton(
-                          label: 'Continue to venues',
-                          trailingIcon: AppIcons.forward,
-                          expanded: true,
-                          isLoading: actionState.isBusy,
-                          onPressed: actionState.isBusy ? null : _submit,
-                        ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
-            ),
+            ],
           ),
-        ),
+          if (_consentError != null) ...[
+            SizedBox(height: s.xs),
+            Text(
+              _consentError!,
+              style: t.caption.withColor(c.danger),
+            ),
+          ],
+          SizedBox(height: s.lg),
+          AppPrimaryButton(
+            label: 'Continue to venues',
+            trailingIcon: AppIcons.forward,
+            expanded: true,
+            isLoading: actionState.isBusy,
+            onPressed: actionState.isBusy ? null : _submit,
+          ),
+        ],
       ),
     );
   }

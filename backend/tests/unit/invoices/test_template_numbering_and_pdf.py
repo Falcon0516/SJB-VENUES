@@ -96,6 +96,10 @@ def test_pdf_smoke_test_page_count_one_and_text_present() -> None:
     assert "SJB/2026-27/00001" in text
     assert "48,808" in text
     assert "SJB Institute of Technology" in text
+    assert "Jai Sri Gurudev" in text
+    assert "Sri Adichunchanagiri Shikshana Trust" in text
+    assert "#C84A0A" in rendered.html
+    assert "heritage-print-strip" in rendered.html
 
 
 async def test_100_parallel_invoice_numbering_gap_free(db_engine: AsyncEngine) -> None:

@@ -6,6 +6,7 @@ import 'package:core/core.dart';
 import 'package:design_system/design_system.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -14,6 +15,56 @@ final themeModeProvider = StateProvider<ThemeMode>((ref) => ThemeMode.system);
 final motionPreferencesProvider = StateProvider<MotionPreferences>(
   (ref) => const MotionPreferences(),
 );
+
+/// Persisted Kannada heritage title/trust toggle (`EN | ಕನ್ನಡ`).
+class KannadaEnabledNotifier extends StateNotifier<bool> {
+  KannadaEnabledNotifier(this._prefs)
+      : super(_prefs?.getBool(storageKey) ?? false);
+
+  static const String storageKey = 'sjb_kannada_heritage_enabled';
+
+  final SharedPreferences? _prefs;
+
+  Future<void> setEnabled({required bool enabled}) async {
+    state = enabled;
+    await _prefs?.setBool(storageKey, enabled);
+  }
+
+  Future<void> toggle() => setEnabled(enabled: !state);
+}
+
+final kannadaEnabledProvider =
+    StateNotifierProvider<KannadaEnabledNotifier, bool>((ref) {
+  SharedPreferences? prefs;
+  try {
+    prefs = ref.watch(sharedPreferencesProvider);
+  } catch (_) {
+    prefs = null;
+  }
+  return KannadaEnabledNotifier(prefs);
+});
+
+/// Opens the shared SJBIT Heritage sheet with the active Kannada toggle.
+Future<void> showSjbHeritageSheet(
+  BuildContext context, {
+  required bool showKannada,
+}) {
+  return HeritageSheet.show(
+    context,
+    showKannada: showKannada,
+    onVisitWebsite: () async {
+      await Clipboard.setData(
+        const ClipboardData(text: HeritageSheet.institutionalWebsite),
+      );
+      if (!context.mounted) return;
+      Navigator.of(context).maybePop();
+      AppToast.show(
+        context,
+        message: 'Website URL copied: ${HeritageSheet.institutionalWebsite}',
+      );
+    },
+  );
+}
 
 final publicSettingsProvider = FutureProvider<PublicSettingsDto>((ref) async {
   final res = await ref.watch(settingsRepositoryProvider).getPublicSettings();
@@ -80,12 +131,11 @@ Future<void> runRenterAppBootstrap({
                 dio: dio,
                 storage: ref.watch(tokenStorageProvider),
                 onRefreshToken: (refreshToken) async {
-                  final res = await ref
-                      .read(authRepositoryProvider)
-                      .refreshSession(
-                        refreshToken,
-                        appScope: ref.read(authAppScopeProvider),
-                      );
+                  final res =
+                      await ref.read(authRepositoryProvider).refreshSession(
+                            refreshToken,
+                            appScope: ref.read(authAppScopeProvider),
+                          );
                   return res.fold(
                     ok: (session) => StoredTokens(
                       accessToken: session.accessToken,
@@ -180,8 +230,7 @@ class AppAsyncView<T> extends StatelessWidget {
         );
       },
       data: (item) {
-        final empty = isEmpty?.call(item) ??
-            (item is Iterable && item.isEmpty);
+        final empty = isEmpty?.call(item) ?? (item is Iterable && item.isEmpty);
         if (empty) {
           return EmptyStateView(
             title: emptyTitle,

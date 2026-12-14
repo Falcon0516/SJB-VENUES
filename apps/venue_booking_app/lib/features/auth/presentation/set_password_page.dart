@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:venue_booking_app/features/auth/data/renter_auth_repository.dart';
 import 'package:venue_booking_app/features/auth/domain/auth_models.dart';
+import 'package:venue_booking_app/features/auth/presentation/widgets/saffron_auth_shell.dart';
 
 class SetPasswordPage extends ConsumerStatefulWidget {
   const SetPasswordPage({this.fromLocation, super.key});
@@ -42,18 +43,16 @@ class _SetPasswordPageState extends ConsumerState<SetPasswordPage> {
   Future<void> _submit() async {
     final pw = _passwordController.text;
     final pwErr = Validators.passwordStrength(pw);
-    final confirmErr = _confirmController.text != pw
-        ? 'Passwords do not match.'
-        : null;
+    final confirmErr =
+        _confirmController.text != pw ? 'Passwords do not match.' : null;
     setState(() {
       _passwordError = pwErr;
       _confirmError = confirmErr;
     });
     if (pwErr != null || confirmErr != null) return;
 
-    final ok = await ref
-        .read(renterAuthControllerProvider.notifier)
-        .setPassword(pw);
+    final ok =
+        await ref.read(renterAuthControllerProvider.notifier).setPassword(pw);
     if (!mounted) return;
     if (!ok) {
       final msg = ref.read(renterAuthControllerProvider).errorMessage ??
@@ -84,114 +83,90 @@ class _SetPasswordPageState extends ConsumerState<SetPasswordPage> {
       _ => c.success,
     };
 
-    return Scaffold(
-      backgroundColor: c.ivory50,
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: EdgeInsets.all(s.lg),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 440),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text('Set your password', style: t.h1),
-                  SizedBox(height: s.xs),
-                  Text(
-                    'Use a password for quick sign-in next time, or request an email code whenever you prefer.',
-                    style: t.body.withColor(c.inkMuted),
-                  ),
-                  SizedBox(height: s.lg),
-                  LinenCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        AppPasswordField(
-                          controller: _passwordController,
-                          label: 'New password',
-                          hintText: 'At least 8 characters',
-                          requiredField: true,
-                          errorText: _passwordError,
-                          onChanged: (_) => setState(() => _passwordError = null),
-                        ),
-                        SizedBox(height: s.sm),
-                        // 4-segment strength meter
-                        Row(
-                          children: [
-                            for (var i = 0; i < 4; i++) ...[
-                              Expanded(
-                                child: AnimatedContainer(
-                                  duration: context.motion.fast,
-                                  height: 4,
-                                  decoration: BoxDecoration(
-                                    color: i < strength.score
-                                        ? meterColor
-                                        : c.line,
-                                    borderRadius: context.radii.fullBorder,
-                                  ),
-                                ),
-                              ),
-                              if (i < 3) SizedBox(width: s.xs),
-                            ],
-                          ],
-                        ),
-                        SizedBox(height: s.xs),
-                        Text(
-                          'Strength: ${strength.label}',
-                          style: t.caption.semibold.withColor(
-                            strength.score == 0 ? c.inkMuted : meterColor,
-                          ),
-                        ),
-                        SizedBox(height: s.xs),
-                        _RuleCheckItem(
-                          met: strength.hasMinLength,
-                          label: 'At least 8 characters',
-                        ),
-                        _RuleCheckItem(
-                          met: strength.hasUppercase,
-                          label: 'One uppercase letter',
-                        ),
-                        _RuleCheckItem(
-                          met: strength.hasLowercase,
-                          label: 'One lowercase letter',
-                        ),
-                        _RuleCheckItem(
-                          met: strength.hasNumber,
-                          label: 'One number',
-                        ),
-                        SizedBox(height: s.md),
-                        AppPasswordField(
-                          controller: _confirmController,
-                          label: 'Confirm password',
-                          hintText: 'Re-enter password',
-                          requiredField: true,
-                          errorText: _confirmError,
-                          onChanged: (_) => setState(() => _confirmError = null),
-                          onSubmitted: (_) => _submit(),
-                        ),
-                        SizedBox(height: s.lg),
-                        AppPrimaryButton(
-                          label: 'Save password',
-                          expanded: true,
-                          isLoading: actionState.isBusy,
-                          onPressed: actionState.isBusy ? null : _submit,
-                        ),
-                        SizedBox(height: s.xs),
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: AppTextButton(
-                            label: 'Skip for now',
-                            onPressed: actionState.isBusy ? null : _continueNext,
-                          ),
-                        ),
-                      ],
+    return SaffronAuthShell(
+      title: 'Set your password',
+      subtitle:
+          'Use a password for quick sign-in next time, or request an email code whenever you prefer.',
+      cardChild: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          AppPasswordField(
+            controller: _passwordController,
+            label: 'New password',
+            hintText: 'At least 8 characters',
+            requiredField: true,
+            errorText: _passwordError,
+            onChanged: (_) => setState(() => _passwordError = null),
+          ),
+          SizedBox(height: s.sm),
+          // 4-segment strength meter
+          Row(
+            children: [
+              for (var i = 0; i < 4; i++) ...[
+                Expanded(
+                  child: AnimatedContainer(
+                    duration: context.motion.fast,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: i < strength.score ? meterColor : c.line,
+                      borderRadius: context.radii.fullBorder,
                     ),
                   ),
-                ],
-              ),
+                ),
+                if (i < 3) SizedBox(width: s.xs),
+              ],
+            ],
+          ),
+          SizedBox(height: s.xs),
+          Text(
+            'Strength: ${strength.label}',
+            style: t.caption.semibold.withColor(
+              strength.score == 0 ? c.inkMuted : meterColor,
             ),
           ),
-        ),
+          SizedBox(height: s.xs),
+          _RuleCheckItem(
+            met: strength.hasMinLength,
+            label: 'At least 8 characters',
+          ),
+          _RuleCheckItem(
+            met: strength.hasUppercase,
+            label: 'One uppercase letter',
+          ),
+          _RuleCheckItem(
+            met: strength.hasLowercase,
+            label: 'One lowercase letter',
+          ),
+          _RuleCheckItem(
+            met: strength.hasNumber,
+            label: 'One number',
+          ),
+          SizedBox(height: s.md),
+          AppPasswordField(
+            controller: _confirmController,
+            label: 'Confirm password',
+            hintText: 'Re-enter password',
+            requiredField: true,
+            errorText: _confirmError,
+            onChanged: (_) => setState(() => _confirmError = null),
+            onSubmitted: (_) => _submit(),
+          ),
+          SizedBox(height: s.lg),
+          AppPrimaryButton(
+            label: 'Save password',
+            expanded: true,
+            isLoading: actionState.isBusy,
+            onPressed: actionState.isBusy ? null : _submit,
+          ),
+          SizedBox(height: s.xs),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: AppTextButton(
+              label: 'Skip for now',
+              onPressed: actionState.isBusy ? null : _continueNext,
+            ),
+          ),
+        ],
       ),
     );
   }

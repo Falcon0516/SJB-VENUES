@@ -1,5 +1,6 @@
 import 'package:design_system/theme/app_theme.dart';
 import 'package:design_system/tokens/assets.dart';
+import 'package:design_system/tokens/colors.dart';
 import 'package:design_system/tokens/typography.dart';
 import 'package:flutter/material.dart';
 
@@ -111,18 +112,21 @@ class PhotoBleedCard extends StatelessWidget {
   }
 }
 
-/// Dark architectural card (`c.navy900` deep midnight atrium with optional subtle texture & diagonal light).
+/// Dark architectural card (`gradIndigoNight` Midnight Navy radial + subtle `navyPlasterTile`
+/// texture <= 8% + optional `sunriseWash` top-right glow).
 class PlasterCard extends StatelessWidget {
   const PlasterCard({
     required this.child,
     this.padding,
     this.showWindowLight = false,
+    this.sunriseWash = false,
     super.key,
   });
 
   final Widget child;
   final EdgeInsetsGeometry? padding;
   final bool showWindowLight;
+  final bool sunriseWash;
 
   @override
   Widget build(BuildContext context) {
@@ -133,6 +137,7 @@ class PlasterCard extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         color: c.navy900,
+        gradient: AppColors.gradIndigoNight,
         borderRadius: r.mdBorder,
         border: Border.all(color: c.lineOnDark),
         boxShadow: context.elevation.e1,
@@ -141,32 +146,33 @@ class PlasterCard extends StatelessWidget {
       child: Stack(
         children: [
           Positioned.fill(
-            child: Opacity(
-              opacity: 0.14,
-              child: Image(
-                image: AppDecorAssets.navyAnodisedMatte.cardImage(),
-                fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-              ),
-            ),
-          ),
-          Positioned.fill(
             child: IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [
-                      c.navy700.withValues(alpha: 0.14),
-                      Colors.transparent,
-                      c.navy950.withValues(alpha: 0.14),
-                    ],
-                  ),
+              child: Opacity(
+                opacity: 0.08,
+                child: Image(
+                  image: AppDecorAssets.navyPlasterTile.cardImage(),
+                  fit: BoxFit.cover,
+                  repeat: ImageRepeat.repeat,
+                  errorBuilder: (_, __, ___) => const SizedBox.shrink(),
                 ),
               ),
             ),
           ),
+          if (sunriseWash)
+            const Positioned(
+              top: -48,
+              right: -48,
+              width: 260,
+              height: 220,
+              child: IgnorePointer(
+                child: Opacity(
+                  opacity: 0.48,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(gradient: AppColors.gradSunrise),
+                  ),
+                ),
+              ),
+            ),
           if (showWindowLight)
             Positioned.fill(
               child: IgnorePointer(
@@ -199,13 +205,16 @@ class PlasterCard extends StatelessWidget {
   }
 }
 
-/// Clean architectural paper card (`c.surface` crisp white/midnight with 1 px hairline border & subtle shadow).
+/// Clean architectural paper card (`c.surface` crisp white/midnight with 1 px hairline border,
+/// optional `heroTopEdge` 3 px `gradKesari` illuminated top bar, and optional `subtleJali` ~4% light-mode tile).
 class LinenCard extends StatelessWidget {
   const LinenCard({
     required this.child,
     this.padding,
     this.borderRadius,
     this.showSubtleGrain = false,
+    this.heroTopEdge = false,
+    this.subtleJali = false,
     super.key,
   });
 
@@ -213,6 +222,8 @@ class LinenCard extends StatelessWidget {
   final EdgeInsetsGeometry? padding;
   final BorderRadius? borderRadius;
   final bool showSubtleGrain;
+  final bool heroTopEdge;
+  final bool subtleJali;
 
   @override
   Widget build(BuildContext context) {
@@ -241,6 +252,32 @@ class LinenCard extends StatelessWidget {
                     fit: BoxFit.cover,
                     errorBuilder: (_, __, ___) => const SizedBox.shrink(),
                   ),
+                ),
+              ),
+            ),
+          if (subtleJali && !c.isDark)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: Opacity(
+                  opacity: 0.04,
+                  child: Image(
+                    image: AppDecorAssets.jaliLightTile.cardImage(),
+                    fit: BoxFit.cover,
+                    repeat: ImageRepeat.repeat,
+                    errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                  ),
+                ),
+              ),
+            ),
+          if (heroTopEdge)
+            const Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              height: 3,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(gradient: AppColors.gradKesari),
                 ),
               ),
             ),

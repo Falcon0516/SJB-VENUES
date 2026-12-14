@@ -153,15 +153,18 @@ class _SlotCalendarPickerState extends State<SlotCalendarPicker> {
               final disabled = disabledReason != null;
               final isStart = _isSameDay(widget.selectedDate, day);
               final isEnd = _isSameDay(widget.rangeEndDate, day);
+              final isToday = _isSameDay(DateTime.now(), day);
               final selected = isStart || isEnd;
               final inRange = _inRange(day);
               final availability = widget.availabilityByDay[_dayOnly(day)];
 
               Color? dotColor;
               if (availability == DayAvailabilityKind.available) {
-                dotColor = selected ? c.brass500 : c.success;
+                dotColor = selected ? c.saffron400 : c.success;
               } else if (availability == DayAvailabilityKind.limited) {
                 dotColor = c.warning;
+              } else if (isToday) {
+                dotColor = c.saffron400;
               }
 
               return Semantics(
@@ -181,7 +184,7 @@ class _SlotCalendarPickerState extends State<SlotCalendarPicker> {
                   child: Container(
                     decoration: BoxDecoration(
                       color: inRange && !selected
-                          ? c.brass100
+                          ? c.saffron100
                           : Colors.transparent,
                       shape: inRange && !selected
                           ? BoxShape.rectangle
@@ -202,9 +205,14 @@ class _SlotCalendarPickerState extends State<SlotCalendarPicker> {
                             decoration: BoxDecoration(
                               color: selected ? c.navy900 : Colors.transparent,
                               shape: BoxShape.circle,
-                              border: selected && c.isDark
-                                  ? Border.all(color: c.brass500, width: 1.5)
-                                  : null,
+                              border: selected
+                                  ? Border.all(color: c.saffron400, width: 1.5)
+                                  : (isToday && !disabled
+                                      ? Border.all(
+                                          color: c.saffron400
+                                              .withValues(alpha: 0.6),
+                                        )
+                                      : null),
                             ),
                             child: FittedBox(
                               fit: BoxFit.scaleDown,

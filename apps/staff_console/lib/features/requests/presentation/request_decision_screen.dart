@@ -108,7 +108,10 @@ class _RequestDecisionScreenState extends ConsumerState<RequestDecisionScreen> {
     final conditionCtrl = TextEditingController();
     final selectedPresets = <String>{};
     const presets = [
-      ('AV safety check', 'Audio-visual safety check required 2 hours before start'),
+      (
+        'AV safety check',
+        'Audio-visual safety check required 2 hours before start'
+      ),
       ('No hall food/drinks', 'No food or open beverages inside hall seating'),
       ('Quiet hours 8 pm', 'Campus quiet hours end strictly at 8:00 pm IST'),
       ('Gate security', 'Security personnel coordination required at gate'),
@@ -332,7 +335,8 @@ class _RequestDecisionScreenState extends ConsumerState<RequestDecisionScreen> {
                     AppTextArea(
                       controller: reasonCtrl,
                       label: 'Reason sent to organiser (minimum 10 characters)',
-                      hintText: 'Explain clearly why this booking is declined...',
+                      hintText:
+                          'Explain clearly why this booking is declined...',
                       requiredField: true,
                       errorText: error,
                       onChanged: (_) {
@@ -355,8 +359,8 @@ class _RequestDecisionScreenState extends ConsumerState<RequestDecisionScreen> {
                   final text = reasonCtrl.text.trim();
                   if (text.length < 10) {
                     setDialogState(
-                      () => error =
-                          'Reason must be at least 10 characters long.',
+                      () =>
+                          error = 'Reason must be at least 10 characters long.',
                     );
                     return;
                   }
@@ -726,7 +730,8 @@ class _RequestDecisionScreenState extends ConsumerState<RequestDecisionScreen> {
         return Center(
           child: ErrorStateView(
             failure: failure,
-            onRetry: () => ref.invalidate(requestDetailProvider(widget.bookingId)),
+            onRetry: () =>
+                ref.invalidate(requestDetailProvider(widget.bookingId)),
           ),
         );
       },
@@ -783,8 +788,7 @@ class _RequestDecisionScreenState extends ConsumerState<RequestDecisionScreen> {
         children: [
           if (widget.isOffline)
             OfflineBanner(
-              onRetry: () =>
-                  ref.invalidate(requestDetailProvider(booking.id)),
+              onRetry: () => ref.invalidate(requestDetailProvider(booking.id)),
             ),
           Expanded(
             child: Padding(
@@ -845,8 +849,7 @@ class _RequestDecisionScreenState extends ConsumerState<RequestDecisionScreen> {
               onRequestChanges: () => _handleRequestChanges(booking),
               onReject: () => _handleReject(booking),
               onForwardToPrincipal: () => _handleForwardToPrincipal(booking),
-              onOverflowSelected: (action) =>
-                  _handleOverflow(action, booking),
+              onOverflowSelected: (action) => _handleOverflow(action, booking),
               showOverride: auth.hasPermission(PermissionCode.bookingsOverride),
             ),
           ),
@@ -1190,7 +1193,8 @@ class _StoryColumn extends StatelessWidget {
                                     Text(
                                       doc.status == DocumentStatus.verified
                                           ? 'Verified · Tap to inspect'
-                                          : (doc.status == DocumentStatus.rejected
+                                          : (doc.status ==
+                                                  DocumentStatus.rejected
                                               ? 'Rejected · Tap to inspect'
                                               : 'Pending · Tap to verify'),
                                       style: t.caption.withColor(
@@ -1406,19 +1410,30 @@ class _DecisionColumn extends StatelessWidget {
         booking.status == BookingStatus.rejected ||
         booking.status == BookingStatus.cancelled ||
         booking.status == BookingStatus.completed;
+    final isChangesRequested = booking.status == BookingStatus.needsChanges;
+    final stampTone = booking.status == BookingStatus.rejected ||
+            booking.status == BookingStatus.cancelled
+        ? StampSealTone.rejected
+        : (isChangesRequested
+            ? StampSealTone.needsChanges
+            : StampSealTone.approved);
+    final stampLabel = booking.status == BookingStatus.rejected
+        ? 'Rejected'
+        : (booking.status == BookingStatus.cancelled
+            ? 'Cancelled'
+            : (isChangesRequested ? 'Needs changes' : 'Approved'));
 
     return LinenCard(
       child: Stack(
         children: [
-          if (isDecided)
+          if (isDecided || isChangesRequested)
             Positioned(
               right: 0,
               top: 0,
               child: StampSeal(
-                label: booking.status == BookingStatus.rejected
-                    ? 'Rejected'
-                    : 'Approved',
-                isPositive: booking.status != BookingStatus.rejected,
+                label: stampLabel,
+                tone: stampTone,
+                isPositive: stampTone == StampSealTone.approved,
                 subtitle: booking.referenceCode,
               ),
             ),
@@ -1763,14 +1778,13 @@ class _DecisionButtonBar extends StatelessWidget {
           Expanded(
             flex: 5,
             child: canFinalize
-                ? AppPrimaryButton(
+                ? StaffCalmApproveButton(
                     label: 'Approve',
-                    leadingIcon: AppIcons.check,
                     expanded: true,
                     isLoading: isSubmitting,
                     onPressed: onApprove,
                   )
-                : AppPrimaryButton(
+                : StaffCalmApproveButton(
                     label: 'Forward',
                     leadingIcon: AppIcons.forwardToPrincipal,
                     expanded: true,
@@ -1792,9 +1806,8 @@ class _DecisionButtonBar extends StatelessWidget {
           AppIconButton(
             icon: AppIcons.moreHorizontal,
             tooltip: 'More actions',
-            onPressed: isSubmitting
-                ? null
-                : () => _openCompactMoreSheet(context),
+            onPressed:
+                isSubmitting ? null : () => _openCompactMoreSheet(context),
           ),
         ],
       );
@@ -1804,15 +1817,14 @@ class _DecisionButtonBar extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (canFinalize)
-          AppPrimaryButton(
+          StaffCalmApproveButton(
             label: 'Approve',
-            leadingIcon: AppIcons.check,
             expanded: true,
             isLoading: isSubmitting,
             onPressed: onApprove,
           )
         else
-          AppPrimaryButton(
+          StaffCalmApproveButton(
             label: 'Forward to Principal',
             leadingIcon: AppIcons.forwardToPrincipal,
             expanded: true,
@@ -2030,7 +2042,10 @@ void _openAddonModal(BuildContext context, StaffBookingAddonItem addon) {
           ),
         ),
         SizedBox(height: s.md),
-        _DetailRow(label: 'Quantity', value: '${addon.quantity} ${addon.unit.wireValue}'),
+        _DetailRow(
+          label: 'Quantity',
+          value: '${addon.quantity} ${addon.unit.wireValue}',
+        ),
         _DetailRow(
           label: 'Unit price',
           value: formatInrFromPaise(addon.unitPricePaise),
@@ -2176,7 +2191,8 @@ class _VenueOverviewHeaderCard extends ConsumerWidget {
             runSpacing: s.xs,
             children: [
               Container(
-                padding: EdgeInsets.symmetric(horizontal: s.sm, vertical: s.xxs),
+                padding:
+                    EdgeInsets.symmetric(horizontal: s.sm, vertical: s.xxs),
                 decoration: BoxDecoration(
                   color: c.brass100,
                   borderRadius: r.fullBorder,

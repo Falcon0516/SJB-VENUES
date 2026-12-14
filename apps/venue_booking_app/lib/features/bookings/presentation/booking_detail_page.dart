@@ -5,6 +5,7 @@ import 'package:core/core.dart';
 import 'package:design_system/design_system.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:venue_booking_app/bootstrap/app_bootstrap.dart';
 import 'package:venue_booking_app/features/booking_flow/models/booking_draft.dart';
 import 'package:venue_booking_app/features/bookings/controllers/bookings_controller.dart';
 import 'package:venue_booking_app/features/bookings/data/booking_file_actions.dart';
@@ -57,8 +58,9 @@ class _BookingDetailPageState extends ConsumerState<BookingDetailPage> {
   }
 
   Future<void> _openInvoice(BookingDetailDto detail) async {
-    final res =
-        await ref.read(renterBookingsServiceProvider).fetchInvoiceBundle(detail);
+    final res = await ref
+        .read(renterBookingsServiceProvider)
+        .fetchInvoiceBundle(detail);
     if (!mounted) return;
     res.fold(
       ok: (bundle) => InvoicePreviewDialog.show(
@@ -101,7 +103,8 @@ class _BookingDetailPageState extends ConsumerState<BookingDetailPage> {
     res.fold(
       ok: (_) => AppToast.show(
         context,
-        message: 'Thank you for sharing feedback on ${detail.summary.venueName}.',
+        message:
+            'Thank you for sharing feedback on ${detail.summary.venueName}.',
         tone: AppToastTone.success,
       ),
       err: (f) => AppToast.show(
@@ -163,8 +166,8 @@ class _BookingDetailPageState extends ConsumerState<BookingDetailPage> {
 
     final summary = detail.summary;
     final status = summary.status;
-    final canPay =
-        status == BookingStatus.approved || status == BookingStatus.paymentPending;
+    final canPay = status == BookingStatus.approved ||
+        status == BookingStatus.paymentPending;
     final canEdit = status == BookingStatus.needsChanges;
     final canModify = !status.isTerminal;
     final isConfirmed = status == BookingStatus.confirmed;
@@ -185,7 +188,8 @@ class _BookingDetailPageState extends ConsumerState<BookingDetailPage> {
               bottom: false,
               child: Center(
                 child: ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: s.renterContentMaxWidth),
+                  constraints:
+                      BoxConstraints(maxWidth: s.renterContentMaxWidth),
                   child: ListView(
                     padding: EdgeInsets.fromLTRB(s.lg, s.md, s.lg, s.huge),
                     children: [
@@ -237,7 +241,9 @@ class _BookingDetailPageState extends ConsumerState<BookingDetailPage> {
                                     ),
                                     SizedBox(height: s.xxs),
                                     Text(
-                                      formatPaymentDeadlineCountdown(deadlineUtc),
+                                      formatPaymentDeadlineCountdown(
+                                        deadlineUtc,
+                                      ),
                                       style: t.h3.tabular.withColor(c.onNavy),
                                     ),
                                     SizedBox(height: s.xxs),
@@ -309,19 +315,50 @@ class _BookingDetailPageState extends ConsumerState<BookingDetailPage> {
 
                       // Offline-ready QR Pass card for confirmed / completed events
                       if (isConfirmed || detail.qrPayload != null) ...[
-                        BookingPassQrCard(
-                          referenceCode: summary.referenceCode,
-                          qrPayload: detail.qrPayload ??
-                              'SJB-PASS:${summary.referenceCode}:${summary.id}',
-                          venueName: summary.venueName,
-                          eventName: summary.eventName,
-                          dateRangeLabel: formatDateTimeRangeIst(
-                            summary.startsAtUtc,
-                            summary.endsAtUtc,
+                        PlasterCard(
+                          padding: EdgeInsets.all(s.md),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Theme(
+                                data: AppTheme.light(),
+                                child: Container(
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: s.sm,
+                                    vertical: s.xs,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.heritageSurfaceLight,
+                                    borderRadius: r.smBorder,
+                                  ),
+                                  child: Center(
+                                    child: HeritageBanner(
+                                      variant: HeritageVariant.print,
+                                      showAddress: false,
+                                      showKannada: ref.watch(
+                                        kannadaEnabledProvider,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              SizedBox(height: s.md),
+                              BookingPassQrCard(
+                                referenceCode: summary.referenceCode,
+                                qrPayload: detail.qrPayload ??
+                                    'SJB-PASS:${summary.referenceCode}:${summary.id}',
+                                venueName: summary.venueName,
+                                eventName: summary.eventName,
+                                dateRangeLabel: formatDateTimeRangeIst(
+                                  summary.startsAtUtc,
+                                  summary.endsAtUtc,
+                                ),
+                                guestsLabel: formatGuests(summary.attendees),
+                                status: status,
+                                onShare: () => _exportCalendar(detail),
+                              ),
+                            ],
                           ),
-                          guestsLabel: formatGuests(summary.attendees),
-                          status: status,
-                          onShare: () => _exportCalendar(detail),
                         ),
                         SizedBox(height: s.md),
                         Wrap(
@@ -466,8 +503,7 @@ class _BookingDetailPageState extends ConsumerState<BookingDetailPage> {
                                         CrossAxisAlignment.start,
                                     children: [
                                       AppRating(
-                                        score:
-                                            existingReview.rating.toDouble(),
+                                        score: existingReview.rating.toDouble(),
                                       ),
                                       SizedBox(height: s.xs),
                                       Text(

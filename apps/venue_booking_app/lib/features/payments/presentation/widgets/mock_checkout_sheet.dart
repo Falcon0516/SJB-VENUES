@@ -107,10 +107,10 @@ class _MockCheckoutSheetState extends State<MockCheckoutSheet> {
                   context.motionPrefs.effectiveDuration(context.motion.fast),
               padding: EdgeInsets.all(s.md),
               decoration: BoxDecoration(
-                color: _selected == outcome ? c.brass100 : c.surface,
+                color: _selected == outcome ? c.saffron100 : c.surface,
                 borderRadius: r.mdBorder,
                 border: Border.all(
-                  color: _selected == outcome ? c.brass500 : c.line,
+                  color: _selected == outcome ? c.saffron600 : c.line,
                   width: _selected == outcome ? 1.5 : 1,
                 ),
               ),
@@ -121,7 +121,7 @@ class _MockCheckoutSheetState extends State<MockCheckoutSheet> {
                     size: 20,
                     color: outcome == MockCheckoutOutcome.failure
                         ? c.danger
-                        : c.navy900,
+                        : (c.isDark ? c.saffron400 : c.navy900),
                   ),
                   SizedBox(width: s.md),
                   Expanded(
@@ -134,7 +134,11 @@ class _MockCheckoutSheetState extends State<MockCheckoutSheet> {
                     ),
                   ),
                   if (_selected == outcome)
-                    AppIcon(AppIcons.checkCircle, size: 18, color: c.brass500),
+                    AppIcon(
+                      AppIcons.checkCircle,
+                      size: 18,
+                      color: c.saffron600,
+                    ),
                 ],
               ),
             ),

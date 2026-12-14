@@ -2,15 +2,17 @@ import 'dart:math' as math;
 import 'dart:ui' show PathMetric;
 
 import 'package:design_system/theme/app_theme.dart';
+import 'package:design_system/tokens/colors.dart';
 import 'package:flutter/widgets.dart';
 
-/// Draws a thin brass completion ring (500 ms) using [PathMetric].
+/// Draws a thin saffron completion ring (`500 ms`) using [PathMetric].
 class DrawRing extends StatefulWidget {
   const DrawRing({
     this.size = 72,
     this.strokeWidth = 2.5,
     this.progress,
     this.color,
+    this.gradient,
     this.trackColor,
     this.child,
     super.key,
@@ -22,6 +24,7 @@ class DrawRing extends StatefulWidget {
   /// When null, animates from 0 to 1 on mount. When non-null, renders that exact progress (0..1).
   final double? progress;
   final Color? color;
+  final Gradient? gradient;
   final Color? trackColor;
   final Widget? child;
 
@@ -29,7 +32,8 @@ class DrawRing extends StatefulWidget {
   State<DrawRing> createState() => _DrawRingState();
 }
 
-class _DrawRingState extends State<DrawRing> with SingleTickerProviderStateMixin {
+class _DrawRingState extends State<DrawRing>
+    with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
 
   @override
@@ -53,7 +57,9 @@ class _DrawRingState extends State<DrawRing> with SingleTickerProviderStateMixin
   @override
   Widget build(BuildContext context) {
     final reduce = context.motionPrefs.reduceMotion;
-    final ringColor = widget.color ?? context.colors.brass500;
+    final ringColor = widget.color ?? context.colors.saffron400;
+    final ringGradient =
+        widget.color != null ? null : (widget.gradient ?? AppColors.gradKesari);
     final track = widget.trackColor ?? context.colors.line;
 
     return RepaintBoundary(
@@ -63,7 +69,8 @@ class _DrawRingState extends State<DrawRing> with SingleTickerProviderStateMixin
           final p = widget.progress ??
               (reduce
                   ? 1.0
-                  : context.motion.curveStandard.transform(_controller.value));
+                  : context.motion.curveEmphasizedDecel
+                      .transform(_controller.value));
           return SizedBox(
             width: widget.size,
             height: widget.size,
@@ -71,6 +78,7 @@ class _DrawRingState extends State<DrawRing> with SingleTickerProviderStateMixin
               painter: _RingPainter(
                 progress: p.clamp(0, 1),
                 color: ringColor,
+                gradient: ringGradient,
                 trackColor: track,
                 strokeWidth: widget.strokeWidth,
               ),
@@ -88,12 +96,14 @@ class _RingPainter extends CustomPainter {
   const _RingPainter({
     required this.progress,
     required this.color,
+    required this.gradient,
     required this.trackColor,
     required this.strokeWidth,
   });
 
   final double progress;
   final Color color;
+  final Gradient? gradient;
   final Color trackColor;
   final double strokeWidth;
 
@@ -117,10 +127,14 @@ class _RingPainter extends CustomPainter {
     final path = Path()
       ..addArc(rect, -math.pi / 2, math.pi * 2 * progress.clamp(0, 1));
     final ringPaint = Paint()
-      ..color = color
       ..style = PaintingStyle.stroke
       ..strokeWidth = strokeWidth
       ..strokeCap = StrokeCap.round;
+    if (gradient != null) {
+      ringPaint.shader = gradient!.createShader(rect);
+    } else {
+      ringPaint.color = color;
+    }
 
     for (final metric in path.computeMetrics()) {
       final segment = metric.extractPath(0, metric.length);
@@ -132,11 +146,12 @@ class _RingPainter extends CustomPainter {
   bool shouldRepaint(_RingPainter oldDelegate) =>
       oldDelegate.progress != progress ||
       oldDelegate.color != color ||
+      oldDelegate.gradient != gradient ||
       oldDelegate.trackColor != trackColor ||
       oldDelegate.strokeWidth != strokeWidth;
 }
 
-/// Payment / approval confirmation check: brass ring draws (500 ms), then check strokes in.
+/// Payment / approval confirmation check: saffron ring draws (500 ms), then check strokes in.
 class AnimatedCheck extends StatefulWidget {
   const AnimatedCheck({
     this.size = 80,
@@ -182,7 +197,7 @@ class _AnimatedCheckState extends State<AnimatedCheck>
   @override
   Widget build(BuildContext context) {
     final reduce = context.motionPrefs.reduceMotion;
-    final ringColor = widget.ringColor ?? context.colors.brass500;
+    final ringColor = widget.ringColor ?? context.colors.saffron400;
     final checkColor = widget.checkColor ?? context.colors.success;
 
     return RepaintBoundary(
@@ -191,9 +206,11 @@ class _AnimatedCheckState extends State<AnimatedCheck>
         builder: (context, _) {
           final t = reduce ? 1.0 : _controller.value;
           final ringProgress =
-              const Interval(0, 0.62, curve: Cubic(0.2, 0, 0, 1)).transform(t);
+              const Interval(0, 0.62, curve: Cubic(0.05, 0.70, 0.10, 1))
+                  .transform(t);
           final checkProgress =
-              const Interval(0.55, 1, curve: Cubic(0.2, 0, 0, 1)).transform(t);
+              const Interval(0.55, 1, curve: Cubic(0.05, 0.70, 0.10, 1))
+                  .transform(t);
           return DrawRing(
             size: widget.size,
             progress: ringProgress,

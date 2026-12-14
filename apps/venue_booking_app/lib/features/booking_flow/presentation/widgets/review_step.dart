@@ -49,7 +49,8 @@ class _ReviewStepViewState extends ConsumerState<ReviewStepView> {
   }
 
   void _updateHoldRemaining() {
-    final expires = ref.read(bookingDraftControllerProvider).draft?.holdExpiresAtUtc;
+    final expires =
+        ref.read(bookingDraftControllerProvider).draft?.holdExpiresAtUtc;
     if (expires == null) {
       if (_holdRemaining != Duration.zero) {
         setState(() => _holdRemaining = Duration.zero);
@@ -84,7 +85,8 @@ class _ReviewStepViewState extends ConsumerState<ReviewStepView> {
     final s = context.space;
     final r = context.radii;
     final quote = state.quote;
-    final settingsTiers = (state.settings?.cancellationTiers.isNotEmpty ?? false)
+    final settingsTiers = (state.settings?.cancellationTiers.isNotEmpty ??
+            false)
         ? state.settings!.cancellationTiers
         : (ref.watch(publicSettingsProvider).valueOrNull?.cancellationTiers ??
             const <Map<String, dynamic>>[]);
@@ -125,7 +127,10 @@ class _ReviewStepViewState extends ConsumerState<ReviewStepView> {
                 _SummaryDetailRow(
                   icon: AppIcons.calendar,
                   label: 'Schedule',
-                  value: formatDateTimeRangeIst(draft.startsAtUtc, draft.endsAtUtc),
+                  value: formatDateTimeRangeIst(
+                    draft.startsAtUtc,
+                    draft.endsAtUtc,
+                  ),
                 ),
                 SizedBox(height: s.sm),
                 _SummaryDetailRow(
@@ -186,7 +191,8 @@ class _ReviewStepViewState extends ConsumerState<ReviewStepView> {
 
         OpenSection(
           title: 'Cancellation policy',
-          subtitle: 'Refund tiers apply to venue rental, add-ons, and cleaning.',
+          subtitle:
+              'Refund tiers apply to venue rental, add-ons, and cleaning.',
           child: Container(
             decoration: BoxDecoration(
               color: c.surface,
@@ -235,48 +241,69 @@ class _ReviewStepViewState extends ConsumerState<ReviewStepView> {
         SizedBox(height: s.xl),
 
         // Approval / instant hold notice
-        PlasterCard(
-          showWindowLight: true,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+        ClipRRect(
+          borderRadius: r.mdBorder,
+          child: Stack(
             children: [
-              AppIcon(
-                draft.isInstantBooking
-                    ? AppIcons.wallet
-                    : AppIcons.shieldCheck,
-                size: 22,
-                color: c.brass500,
-              ),
-              SizedBox(width: s.md),
-              Expanded(
-                child: Column(
+              PlasterCard(
+                showWindowLight: true,
+                child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
+                    AppIcon(
                       draft.isInstantBooking
-                          ? 'Instant confirmation'
-                          : 'Administration review',
-                      style: t.h3.withColor(c.onNavy),
+                          ? AppIcons.wallet
+                          : AppIcons.shieldCheck,
+                      size: 22,
+                      color: c.saffron400,
                     ),
-                    SizedBox(height: s.xxs),
-                    Text(
-                      draft.isInstantBooking
-                          ? (draft.holdId != null && _holdRemaining > Duration.zero
-                              ? 'Held for you for ${_formatCountdown(_holdRemaining)}. Complete payment to confirm immediately.'
-                              : 'This space confirms immediately once payment completes. Selecting Pay now places a ${state.holdMinutes}-minute hold.')
-                          : 'The administration office will review your request. You pay only after approval.',
-                      style: t.body.withColor(c.onNavyMuted),
-                    ),
-                    if (!draft.isInstantBooking) ...[
-                      SizedBox(height: s.xs),
-                      Text(
-                        draft.needsPrincipalAlways || draft.attendees > 500
-                            ? 'Expected review time: within 48 hours (includes Principal review).'
-                            : 'Expected review time: within 48 hours.',
-                        style: t.caption.withColor(c.brass500),
+                    SizedBox(width: s.md),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            draft.isInstantBooking
+                                ? 'Instant confirmation'
+                                : 'Administration review',
+                            style: t.h3.withColor(c.onNavy),
+                          ),
+                          SizedBox(height: s.xxs),
+                          Text(
+                            draft.isInstantBooking
+                                ? (draft.holdId != null &&
+                                        _holdRemaining > Duration.zero
+                                    ? 'Held for you for ${_formatCountdown(_holdRemaining)}. Complete payment to confirm immediately.'
+                                    : 'This space confirms immediately once payment completes. Selecting Pay now places a ${state.holdMinutes}-minute hold.')
+                                : 'The administration office will review your request. You pay only after approval.',
+                            style: t.body.withColor(c.onNavyMuted),
+                          ),
+                          if (!draft.isInstantBooking) ...[
+                            SizedBox(height: s.xs),
+                            Text(
+                              draft.needsPrincipalAlways ||
+                                      draft.attendees > 500
+                                  ? 'Expected review time: within 48 hours (includes Principal review).'
+                                  : 'Expected review time: within 48 hours.',
+                              style: t.caption.withColor(c.saffron300),
+                            ),
+                          ],
+                        ],
                       ),
-                    ],
+                    ),
                   ],
+                ),
+              ),
+              const Positioned.fill(
+                child: IgnorePointer(
+                  child: Opacity(
+                    opacity: 0.22,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: AppColors.gradSunrise,
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ],
@@ -289,8 +316,7 @@ class _ReviewStepViewState extends ConsumerState<ReviewStepView> {
           label: draft.isEditingExisting
               ? 'Resubmit changes'
               : (draft.isInstantBooking ? 'Pay now' : 'Submit request'),
-          leadingIcon:
-              draft.isInstantBooking ? AppIcons.wallet : AppIcons.send,
+          leadingIcon: draft.isInstantBooking ? AppIcons.wallet : AppIcons.send,
           expanded: true,
           isLoading: state.isSubmitting || state.isHolding,
           onPressed: state.isSubmitting || quote == null
