@@ -185,7 +185,7 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(find.byType(SjbHeritageLogosRow), findsOneWidget);
-    expect(find.byType(SjbHeritageTitleLockup), findsOneWidget);
+    expect(find.byType(SjbHeritageTitleLockup), findsNothing);
 
     await tester.tap(find.bySemanticsLabel(target.name));
     await tester.pumpAndSettle();
@@ -196,12 +196,12 @@ void main() {
     // Compact mobile header also collapses on downward scroll and reveals on upward scroll.
     final mobileBodyFinder = find.byKey(const ValueKey('staff-scroll-body'));
     final mobileInitialTop = tester.getTopLeft(mobileBodyFinder).dy;
-    expect(mobileInitialTop, greaterThanOrEqualTo(100));
+    expect(mobileInitialTop, greaterThanOrEqualTo(52));
     await tester.drag(mobileBodyFinder, const Offset(0, -280));
     await tester.pumpAndSettle();
     expect(tester.getTopLeft(mobileBodyFinder).dy, lessThanOrEqualTo(2));
     await tester.drag(mobileBodyFinder, const Offset(0, 280));
     await tester.pumpAndSettle();
-    expect(tester.getTopLeft(mobileBodyFinder).dy, greaterThanOrEqualTo(100));
+    expect(tester.getTopLeft(mobileBodyFinder).dy, greaterThanOrEqualTo(52));
   });
 }

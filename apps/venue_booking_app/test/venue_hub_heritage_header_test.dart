@@ -65,7 +65,6 @@ void main() {
       final logosFinder = find.byType(VenueHubHeritageLogos);
       final lockupFinder = find.byType(VenueHubHeaderTitleLockup);
       expect(logosFinder, findsOneWidget);
-      expect(lockupFinder, findsOneWidget);
 
       final medallions = find.descendant(
         of: logosFinder,
@@ -79,29 +78,22 @@ void main() {
       expect(xs[1], lessThan(xs[2]));
       expect(xs[2], lessThan(xs[3]));
 
-      // Live selectable 3-line serif text (no banner image).
-      expect(find.text(VenueHubHeaderTitleLockup.line1Text), findsOneWidget);
-      expect(find.text(VenueHubHeaderTitleLockup.line2Text), findsOneWidget);
-      final hasSingleTitle =
-          find.text(VenueHubHeaderTitleLockup.line3Text).evaluate().isNotEmpty;
-      final hasSplitTitle =
-          find.text('SJB INSTITUTE OF').evaluate().isNotEmpty &&
-              find.text('TECHNOLOGY').evaluate().isNotEmpty;
-      expect(hasSingleTitle || hasSplitTitle, isTrue);
-
       final searchField = find.byType(TextField).first;
       final logosRect = tester.getRect(logosFinder);
-      final lockupRect = tester.getRect(lockupFinder);
       final searchRect = tester.getRect(searchField);
 
       if (viewport.width <= 640) {
-        // Mobile: text lockup is in its own row directly below logos & above search bar, aligned to search bar edges.
-        expect(lockupRect.top, greaterThanOrEqualTo(logosRect.bottom));
-        expect(searchRect.top, greaterThanOrEqualTo(lockupRect.bottom));
-        expect(lockupRect.left, closeTo(searchRect.left, 1.5));
-        expect(lockupRect.right, closeTo(searchRect.right, 1.5));
+        // Mobile omits the stacked 3-line title lockup so the compact header stays sleek.
+        expect(lockupFinder, findsNothing);
+        expect(searchRect.top, greaterThanOrEqualTo(logosRect.bottom));
+        expect(logosRect.left, closeTo(searchRect.left, 1.5));
       } else {
-        // Desktop & Tablet: text block sits right of 4th logo and left of bell in the same row.
+        // Desktop & Tablet: live selectable 3-line serif text sits right of 4th logo and left of bell in the same row.
+        expect(lockupFinder, findsOneWidget);
+        expect(find.text(VenueHubHeaderTitleLockup.line1Text), findsOneWidget);
+        expect(find.text(VenueHubHeaderTitleLockup.line2Text), findsOneWidget);
+        expect(find.text(VenueHubHeaderTitleLockup.line3Text), findsOneWidget);
+        final lockupRect = tester.getRect(lockupFinder);
         expect(lockupRect.left, greaterThan(logosRect.right));
         expect(searchRect.top, greaterThanOrEqualTo(lockupRect.bottom));
         expect(logosRect.left, closeTo(searchRect.left, 1.5));

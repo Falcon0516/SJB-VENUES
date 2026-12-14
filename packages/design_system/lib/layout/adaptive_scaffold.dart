@@ -670,8 +670,6 @@ class _StaffCompactTopBar extends StatelessWidget {
     final s = context.space;
     final t = context.text;
     final r = context.radii;
-    final scaled = MediaQuery.textScalerOf(context).scale(1) > 1.25;
-    final titleRowHeight = scaled ? 66.0 : 54.0;
 
     return SjbSaffronHeaderBand(
       expand: false,
@@ -681,94 +679,81 @@ class _StaffCompactTopBar extends StatelessWidget {
           builder: (context, constraints) {
             return Padding(
               padding: EdgeInsets.fromLTRB(s.md, s.xxs, s.md, s.xs + 4),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  SizedBox(
-                    height: 44,
-                    child: Row(
-                      children: [
-                        const Flexible(
-                          flex: 5,
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              alignment: Alignment.centerLeft,
-                              child: SjbHeritageLogosRow(logoSize: 40),
-                            ),
+              child: SizedBox(
+                height: 44,
+                child: Row(
+                  children: [
+                    const Flexible(
+                      flex: 5,
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: SjbHeritageLogosRow(logoSize: 40),
+                        ),
+                      ),
+                    ),
+                    SizedBox(width: s.xs),
+                    Flexible(
+                      flex: 6,
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          reverse: true,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (roleBadge != null) ...[
+                                Container(
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: s.xs,
+                                    vertical: s.xxs,
+                                  ),
+                                  decoration: SjbSaffronHeaderTokens
+                                      .navyChipDecoration(r.fullBorder),
+                                  child: Text(
+                                    roleBadge!,
+                                    style: t.caption.semibold.withColor(
+                                      SjbSaffronHeaderTokens.cream,
+                                    ),
+                                  ),
+                                ),
+                                SizedBox(width: s.xs),
+                              ],
+                              if (onCommandPaletteTap != null) ...[
+                                DecoratedBox(
+                                  decoration: SjbSaffronHeaderTokens
+                                      .navyChipDecoration(r.fullBorder),
+                                  child: AppIconButton(
+                                    icon: AppIcons.search,
+                                    tooltip: 'Quick jump',
+                                    color: SjbSaffronHeaderTokens.cream,
+                                    onPressed: onCommandPaletteTap,
+                                  ),
+                                ),
+                                SizedBox(width: s.xs),
+                              ],
+                              ...actions,
+                              if (onSignOut != null && actions.isEmpty)
+                                DecoratedBox(
+                                  decoration: SjbSaffronHeaderTokens
+                                      .navyChipDecoration(r.fullBorder),
+                                  child: AppIconButton(
+                                    icon: AppIcons.logout,
+                                    tooltip: 'Sign out',
+                                    color: SjbSaffronHeaderTokens.cream,
+                                    onPressed: onSignOut,
+                                  ),
+                                ),
+                            ],
                           ),
                         ),
-                        SizedBox(width: s.xs),
-                        Flexible(
-                          flex: 6,
-                          child: Align(
-                            alignment: Alignment.centerRight,
-                            child: SingleChildScrollView(
-                              scrollDirection: Axis.horizontal,
-                              reverse: true,
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  if (roleBadge != null) ...[
-                                    Container(
-                                      padding: EdgeInsets.symmetric(
-                                        horizontal: s.xs,
-                                        vertical: s.xxs,
-                                      ),
-                                      decoration: SjbSaffronHeaderTokens
-                                          .navyChipDecoration(r.fullBorder),
-                                      child: Text(
-                                        roleBadge!,
-                                        style: t.caption.semibold.withColor(
-                                          SjbSaffronHeaderTokens.cream,
-                                        ),
-                                      ),
-                                    ),
-                                    SizedBox(width: s.xs),
-                                  ],
-                                  if (onCommandPaletteTap != null) ...[
-                                    DecoratedBox(
-                                      decoration: SjbSaffronHeaderTokens
-                                          .navyChipDecoration(r.fullBorder),
-                                      child: AppIconButton(
-                                        icon: AppIcons.search,
-                                        tooltip: 'Quick jump',
-                                        color: SjbSaffronHeaderTokens.cream,
-                                        onPressed: onCommandPaletteTap,
-                                      ),
-                                    ),
-                                    SizedBox(width: s.xs),
-                                  ],
-                                  ...actions,
-                                  if (onSignOut != null && actions.isEmpty)
-                                    DecoratedBox(
-                                      decoration: SjbSaffronHeaderTokens
-                                          .navyChipDecoration(r.fullBorder),
-                                      child: AppIconButton(
-                                        icon: AppIcons.logout,
-                                        tooltip: 'Sign out',
-                                        color: SjbSaffronHeaderTokens.cream,
-                                        onPressed: onSignOut,
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
-                  ),
-                  SizedBox(height: s.xxs),
-                  SizedBox(
-                    height: titleRowHeight,
-                    child: const SjbHeritageTitleLockup(
-                      allowMobileTwoLineTitle: true,
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             );
           },
