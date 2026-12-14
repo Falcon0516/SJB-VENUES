@@ -1652,25 +1652,27 @@ class _OverviewTab extends StatelessWidget {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         fullscreenDialog: true,
-        builder: (_) => Scaffold(
+        builder: (ctx) => Scaffold(
           backgroundColor: c.navy950,
           appBar: AppBar(
             backgroundColor: c.navy900,
-            foregroundColor: c.onNavy,
-            title: Text(title),
+            foregroundColor: Colors.white,
+            leading: IconButton(
+              tooltip: 'Back',
+              icon: const AppIcon(AppIcons.back, color: Colors.white),
+              onPressed: () => Navigator.of(ctx).pop(),
+            ),
+            title: Text(
+              title,
+              style: context.text.h3.withColor(Colors.white),
+            ),
           ),
-          body: const SafeArea(
-            child: Center(
-              child: AtriumAssetVideoPlayer(
-                assetPath:
-                    'assets/videos/SJBIT_Campus_Background_Slow_42s_1080p.mp4',
-                fit: BoxFit.contain,
-                poster: AppBundledImage(
-                  assetPath: 'assets/hero/explore_header@card.webp',
-                  fallbackAsset: AppDecorAssets.archLightOnWall,
-                  useCardFallback: true,
-                ),
-              ),
+          body: SizedBox.expand(
+            child: AtriumAssetVideoPlayer(
+              assetPath:
+                  'assets/videos/SJBIT_Campus_Background_Slow_42s_1080p.mp4',
+              fit: BoxFit.cover,
+              poster: ColoredBox(color: c.navy950),
             ),
           ),
         ),
