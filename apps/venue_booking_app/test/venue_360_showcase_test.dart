@@ -64,7 +64,7 @@ void main() {
     expect(ind?.id, 'indoor-stadium-360');
     expect(
       ind?.framePathPrefix,
-      'assets/indoor_stadium_360/sjbit_indoor_badminton_full360_flutter/frames/frame_',
+      'assets/indoor_stadium_360/sjbit_indoor_badminton_complete_360_flutter/frames/frame_',
     );
 
     expect(
@@ -357,7 +357,7 @@ void main() {
       VenueDetailRepository.resolveDefaultWalkthroughVideo(
         makeSummary('main-auditorium', 'Main Auditorium', 'auditorium'),
       ),
-      'asset://assets/videos/sjbit_auditorium_360.mp4',
+      'asset://assets/videos/SJBAuditorium02_background.mp4',
     );
     expect(
       VenueDetailRepository.resolveDefaultWalkthroughVideo(
@@ -381,7 +381,7 @@ void main() {
       VenueDetailRepository.resolveDefaultWalkthroughVideo(
         makeSummary('indoor-stadium', 'Indoor Stadium', 'sports'),
       ),
-      'asset://assets/videos/sjbit_indoor_badminton_360.mp4',
+      'asset://assets/videos/sjbit_indoor_badminton_full360.mp4',
     );
     expect(
       VenueDetailRepository.resolveDefaultWalkthroughVideo(
@@ -459,7 +459,7 @@ void main() {
 
     await verifyVenueVideos(
       '/venues/main-auditorium',
-      'assets/videos/sjbit_auditorium_360.mp4',
+      'assets/videos/SJBAuditorium02_background.mp4',
     );
     await verifyVenueVideos(
       '/venues/board-room',

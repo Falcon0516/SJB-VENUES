@@ -122,7 +122,7 @@ class VenueDetailRepository {
     final key =
         '${summary.name.toLowerCase()} ${summary.slug.toLowerCase()} ${summary.category.toLowerCase()}';
     if (key.contains('auditorium')) {
-      return 'asset://assets/videos/sjbit_auditorium_360.mp4';
+      return 'asset://assets/videos/SJBAuditorium02_background.mp4';
     }
     if (key.contains('gallery')) {
       return 'asset://assets/videos/SJBIT_Gallery_Full360_42s_1080p.mp4';
