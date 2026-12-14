@@ -11,6 +11,7 @@ import 'package:venue_booking_app/core/cms_text_utils.dart';
 import 'package:venue_booking_app/features/booking_flow/presentation/widgets/addon_detail_sheet.dart';
 import 'package:venue_booking_app/features/explore/presentation/explore_providers.dart';
 import 'package:venue_booking_app/features/splash/splash.dart';
+import 'package:venue_booking_app/features/venues/data/venue_detail_repository.dart';
 import 'package:venue_booking_app/features/venues/domain/icon_mapper.dart';
 import 'package:venue_booking_app/features/venues/domain/venue_detail_models.dart';
 import 'package:venue_booking_app/features/venues/domain/venue_media_resolver.dart';
@@ -1616,6 +1617,7 @@ class _OverviewTab extends StatelessWidget {
             child: AspectRatio(
               aspectRatio: 16 / 9,
               child: AtriumAssetVideoPlayer(
+                key: const Key('venue-walkthrough-video-player'),
                 assetPath: assetPath,
                 networkUrl: remoteUrl,
                 poster: const AppBundledImage(
@@ -1669,9 +1671,8 @@ class _OverviewTab extends StatelessWidget {
           ),
           body: SizedBox.expand(
             child: AtriumAssetVideoPlayer(
-              assetPath:
-                  'assets/videos/SJBIT_Campus_Background_Slow_42s_1080p.mp4',
-              fit: BoxFit.cover,
+              key: const Key('campus-360-aerial-video-player'),
+              assetPath: VenueDetailRepository.campusAerial360VideoAssetPath,
               poster: ColoredBox(color: c.navy950),
             ),
           ),

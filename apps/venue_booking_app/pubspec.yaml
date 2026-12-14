@@ -44,7 +44,8 @@ flutter:
     - assets/sjb_gallery_360/
     - assets/sjb_gallery_360/frames/
     - assets/csc_seminar_360/sjbit_seminar_hall_full360/frames/
-    - assets/open_ground_360/SJBIT_OpenGround02_full360/frames/
+    - assets/open_ground_360/
+    - assets/open_ground_360/frames/
     - assets/indoor_stadium_360/sjbit_indoor_badminton_full360_flutter/frames/
     - assets/hero/
     - assets/categories/

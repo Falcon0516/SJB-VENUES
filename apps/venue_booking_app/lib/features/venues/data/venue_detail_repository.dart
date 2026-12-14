@@ -98,8 +98,10 @@ class VenueDetailRepository {
     final rawVideo = extras.videoUrl?.trim();
     final videoUrl = (rawVideo == null ||
             rawVideo.isEmpty ||
-            rawVideo.contains('intro_walkthrough_atrium'))
-        ? _resolveDefaultWalkthroughVideo(detail.summary)
+            rawVideo.contains('intro_walkthrough_atrium') ||
+            rawVideo.contains('SJBIT_Campus_Background_Slow_42s_1080p') ||
+            rawVideo.contains('assets.local'))
+        ? resolveDefaultWalkthroughVideo(detail.summary)
         : rawVideo;
     return VenueDetailExtras(
       seatingLayouts: layouts,
@@ -111,9 +113,17 @@ class VenueDetailRepository {
     );
   }
 
-  static String _resolveDefaultWalkthroughVideo(VenueSummaryDto summary) {
+  static const String campusAerial360VideoAssetPath =
+      'assets/videos/SJBIT_Campus_Background_Slow_42s_1080p.mp4';
+  static const String campusAerial360VideoAsset =
+      'asset://$campusAerial360VideoAssetPath';
+
+  static String resolveDefaultWalkthroughVideo(VenueSummaryDto summary) {
     final key =
         '${summary.name.toLowerCase()} ${summary.slug.toLowerCase()} ${summary.category.toLowerCase()}';
+    if (key.contains('auditorium')) {
+      return 'asset://assets/videos/sjbit_auditorium_360.mp4';
+    }
     if (key.contains('gallery')) {
       return 'asset://assets/videos/SJBIT_Gallery_Full360_42s_1080p.mp4';
     }
@@ -136,7 +146,7 @@ class VenueDetailRepository {
         key.contains('lobby')) {
       return 'asset://assets/videos/SJBIT_Trust_Office_Lobby_360_Tour_10s_1080p.mp4';
     }
-    return 'asset://assets/videos/SJBIT_Campus_Background_Slow_42s_1080p.mp4';
+    return campusAerial360VideoAsset;
   }
 
   String? _normalizeOptionalAssetUrl(Object? raw) {

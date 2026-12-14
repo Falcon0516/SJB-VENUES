@@ -72,14 +72,15 @@ Venue360Spec? resolveVenue360Spec({
     );
   }
   if (normCategory == 'outdoor' ||
+      normSlug.contains('outdoor') ||
+      normSlug.contains('open-ground') ||
       normName.contains('outdoor') ||
       normName.contains('open ground') ||
       normName.contains('cricket')) {
     return Venue360Spec(
       id: 'outdoor-360',
       title: '$name — 360° View',
-      framePathPrefix:
-          'assets/open_ground_360/SJBIT_OpenGround02_full360/frames/frame_',
+      framePathPrefix: 'assets/open_ground_360/frames/frame_',
     );
   }
   if (normSlug == 'indoor-stadium' ||
@@ -679,9 +680,9 @@ class _Venue360ViewerState extends State<Venue360Viewer>
                           tooltip: _autoRotate
                               ? 'Pause 360° spin'
                               : 'Auto-spin 360°',
-                          icon: _autoRotate
-                              ? Icons.pause_rounded
-                              : Icons.play_arrow_rounded,
+                          kind: _autoRotate
+                              ? _HudIconKind.pause
+                              : _HudIconKind.play,
                           active: _autoRotate,
                           onTap: _toggleAutoRotate,
                         ),
@@ -725,8 +726,8 @@ class _Venue360ViewerState extends State<Venue360Viewer>
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(
-                                Icons.threesixty_rounded,
+                              _HudVectorIcon(
+                                kind: _HudIconKind.orbit360,
                                 size: 17,
                                 color: c.brass500,
                               ),
@@ -761,8 +762,8 @@ class _Venue360ViewerState extends State<Venue360Viewer>
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(
-                                  Icons.threesixty_rounded,
+                                _HudVectorIcon(
+                                  kind: _HudIconKind.orbit360,
                                   size: 18,
                                   color: c.brass500,
                                 ),
@@ -805,10 +806,45 @@ class _Venue360ViewerState extends State<Venue360Viewer>
                           },
                         ),
                         const SizedBox(width: 8),
-                        _HudCircleButton(
-                          tooltip: 'Close 360° viewer',
-                          icon: Icons.close_rounded,
-                          onTap: () => Navigator.of(context).maybePop(),
+                        Semantics(
+                          button: true,
+                          container: true,
+                          excludeSemantics: true,
+                          label: 'Close 360° viewer',
+                          child: Tooltip(
+                            message: 'Close 360° viewer',
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () => Navigator.of(context).maybePop(),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 7,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: c.navy900.withValues(alpha: 0.88),
+                                  borderRadius: r.fullBorder,
+                                  border: Border.all(color: c.lineOnDark),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    _HudVectorIcon(
+                                      kind: _HudIconKind.close,
+                                      size: 16,
+                                      color: c.onNavy,
+                                    ),
+                                    const SizedBox(width: 5),
+                                    Text(
+                                      'Close',
+                                      style: t.caption.semibold
+                                          .withColor(c.onNavy),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
                         ),
                       ],
                     ),
@@ -888,16 +924,16 @@ class _Venue360ViewerState extends State<Venue360Viewer>
                                     tooltip: _autoRotate
                                         ? 'Pause auto-rotate'
                                         : 'Auto-rotate',
-                                    icon: _autoRotate
-                                        ? Icons.pause_rounded
-                                        : Icons.play_arrow_rounded,
+                                    kind: _autoRotate
+                                        ? _HudIconKind.pause
+                                        : _HudIconKind.play,
                                     active: _autoRotate,
                                     onTap: _toggleAutoRotate,
                                   ),
                                   const SizedBox(width: 8),
                                   _HudCircleButton(
                                     tooltip: 'Reset 360° view',
-                                    icon: Icons.refresh_rounded,
+                                    kind: _HudIconKind.refresh,
                                     onTap: _resetView,
                                   ),
                                 ],
@@ -907,13 +943,13 @@ class _Venue360ViewerState extends State<Venue360Viewer>
                                 children: [
                                   _HudCircleButton(
                                     tooltip: 'Zoom out',
-                                    icon: Icons.zoom_out_rounded,
+                                    kind: _HudIconKind.zoomOut,
                                     onTap: () => _adjustZoom(-0.35),
                                   ),
                                   const SizedBox(width: 8),
                                   _HudCircleButton(
                                     tooltip: 'Zoom in',
-                                    icon: Icons.zoom_in_rounded,
+                                    kind: _HudIconKind.zoomIn,
                                     onTap: () => _adjustZoom(0.35),
                                   ),
                                 ],
@@ -934,16 +970,26 @@ class _Venue360ViewerState extends State<Venue360Viewer>
   }
 }
 
+enum _HudIconKind {
+  close,
+  play,
+  pause,
+  refresh,
+  zoomIn,
+  zoomOut,
+  orbit360,
+}
+
 class _HudCircleButton extends StatelessWidget {
   const _HudCircleButton({
     required this.tooltip,
-    required this.icon,
+    required this.kind,
     required this.onTap,
     this.active = false,
   });
 
   final String tooltip;
-  final IconData icon;
+  final _HudIconKind kind;
   final VoidCallback onTap;
   final bool active;
 
@@ -970,16 +1016,148 @@ class _HudCircleButton extends StatelessWidget {
                 color: active ? c.brass500 : c.lineOnDark,
               ),
             ),
-            child: Icon(
-              icon,
-              size: 18,
-              color: active ? c.navy950 : c.onNavy,
+            child: Center(
+              child: _HudVectorIcon(
+                kind: kind,
+                size: 18,
+                color: active ? c.navy950 : c.onNavy,
+              ),
             ),
           ),
         ),
       ),
     );
   }
+}
+
+class _HudVectorIcon extends StatelessWidget {
+  const _HudVectorIcon({
+    required this.kind,
+    required this.size,
+    required this.color,
+  });
+
+  final _HudIconKind kind;
+  final double size;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    switch (kind) {
+      case _HudIconKind.close:
+        return AppIcon(AppIcons.close, size: size, color: color);
+      case _HudIconKind.refresh:
+        return AppIcon(AppIcons.refresh, size: size, color: color);
+      case _HudIconKind.play:
+      case _HudIconKind.pause:
+      case _HudIconKind.zoomIn:
+      case _HudIconKind.zoomOut:
+      case _HudIconKind.orbit360:
+        return CustomPaint(
+          size: Size.square(size),
+          painter: _HudVectorIconPainter(kind: kind, color: color),
+        );
+    }
+  }
+}
+
+class _HudVectorIconPainter extends CustomPainter {
+  const _HudVectorIconPainter({
+    required this.kind,
+    required this.color,
+  });
+
+  final _HudIconKind kind;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final s = math.min(size.width, size.height);
+    final stroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = math.max(1.5, s * 0.1)
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final fill = Paint()
+      ..color = color
+      ..style = PaintingStyle.fill;
+
+    switch (kind) {
+      case _HudIconKind.play:
+        final path = Path()
+          ..moveTo(s * 0.30, s * 0.20)
+          ..lineTo(s * 0.80, s * 0.50)
+          ..lineTo(s * 0.30, s * 0.80)
+          ..close();
+        canvas.drawPath(path, fill);
+      case _HudIconKind.pause:
+        final w = s * 0.18;
+        final h = s * 0.58;
+        final top = s * 0.21;
+        canvas
+          ..drawRRect(
+            RRect.fromRectAndRadius(
+              Rect.fromLTWH(s * 0.26, top, w, h),
+              const Radius.circular(1.5),
+            ),
+            fill,
+          )
+          ..drawRRect(
+            RRect.fromRectAndRadius(
+              Rect.fromLTWH(s * 0.56, top, w, h),
+              const Radius.circular(1.5),
+            ),
+            fill,
+          );
+      case _HudIconKind.zoomIn:
+      case _HudIconKind.zoomOut:
+        final center = Offset(s * 0.43, s * 0.43);
+        final r = s * 0.28;
+        final arm = r * 0.52;
+        canvas
+          ..drawCircle(center, r, stroke)
+          ..drawLine(
+            Offset(s * 0.64, s * 0.64),
+            Offset(s * 0.86, s * 0.86),
+            stroke,
+          )
+          ..drawLine(
+            Offset(center.dx - arm, center.dy),
+            Offset(center.dx + arm, center.dy),
+            stroke,
+          );
+        if (kind == _HudIconKind.zoomIn) {
+          canvas.drawLine(
+            Offset(center.dx, center.dy - arm),
+            Offset(center.dx, center.dy + arm),
+            stroke,
+          );
+        }
+      case _HudIconKind.orbit360:
+        final rect = Rect.fromLTWH(s * 0.08, s * 0.26, s * 0.84, s * 0.48);
+        canvas
+          ..drawArc(rect, math.pi * 0.18, math.pi * 1.64, false, stroke)
+          ..drawLine(
+            Offset(s * 0.56, s * 0.66),
+            Offset(s * 0.69, s * 0.72),
+            stroke,
+          )
+          ..drawLine(
+            Offset(s * 0.61, s * 0.83),
+            Offset(s * 0.69, s * 0.72),
+            stroke,
+          )
+          ..drawCircle(Offset(s * 0.50, s * 0.50), s * 0.08, fill);
+      case _HudIconKind.close:
+      case _HudIconKind.refresh:
+        break;
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _HudVectorIconPainter oldDelegate) =>
+      oldDelegate.kind != kind || oldDelegate.color != color;
 }
 
 class _Frame360Painter extends CustomPainter {

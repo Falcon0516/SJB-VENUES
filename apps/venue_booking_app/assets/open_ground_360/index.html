@@ -1,0 +1,778 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<title>Open Ground · SJBIT — Interactive 360° Viewer</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #090b10;
+    color: #f3f5f8;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: none;
+  }
+
+  #viewer-root {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    cursor: grab;
+  }
+  #viewer-root.dragging { cursor: grabbing; }
+
+  #stage-canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  #loader-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 40;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    background: rgba(9, 11, 16, 0.82);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    transition: opacity 0.45s ease, visibility 0.45s ease;
+  }
+  #loader-overlay.hidden {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+  .loader-title {
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    color: #f8fafc;
+  }
+  .loader-track {
+    width: min(260px, 72vw);
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.14);
+    overflow: hidden;
+  }
+  .loader-fill {
+    width: 0%;
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #4ade80, #a7f3d0);
+    transition: width 0.12s ease-out;
+  }
+  .loader-meta {
+    font-size: 12px;
+    color: rgba(243, 245, 248, 0.68);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .glass {
+    background: rgba(12, 15, 22, 0.62);
+    backdrop-filter: blur(16px) saturate(135%);
+    -webkit-backdrop-filter: blur(16px) saturate(135%);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.38);
+  }
+
+  .hud-top {
+    position: absolute;
+    top: max(16px, env(safe-area-inset-top));
+    left: max(16px, env(safe-area-inset-left));
+    right: max(16px, env(safe-area-inset-right));
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    pointer-events: none;
+  }
+  .title-pill {
+    pointer-events: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 14px;
+    border-radius: 999px;
+    max-width: 65vw;
+  }
+  .live-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #4ade80;
+    box-shadow: 0 0 10px rgba(74, 222, 128, 0.85);
+    flex-shrink: 0;
+  }
+  .title-text {
+    font-size: 13.5px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .badge-group {
+    pointer-events: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .stat-badge {
+    padding: 7px 12px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: rgba(248, 250, 252, 0.92);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .stat-badge span.label {
+    color: rgba(248, 250, 252, 0.52);
+    font-weight: 500;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+
+  #hint-pill {
+    position: absolute;
+    bottom: 106px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 15;
+    padding: 7px 14px;
+    border-radius: 999px;
+    font-size: 12px;
+    color: rgba(248, 250, 252, 0.86);
+    pointer-events: none;
+    transition: opacity 0.45s ease, transform 0.45s ease;
+    white-space: nowrap;
+  }
+  #hint-pill.hidden {
+    opacity: 0;
+    transform: translate(-50%, 6px);
+  }
+
+  .hud-bottom {
+    position: absolute;
+    bottom: max(16px, env(safe-area-inset-bottom));
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 20;
+    width: min(620px, calc(100vw - 24px));
+    padding: 10px 14px 12px;
+    border-radius: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+
+  .scrubber-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .scrubber-track {
+    position: relative;
+    flex: 1;
+    height: 20px;
+    display: flex;
+    align-items: center;
+    cursor: pointer;
+  }
+  .scrubber-rail {
+    width: 100%;
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.18);
+    overflow: hidden;
+  }
+  .scrubber-progress {
+    height: 100%;
+    width: 0%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #4ade80, #a7f3d0);
+  }
+  .scrubber-thumb {
+    position: absolute;
+    top: 50%;
+    left: 0%;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: #fff;
+    border: 2px solid #4ade80;
+    transform: translate(-50%, -50%);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+    transition: transform 0.12s ease;
+  }
+  .scrubber-track:hover .scrubber-thumb,
+  .scrubber-track.active .scrubber-thumb {
+    transform: translate(-50%, -50%) scale(1.18);
+  }
+  .frame-counter {
+    font-size: 11.5px;
+    color: rgba(248, 250, 252, 0.68);
+    font-variant-numeric: tabular-nums;
+    min-width: 58px;
+    text-align: right;
+  }
+
+  .controls-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .ctrl-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .icon-btn {
+    appearance: none;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.06);
+    color: #f8fafc;
+    width: 36px;
+    height: 36px;
+    border-radius: 11px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background 0.16s ease, border-color 0.16s ease, transform 0.12s ease;
+  }
+  .icon-btn:hover {
+    background: rgba(255, 255, 255, 0.15);
+    border-color: rgba(255, 255, 255, 0.26);
+  }
+  .icon-btn:active { transform: scale(0.94); }
+  .icon-btn.active {
+    background: rgba(74, 222, 128, 0.20);
+    border-color: rgba(74, 222, 128, 0.60);
+    color: #bbf7d0;
+  }
+  .icon-btn svg {
+    width: 17px;
+    height: 17px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .divider {
+    width: 1px;
+    height: 20px;
+    background: rgba(255, 255, 255, 0.14);
+    margin: 0 3px;
+  }
+
+  @media (max-width: 520px) {
+    .title-text { font-size: 12.5px; }
+    .stat-badge { padding: 6px 9px; font-size: 11px; }
+    .stat-badge span.label { display: none; }
+    .icon-btn { width: 34px; height: 34px; border-radius: 10px; }
+    .hud-bottom { padding: 9px 11px 10px; border-radius: 16px; }
+  }
+</style>
+</head>
+<body>
+<div id="viewer-root">
+  <canvas id="stage-canvas"></canvas>
+
+  <div id="loader-overlay">
+    <div class="loader-title">Open Ground · SJBIT (360°)</div>
+    <div class="loader-track"><div class="loader-fill" id="loader-fill"></div></div>
+    <div class="loader-meta" id="loader-meta">Loading 0 / 360 frames</div>
+  </div>
+
+  <div class="hud-top">
+    <div class="title-pill glass">
+      <span class="live-dot"></span>
+      <span class="title-text">Open Ground · SJBIT · 360°</span>
+    </div>
+    <div class="badge-group">
+      <div class="stat-badge glass"><span class="label">Angle</span><span id="angle-badge">0.0°</span></div>
+      <div class="stat-badge glass"><span class="label">Zoom</span><span id="zoom-badge">1.0×</span></div>
+    </div>
+  </div>
+
+  <div id="hint-pill" class="glass">Drag or scroll 360° · Pinch or +/- to zoom</div>
+
+  <div class="hud-bottom glass">
+    <div class="scrubber-row">
+      <div class="scrubber-track" id="scrubber-track" role="slider" aria-label="360 degree scrubber" aria-valuemin="1" aria-valuemax="360" aria-valuenow="1">
+        <div class="scrubber-rail"><div class="scrubber-progress" id="scrubber-progress"></div></div>
+        <div class="scrubber-thumb" id="scrubber-thumb"></div>
+      </div>
+      <div class="frame-counter" id="frame-counter">1 / 360</div>
+    </div>
+
+    <div class="controls-row">
+      <div class="ctrl-group">
+        <button class="icon-btn" id="btn-pan-left" title="Pan Left" aria-label="Pan Left">
+          <svg viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"></polyline></svg>
+        </button>
+        <button class="icon-btn active" id="btn-autorotate" title="Toggle Auto-Rotate" aria-label="Toggle Auto-Rotate">
+          <svg id="icon-pause" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16" rx="1"></rect><rect x="14" y="4" width="4" height="16" rx="1"></rect></svg>
+          <svg id="icon-play" viewBox="0 0 24 24" style="display:none"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>
+        </button>
+        <button class="icon-btn" id="btn-pan-right" title="Pan Right" aria-label="Pan Right">
+          <svg viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"></polyline></svg>
+        </button>
+      </div>
+
+      <div class="ctrl-group">
+        <button class="icon-btn" id="btn-zoom-out" title="Zoom Out" aria-label="Zoom Out">
+          <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line><line x1="8" y1="11" x2="14" y2="11"></line></svg>
+        </button>
+        <button class="icon-btn" id="btn-zoom-in" title="Zoom In" aria-label="Zoom In">
+          <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line><line x1="11" y1="8" x2="11" y2="14"></line><line x1="8" y1="11" x2="14" y2="11"></line></svg>
+        </button>
+        <button class="icon-btn" id="btn-reset" title="Reset View" aria-label="Reset View">
+          <svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path><polyline points="3 3 3 8 8 8"></polyline></svg>
+        </button>
+        <span class="divider"></span>
+        <button class="icon-btn" id="btn-fullscreen" title="Toggle Fullscreen" aria-label="Toggle Fullscreen">
+          <svg id="icon-fs-enter" viewBox="0 0 24 24"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>
+          <svg id="icon-fs-exit" viewBox="0 0 24 24" style="display:none"><polyline points="4 14 10 14 10 20"></polyline><polyline points="20 10 14 10 14 4"></polyline><line x1="14" y1="10" x2="21" y2="3"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const FRAME_SOURCES = Array.from({ length: 360 }, (_, i) => `frames/frame_${String(i + 1).padStart(3, '0')}.webp`);
+
+  const TOTAL_FRAMES = FRAME_SOURCES.length;
+  const MIN_ZOOM = 1.0;
+  const MAX_ZOOM = 2.4;
+
+  const root = document.getElementById('viewer-root');
+  const canvas = document.getElementById('stage-canvas');
+  const ctx = canvas.getContext('2d', { alpha: false });
+
+  const loaderOverlay = document.getElementById('loader-overlay');
+  const loaderFill = document.getElementById('loader-fill');
+  const loaderMeta = document.getElementById('loader-meta');
+  const hintPill = document.getElementById('hint-pill');
+
+  const angleBadge = document.getElementById('angle-badge');
+  const zoomBadge = document.getElementById('zoom-badge');
+  const frameCounter = document.getElementById('frame-counter');
+  const scrubberTrack = document.getElementById('scrubber-track');
+  const scrubberProgress = document.getElementById('scrubber-progress');
+  const scrubberThumb = document.getElementById('scrubber-thumb');
+
+  const btnPanLeft = document.getElementById('btn-pan-left');
+  const btnPanRight = document.getElementById('btn-pan-right');
+  const btnAutoRotate = document.getElementById('btn-autorotate');
+  const iconPause = document.getElementById('icon-pause');
+  const iconPlay = document.getElementById('icon-play');
+  const btnZoomIn = document.getElementById('btn-zoom-in');
+  const btnZoomOut = document.getElementById('btn-zoom-out');
+  const btnReset = document.getElementById('btn-reset');
+  const btnFullscreen = document.getElementById('btn-fullscreen');
+  const iconFsEnter = document.getElementById('icon-fs-enter');
+  const iconFsExit = document.getElementById('icon-fs-exit');
+
+  const images = new Array(TOTAL_FRAMES);
+  let loadedCount = 0;
+  let allLoaded = false;
+
+  // Infinite 360° wrap-around state
+  let framePos = 0.0;
+  let velocity = 0.0;
+  let zoom = 1.0;
+  let targetZoom = 1.0;
+  let panY = 0.0;
+  let targetPanY = 0.0;
+  let autoRotate = true;
+  let holdDir = 0;
+  let hintHidden = false;
+
+  let viewW = 1, viewH = 1, dpr = 1;
+
+  function wrapFrame(v) {
+    return ((v % TOTAL_FRAMES) + TOTAL_FRAMES) % TOTAL_FRAMES;
+  }
+
+  function clamp(v, lo, hi) {
+    return Math.max(lo, Math.min(hi, v));
+  }
+
+  function hideHint() {
+    if (!hintHidden) {
+      hintHidden = true;
+      hintPill.classList.add('hidden');
+    }
+  }
+
+  function resizeCanvas() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    const rect = root.getBoundingClientRect();
+    viewW = Math.max(1, rect.width);
+    viewH = Math.max(1, rect.height);
+    canvas.width = Math.round(viewW * dpr);
+    canvas.height = Math.round(viewH * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    draw();
+  }
+
+  function updateHUD() {
+    const idx = Math.floor(wrapFrame(framePos));
+    const pct = TOTAL_FRAMES > 1 ? (idx / TOTAL_FRAMES) : 0;
+    const deg = (idx / TOTAL_FRAMES) * 360.0;
+
+    angleBadge.textContent = `${deg.toFixed(1)}°`;
+    zoomBadge.textContent = `${zoom.toFixed(1)}×`;
+    frameCounter.textContent = `${idx + 1} / ${TOTAL_FRAMES}`;
+    const pctStr = `${(pct * 100).toFixed(2)}%`;
+    scrubberProgress.style.width = pctStr;
+    scrubberThumb.style.left = pctStr;
+    scrubberTrack.setAttribute('aria-valuenow', String(idx + 1));
+
+    btnAutoRotate.classList.toggle('active', autoRotate);
+    iconPause.style.display = autoRotate ? 'block' : 'none';
+    iconPlay.style.display = autoRotate ? 'none' : 'block';
+  }
+
+  function draw() {
+    const idx = Math.floor(wrapFrame(framePos));
+    const img = images[idx] || images[0];
+    if (!img || !img.complete || !img.naturalWidth) return;
+
+    const iw = img.naturalWidth;
+    const ih = img.naturalHeight;
+    const baseScale = Math.max(viewW / iw, viewH / ih);
+    const scale = baseScale * zoom;
+    const drawW = iw * scale;
+    const drawH = ih * scale;
+
+    const maxOffsetY = Math.max(0, (drawH - viewH) * 0.5);
+    const offsetY = clamp(panY, -1, 1) * maxOffsetY;
+
+    const dx = (viewW - drawW) * 0.5;
+    const dy = (viewH - drawH) * 0.5 + offsetY;
+
+    ctx.drawImage(img, dx, dy, drawW, drawH);
+    updateHUD();
+  }
+
+  // Preload all frames
+  FRAME_SOURCES.forEach((src, i) => {
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => {
+      loadedCount++;
+      const pct = Math.round((loadedCount / TOTAL_FRAMES) * 100);
+      loaderFill.style.width = `${pct}%`;
+      loaderMeta.textContent = `Loading ${loadedCount} / ${TOTAL_FRAMES} frames`;
+      if (i === 0) draw();
+      if (loadedCount >= TOTAL_FRAMES) {
+        allLoaded = true;
+        draw();
+        setTimeout(() => loaderOverlay.classList.add('hidden'), 180);
+      }
+    };
+    img.onerror = () => {
+      loadedCount++;
+      if (loadedCount >= TOTAL_FRAMES) {
+        allLoaded = true;
+        loaderOverlay.classList.add('hidden');
+      }
+    };
+    img.src = src;
+    images[i] = img;
+  });
+
+  function stopAutoRotate() {
+    if (autoRotate) {
+      autoRotate = false;
+      updateHUD();
+    }
+    hideHint();
+  }
+
+  const activePointers = new Map();
+  let isDragging = false;
+  let lastX = 0, lastY = 0, lastMoveTime = 0;
+  let pinchStartDist = 0, pinchStartZoom = 1.0;
+
+  function getPinchDistance() {
+    const pts = Array.from(activePointers.values());
+    if (pts.length < 2) return 0;
+    return Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+  }
+
+  canvas.addEventListener('pointerdown', (e) => {
+    canvas.setPointerCapture(e.pointerId);
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    stopAutoRotate();
+
+    if (activePointers.size === 1) {
+      isDragging = true;
+      root.classList.add('dragging');
+      lastX = e.clientX;
+      lastY = e.clientY;
+      lastMoveTime = performance.now();
+      velocity = 0;
+    } else if (activePointers.size === 2) {
+      isDragging = false;
+      velocity = 0;
+      pinchStartDist = getPinchDistance();
+      pinchStartZoom = targetZoom;
+    }
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    if (!activePointers.has(e.pointerId)) return;
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (activePointers.size === 2) {
+      const dist = getPinchDistance();
+      if (pinchStartDist > 10) {
+        targetZoom = clamp(pinchStartZoom * (dist / pinchStartDist), MIN_ZOOM, MAX_ZOOM);
+      }
+      return;
+    }
+
+    if (!isDragging) return;
+    const now = performance.now();
+    const dt = Math.max(1, now - lastMoveTime) / 1000;
+    const dx = e.clientX - lastX;
+    const dy = e.clientY - lastY;
+    lastX = e.clientX;
+    lastY = e.clientY;
+    lastMoveTime = now;
+
+    // 1 full viewport drag ≈ 140° rotation, wraps infinitely 360°
+    const sensitivity = (TOTAL_FRAMES * (140 / 360) / Math.max(viewW, 420)) / Math.sqrt(zoom);
+    const deltaFrames = -dx * sensitivity;
+    framePos = wrapFrame(framePos + deltaFrames);
+    velocity = clamp(deltaFrames / dt, -TOTAL_FRAMES * 0.8, TOTAL_FRAMES * 0.8);
+
+    if (targetZoom > 1.01) {
+      const img = images[0];
+      if (img && img.naturalHeight) {
+        const baseScale = Math.max(viewW / img.naturalWidth, viewH / img.naturalHeight);
+        const drawH = img.naturalHeight * baseScale * targetZoom;
+        const maxOffsetY = Math.max(1, (drawH - viewH) * 0.5);
+        targetPanY = clamp(targetPanY + dy / maxOffsetY, -1, 1);
+      }
+    }
+  });
+
+  function endPointer(e) {
+    activePointers.delete(e.pointerId);
+    if (activePointers.size === 0) {
+      isDragging = false;
+      root.classList.remove('dragging');
+      if (performance.now() - lastMoveTime > 90) velocity = 0;
+    } else if (activePointers.size === 1) {
+      const pt = Array.from(activePointers.values())[0];
+      lastX = pt.x;
+      lastY = pt.y;
+      lastMoveTime = performance.now();
+      isDragging = true;
+    }
+  }
+  canvas.addEventListener('pointerup', endPointer);
+  canvas.addEventListener('pointercancel', endPointer);
+
+  root.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    stopAutoRotate();
+    if (e.ctrlKey || e.metaKey) {
+      targetZoom = clamp(targetZoom - e.deltaY * 0.003, MIN_ZOOM, MAX_ZOOM);
+    } else {
+      const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      const step = delta * (TOTAL_FRAMES / 2400);
+      framePos = wrapFrame(framePos + step);
+      velocity = clamp(step * 6, -TOTAL_FRAMES * 0.5, TOTAL_FRAMES * 0.5);
+    }
+  }, { passive: false });
+
+  let scrubbing = false;
+  function scrubToClientX(clientX) {
+    const rect = scrubberTrack.getBoundingClientRect();
+    const pct = clamp((clientX - rect.left) / Math.max(1, rect.width), 0, 1);
+    framePos = wrapFrame(pct * (TOTAL_FRAMES - 1));
+    velocity = 0;
+    draw();
+  }
+  scrubberTrack.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    scrubberTrack.setPointerCapture(e.pointerId);
+    scrubberTrack.classList.add('active');
+    scrubbing = true;
+    stopAutoRotate();
+    scrubToClientX(e.clientX);
+  });
+  scrubberTrack.addEventListener('pointermove', (e) => {
+    if (!scrubbing) return;
+    e.stopPropagation();
+    scrubToClientX(e.clientX);
+  });
+  scrubberTrack.addEventListener('pointerup', (e) => {
+    if (!scrubbing) return;
+    e.stopPropagation();
+    scrubbing = false;
+    scrubberTrack.classList.remove('active');
+  });
+
+  function bindHoldButton(btn, dir) {
+    const start = (e) => { e.stopPropagation(); stopAutoRotate(); holdDir = dir; };
+    const stop = () => { if (holdDir === dir) holdDir = 0; };
+    btn.addEventListener('pointerdown', start);
+    btn.addEventListener('pointerup', stop);
+    btn.addEventListener('pointerleave', stop);
+    btn.addEventListener('pointercancel', stop);
+  }
+  bindHoldButton(btnPanLeft, -1);
+  bindHoldButton(btnPanRight, 1);
+
+  btnAutoRotate.addEventListener('click', (e) => {
+    e.stopPropagation();
+    hideHint();
+    autoRotate = !autoRotate;
+    velocity = 0;
+    updateHUD();
+  });
+
+  btnZoomIn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    hideHint();
+    targetZoom = clamp(targetZoom + 0.25, MIN_ZOOM, MAX_ZOOM);
+  });
+
+  btnZoomOut.addEventListener('click', (e) => {
+    e.stopPropagation();
+    hideHint();
+    targetZoom = clamp(targetZoom - 0.25, MIN_ZOOM, MAX_ZOOM);
+    if (targetZoom <= 1.02) targetPanY = 0;
+  });
+
+  btnReset.addEventListener('click', (e) => {
+    e.stopPropagation();
+    window.Viewer360.resetView();
+  });
+
+  btnFullscreen.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (!document.fullscreenElement) {
+      (root.requestFullscreen || document.documentElement.requestFullscreen)?.call(root).catch(() => {});
+    } else {
+      document.exitFullscreen?.().catch(() => {});
+    }
+  });
+  document.addEventListener('fullscreenchange', () => {
+    const isFs = !!document.fullscreenElement;
+    iconFsEnter.style.display = isFs ? 'none' : 'block';
+    iconFsExit.style.display = isFs ? 'block' : 'none';
+    resizeCanvas();
+  });
+
+  window.addEventListener('keydown', (e) => {
+    const step = Math.max(1, Math.round(TOTAL_FRAMES / 72));
+    if (e.key === 'ArrowLeft') { stopAutoRotate(); framePos = wrapFrame(framePos - step); }
+    else if (e.key === 'ArrowRight') { stopAutoRotate(); framePos = wrapFrame(framePos + step); }
+    else if (e.key === ' ') { e.preventDefault(); autoRotate = !autoRotate; updateHUD(); }
+    else if (e.key === '+' || e.key === '=') { targetZoom = clamp(targetZoom + 0.2, MIN_ZOOM, MAX_ZOOM); }
+    else if (e.key === '-') { targetZoom = clamp(targetZoom - 0.2, MIN_ZOOM, MAX_ZOOM); }
+    else if (e.key === '0' || e.key.toLowerCase() === 'r') { window.Viewer360.resetView(); }
+  });
+
+  // Flutter JavaScript Bridge
+  window.Viewer360 = {
+    setFrame(index) {
+      const n = Number(index);
+      if (!Number.isFinite(n)) return;
+      autoRotate = false;
+      velocity = 0;
+      framePos = wrapFrame(n);
+      draw();
+    },
+    setAutoRotate(enabled) {
+      autoRotate = Boolean(enabled);
+      velocity = 0;
+      updateHUD();
+    },
+    setZoom(level) {
+      const z = Number(level);
+      if (!Number.isFinite(z)) return;
+      targetZoom = clamp(z, MIN_ZOOM, MAX_ZOOM);
+      if (targetZoom <= 1.01) targetPanY = 0;
+    },
+    resetView() {
+      framePos = 0;
+      velocity = 0;
+      targetZoom = 1.0;
+      targetPanY = 0.0;
+      autoRotate = false;
+      draw();
+    },
+    getTotalFrames() {
+      return TOTAL_FRAMES;
+    }
+  };
+
+  let lastTick = performance.now();
+  function animate(now) {
+    const dt = Math.min(0.05, (now - lastTick) / 1000);
+    lastTick = now;
+
+    // Smooth continuous infinite 360° auto-rotation (1 full spin per 36s = 10°/s)
+    if (autoRotate && allLoaded && !isDragging && !scrubbing && holdDir === 0) {
+      const framesPerSec = TOTAL_FRAMES / 36.0;
+      framePos = wrapFrame(framePos + framesPerSec * dt);
+    }
+
+    if (holdDir !== 0) {
+      const holdSpeed = TOTAL_FRAMES / 10.0;
+      framePos = wrapFrame(framePos + holdDir * holdSpeed * dt);
+    }
+
+    if (!isDragging && !scrubbing && Math.abs(velocity) > 0.05) {
+      framePos = wrapFrame(framePos + velocity * dt);
+      velocity *= Math.pow(0.018, dt);
+    } else if (!isDragging) {
+      velocity = 0;
+    }
+
+    zoom += (targetZoom - zoom) * Math.min(1, dt * 12);
+    if (Math.abs(targetZoom - zoom) < 0.001) zoom = targetZoom;
+    if (zoom <= 1.005) targetPanY = 0;
+    panY += (targetPanY - panY) * Math.min(1, dt * 12);
+
+    draw();
+    requestAnimationFrame(animate);
+  }
+
+  window.addEventListener('resize', resizeCanvas);
+  resizeCanvas();
+  requestAnimationFrame(animate);
+})();
+</script>
+</body>
+</html>
