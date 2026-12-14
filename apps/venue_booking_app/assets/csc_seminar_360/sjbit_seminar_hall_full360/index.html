@@ -32,15 +32,16 @@
     height: 100%;
     cursor: grab;
     touch-action: none;
+    will-change: contents;
   }
   #canvas.dragging { cursor: grabbing; }
 
   .glass {
-    background: rgba(12, 15, 23, 0.68);
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
+    background: rgba(12, 15, 23, 0.72);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
     border: 1px solid rgba(255, 255, 255, 0.13);
-    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.42);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
   }
 
   .hud-top {
@@ -63,7 +64,7 @@
     gap: 10px;
     padding: 8px 14px;
     border-radius: 999px;
-    max-width: min(68vw, 420px);
+    max-width: min(65vw, 420px);
   }
   .title-dot {
     width: 9px;
@@ -130,12 +131,9 @@
     color: #f8fafc;
     cursor: pointer;
     z-index: 20;
-    transition: transform 0.16s ease, background 0.16s ease, border-color 0.16s ease;
+    transition: transform 0.14s ease, background 0.14s ease, border-color 0.14s ease;
   }
-  .pan-btn:hover {
-    background: rgba(30, 41, 59, 0.85);
-    border-color: rgba(56, 189, 248, 0.55);
-  }
+  .pan-btn:hover { background: rgba(30, 41, 59, 0.85); border-color: rgba(56, 189, 248, 0.55); }
   .pan-btn:active { transform: translateY(-50%) scale(0.93); }
   #btn-pan-left { left: 16px; }
   #btn-pan-right { right: 16px; }
@@ -191,8 +189,8 @@
   .frame-counter {
     font-size: 11px;
     font-variant-numeric: tabular-nums;
-    color: rgba(226, 232, 240, 0.78);
-    min-width: 54px;
+    color: rgba(226, 232, 240, 0.8);
+    min-width: 62px;
     text-align: right;
   }
 
@@ -220,19 +218,24 @@
     justify-content: center;
     gap: 6px;
     cursor: pointer;
-    transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+    transition: background 0.14s ease, border-color 0.14s ease, transform 0.1s ease;
   }
-  .icon-btn:hover {
-    background: rgba(255, 255, 255, 0.14);
-    border-color: rgba(255, 255, 255, 0.28);
-  }
+  .icon-btn:hover { background: rgba(255, 255, 255, 0.14); border-color: rgba(255, 255, 255, 0.28); }
   .icon-btn:active { transform: scale(0.95); }
   .icon-btn.active {
     background: rgba(56, 189, 248, 0.22);
     border-color: rgba(56, 189, 248, 0.65);
     color: #7dd3fc;
   }
-  .icon-btn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .icon-btn svg {
+    width: 15px;
+    height: 15px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
 
   .hint-text { font-size: 11px; color: rgba(148, 163, 184, 0.85); display: none; }
   @media (min-width: 560px) { .hint-text { display: inline; } }
@@ -240,16 +243,14 @@
   #loader {
     position: absolute;
     inset: 0;
-    background: rgba(9, 11, 16, 0.88);
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
+    background: rgba(9, 11, 16, 0.9);
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     gap: 14px;
     z-index: 40;
-    transition: opacity 0.4s ease, visibility 0.4s ease;
+    transition: opacity 0.3s ease, visibility 0.3s ease;
   }
   #loader.hidden { opacity: 0; visibility: hidden; pointer-events: none; }
   .loader-title { font-size: 15px; font-weight: 600; letter-spacing: 0.02em; }
@@ -265,9 +266,9 @@
     width: 0%;
     border-radius: 999px;
     background: linear-gradient(90deg, #38bdf8, #818cf8);
-    transition: width 0.12s linear;
+    transition: width 0.1s linear;
   }
-  .loader-meta { font-size: 12px; font-variant-numeric: tabular-nums; color: rgba(203, 213, 225, 0.78); }
+  .loader-meta { font-size: 12px; font-variant-numeric: tabular-nums; color: rgba(203, 213, 225, 0.8); }
 
   @media (max-width: 480px) {
     .pan-btn { width: 38px; height: 38px; }
@@ -283,7 +284,7 @@
   <canvas id="canvas"></canvas>
 
   <div id="loader">
-    <div class="loader-title">Loading Full 360° Seminar Hall View…</div>
+    <div class="loader-title">Preparing Full 360° View…</div>
     <div class="loader-bar-wrap"><div class="loader-bar-fill" id="loader-fill"></div></div>
     <div class="loader-meta" id="loader-meta">0%</div>
   </div>
@@ -293,11 +294,11 @@
       <div class="title-dot"></div>
       <div class="title-text">
         <div class="title-main">SJBIT — Seminar Hall</div>
-        <div class="title-sub">CSE/ISE Block • Complete 360° Interactive View</div>
+        <div class="title-sub">CSE/ISE Block • Complete 360° View</div>
       </div>
     </div>
     <div class="badges">
-      <div class="badge glass"><span class="label">Angle</span><span id="angle-val">0.0°</span></div>
+      <div class="badge glass"><span class="label">Angle</span><span id="angle-val">0°</span></div>
       <div class="badge glass"><span class="label">Zoom</span><span id="zoom-val">1.0×</span></div>
     </div>
   </div>
@@ -315,7 +316,7 @@
         <div class="scrubber-rail"><div class="scrubber-fill" id="scrubber-fill"></div></div>
         <div class="scrubber-thumb" id="scrubber-thumb"></div>
       </div>
-      <div class="frame-counter" id="frame-counter">1 / 120</div>
+      <div class="frame-counter" id="frame-counter">1 / 360</div>
     </div>
     <div class="controls-row">
       <div class="ctrl-group">
@@ -324,7 +325,7 @@
           <svg id="icon-pause" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16" fill="currentColor" stroke="none"/><rect x="14" y="4" width="4" height="16" fill="currentColor" stroke="none"/></svg>
           <span class="btn-label" id="play-label">Auto</span>
         </button>
-        <span class="hint-text">Full 360° • Drag • Scroll • Pinch to Zoom</span>
+        <span class="hint-text">360° Drag • Scroll • Pinch to Zoom</span>
       </div>
       <div class="ctrl-group">
         <button id="btn-zoom-out" class="icon-btn" title="Zoom Out (-)">
@@ -349,13 +350,21 @@
 (function () {
   "use strict";
 
-  const FRAME_SOURCES = ["frames/frame_001.jpg", "frames/frame_002.jpg", "frames/frame_003.jpg", "frames/frame_004.jpg", "frames/frame_005.jpg", "frames/frame_006.jpg", "frames/frame_007.jpg", "frames/frame_008.jpg", "frames/frame_009.jpg", "frames/frame_010.jpg", "frames/frame_011.jpg", "frames/frame_012.jpg", "frames/frame_013.jpg", "frames/frame_014.jpg", "frames/frame_015.jpg", "frames/frame_016.jpg", "frames/frame_017.jpg", "frames/frame_018.jpg", "frames/frame_019.jpg", "frames/frame_020.jpg", "frames/frame_021.jpg", "frames/frame_022.jpg", "frames/frame_023.jpg", "frames/frame_024.jpg", "frames/frame_025.jpg", "frames/frame_026.jpg", "frames/frame_027.jpg", "frames/frame_028.jpg", "frames/frame_029.jpg", "frames/frame_030.jpg", "frames/frame_031.jpg", "frames/frame_032.jpg", "frames/frame_033.jpg", "frames/frame_034.jpg", "frames/frame_035.jpg", "frames/frame_036.jpg", "frames/frame_037.jpg", "frames/frame_038.jpg", "frames/frame_039.jpg", "frames/frame_040.jpg", "frames/frame_041.jpg", "frames/frame_042.jpg", "frames/frame_043.jpg", "frames/frame_044.jpg", "frames/frame_045.jpg", "frames/frame_046.jpg", "frames/frame_047.jpg", "frames/frame_048.jpg", "frames/frame_049.jpg", "frames/frame_050.jpg", "frames/frame_051.jpg", "frames/frame_052.jpg", "frames/frame_053.jpg", "frames/frame_054.jpg", "frames/frame_055.jpg", "frames/frame_056.jpg", "frames/frame_057.jpg", "frames/frame_058.jpg", "frames/frame_059.jpg", "frames/frame_060.jpg", "frames/frame_061.jpg", "frames/frame_062.jpg", "frames/frame_063.jpg", "frames/frame_064.jpg", "frames/frame_065.jpg", "frames/frame_066.jpg", "frames/frame_067.jpg", "frames/frame_068.jpg", "frames/frame_069.jpg", "frames/frame_070.jpg", "frames/frame_071.jpg", "frames/frame_072.jpg", "frames/frame_073.jpg", "frames/frame_074.jpg", "frames/frame_075.jpg", "frames/frame_076.jpg", "frames/frame_077.jpg", "frames/frame_078.jpg", "frames/frame_079.jpg", "frames/frame_080.jpg", "frames/frame_081.jpg", "frames/frame_082.jpg", "frames/frame_083.jpg", "frames/frame_084.jpg", "frames/frame_085.jpg", "frames/frame_086.jpg", "frames/frame_087.jpg", "frames/frame_088.jpg", "frames/frame_089.jpg", "frames/frame_090.jpg", "frames/frame_091.jpg", "frames/frame_092.jpg", "frames/frame_093.jpg", "frames/frame_094.jpg", "frames/frame_095.jpg", "frames/frame_096.jpg", "frames/frame_097.jpg", "frames/frame_098.jpg", "frames/frame_099.jpg", "frames/frame_100.jpg", "frames/frame_101.jpg", "frames/frame_102.jpg", "frames/frame_103.jpg", "frames/frame_104.jpg", "frames/frame_105.jpg", "frames/frame_106.jpg", "frames/frame_107.jpg", "frames/frame_108.jpg", "frames/frame_109.jpg", "frames/frame_110.jpg", "frames/frame_111.jpg", "frames/frame_112.jpg", "frames/frame_113.jpg", "frames/frame_114.jpg", "frames/frame_115.jpg", "frames/frame_116.jpg", "frames/frame_117.jpg", "frames/frame_118.jpg", "frames/frame_119.jpg", "frames/frame_120.jpg"];
-  const TOTAL_FRAMES = FRAME_SOURCES.length;
+  const TOTAL_FRAMES = 360;
   const MIN_ZOOM = 1.0;
   const MAX_ZOOM = 2.4;
+  const AUTO_SPEED = 14.0; // calm ~25.7s per full 360° rotation
+
+  // Adaptive memory budget for low-end vs high-end devices:
+  // Keeps memory flat and prevents WebView OOM/GC stutters on 2-4GB phones.
+  const deviceMem = Number(navigator.deviceMemory) || 4;
+  const ANCHOR_STEP = deviceMem <= 2 ? 30 : 20; // 12 or 18 permanent anchor frames around 360°
+  const ROLLING_WINDOW = deviceMem <= 2 ? 12 : (deviceMem <= 4 ? 18 : 28); // +/- frames around current
+  const MAX_CACHE_SIZE = Math.ceil(TOTAL_FRAMES / ANCHOR_STEP) + ROLLING_WINDOW * 2 + 8;
+  const MAX_CONCURRENT_LOADS = deviceMem <= 2 ? 3 : 4;
 
   const canvas = document.getElementById("canvas");
-  const ctx = canvas.getContext("2d", { alpha: false });
+  const ctx = canvas.getContext("2d", { alpha: false, desynchronized: true });
   const root = document.getElementById("viewer-root");
   const loader = document.getElementById("loader");
   const loaderFill = document.getElementById("loader-fill");
@@ -379,17 +388,44 @@
   const btnReset = document.getElementById("btn-reset");
   const btnFs = document.getElementById("btn-fs");
 
-  const images = new Array(TOTAL_FRAMES);
-  let loadedCount = 0;
-  let framePos = 0.0;        // wraps seamlessly modulo TOTAL_FRAMES across full 360°
-  let velocity = 0.0;
-  let autoRotate = true;
-  const AUTO_SPEED = TOTAL_FRAMES / 36.0; // calm 10 deg/sec full 360° rotation
+  function frameUrl(idx) {
+    const n = String(idx + 1).padStart(3, "0");
+    return "frames/frame_" + n + ".jpg";
+  }
 
+  function wrapIndex(pos) {
+    return ((pos % TOTAL_FRAMES) + TOTAL_FRAMES) % TOTAL_FRAMES;
+  }
+
+  function circularDist(a, b) {
+    const d = Math.abs(a - b);
+    return d > TOTAL_FRAMES * 0.5 ? TOTAL_FRAMES - d : d;
+  }
+
+  function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
+
+  function isAnchor(idx) { return idx % ANCHOR_STEP === 0; }
+
+  // Sliding-window LRU frame cache (zero-OOM, off-main-thread img.decode())
+  const cache = new Map();       // idx -> HTMLImageElement (decoded & ready)
+  const inFlight = new Set();    // idx currently loading/decoding
+  let activeLoads = 0;
+  let lastDrawnIdx = -1;
+  let lastDrawnZoom = -1;
+  let lastDrawnPanY = -99999;
+  let needsRender = true;
+  let bootReady = false;
+
+  // Viewer state
+  let framePos = 0.0;            // continuous [0, 360), wraps seamlessly
+  let velocity = 0.0;            // frames/sec
+  let motionDir = 1;             // +1 or -1 for directional prefetch
+  let autoRotate = true;
   let zoom = 1.0;
   let targetZoom = 1.0;
   let panY = 0.0;
 
+  // Input tracking
   const activePointers = new Map();
   let isDragging = false;
   let lastPointerX = 0;
@@ -404,115 +440,253 @@
   let canvasH = 0;
   let dpr = 1;
 
-  function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
-  function wrapFrame(pos) {
-    const m = pos % TOTAL_FRAMES;
-    return m < 0 ? m + TOTAL_FRAMES : m;
+  function touchCache(idx, img) {
+    if (cache.has(idx)) cache.delete(idx);
+    cache.set(idx, img);
+  }
+
+  function evictCache(centerIdx) {
+    if (cache.size <= MAX_CACHE_SIZE) return;
+    // Evict farthest non-anchor frames first so nearby frames & anchors stay hot
+    const candidates = [];
+    for (const key of cache.keys()) {
+      if (isAnchor(key)) continue;
+      const dist = circularDist(key, centerIdx);
+      if (dist > ROLLING_WINDOW + 2) {
+        candidates.push([dist, key]);
+      }
+    }
+    candidates.sort((a, b) => b[0] - a[0]);
+    for (let i = 0; i < candidates.length && cache.size > MAX_CACHE_SIZE; i++) {
+      const k = candidates[i][1];
+      const oldImg = cache.get(k);
+      cache.delete(k);
+      if (oldImg) {
+        oldImg.onload = null;
+        oldImg.onerror = null;
+        oldImg.src = "";
+      }
+    }
+  }
+
+  function loadFrame(idx, onDone) {
+    if (cache.has(idx) || inFlight.has(idx)) {
+      if (onDone) onDone();
+      return;
+    }
+    inFlight.add(idx);
+    activeLoads++;
+
+    const img = new Image();
+    img.decoding = "async";
+
+    const finalize = (ok) => {
+      inFlight.delete(idx);
+      activeLoads = Math.max(0, activeLoads - 1);
+      if (ok && img.naturalWidth > 0) {
+        touchCache(idx, img);
+        evictCache(Math.round(wrapIndex(framePos)) % TOTAL_FRAMES);
+        needsRender = true;
+      }
+      if (onDone) onDone();
+      pumpPrefetch();
+    };
+
+    img.onload = () => {
+      if (typeof img.decode === "function") {
+        img.decode().then(() => finalize(true)).catch(() => finalize(true));
+      } else {
+        finalize(true);
+      }
+    };
+    img.onerror = () => finalize(false);
+    img.src = frameUrl(idx);
+  }
+
+  function pumpPrefetch() {
+    if (!bootReady || activeLoads >= MAX_CONCURRENT_LOADS) return;
+    const curIdx = Math.round(wrapIndex(framePos)) % TOTAL_FRAMES;
+
+    // Priority order: current frame, then ahead in motionDir, then behind
+    const queue = [curIdx];
+    const dir = motionDir >= 0 ? 1 : -1;
+    for (let d = 1; d <= ROLLING_WINDOW; d++) {
+      queue.push(wrapIndex(curIdx + dir * d));
+      if (d <= Math.ceil(ROLLING_WINDOW * 0.6)) {
+        queue.push(wrapIndex(curIdx - dir * d));
+      }
+    }
+
+    for (let i = 0; i < queue.length && activeLoads < MAX_CONCURRENT_LOADS; i++) {
+      const idx = queue[i];
+      if (!cache.has(idx) && !inFlight.has(idx)) {
+        loadFrame(idx);
+      }
+    }
+  }
+
+  // Fast boot: load frame 0 + evenly spaced 360° anchor ring + immediate neighbors (~24 frames total)
+  function bootPreload() {
+    const bootSet = new Set([0]);
+    for (let i = 0; i < TOTAL_FRAMES; i += ANCHOR_STEP) bootSet.add(i);
+    for (let d = 1; d <= 6; d++) {
+      bootSet.add(wrapIndex(d));
+      bootSet.add(wrapIndex(-d));
+    }
+    const bootList = Array.from(bootSet);
+    let done = 0;
+    let cursor = 0;
+
+    function next() {
+      if (cursor >= bootList.length) return;
+      const idx = bootList[cursor++];
+      loadFrame(idx, () => {
+        done++;
+        const pct = Math.round((done / bootList.length) * 100);
+        loaderFill.style.width = pct + "%";
+        loaderMeta.textContent = "Ready " + pct + "%";
+        if (idx === 0) {
+          clampPanY();
+          needsRender = true;
+        }
+        if (done >= bootList.length && !bootReady) {
+          bootReady = true;
+          setTimeout(() => loader.classList.add("hidden"), 100);
+          needsRender = true;
+          pumpPrefetch();
+        } else {
+          next();
+        }
+      });
+    }
+
+    for (let c = 0; c < MAX_CONCURRENT_LOADS; c++) next();
   }
 
   function resize() {
-    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const maxDpr = deviceMem <= 4 ? 1.5 : 2.0;
+    dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
     canvasW = root.clientWidth || window.innerWidth;
     canvasH = root.clientHeight || window.innerHeight;
     canvas.width = Math.round(canvasW * dpr);
     canvas.height = Math.round(canvasH * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     clampPanY();
-    render();
+    lastDrawnIdx = -1;
+    needsRender = true;
   }
 
   function getCoverMetrics(img) {
     const iw = img.naturalWidth || 1920;
     const ih = img.naturalHeight || 1080;
     const scaleCover = Math.max(canvasW / iw, canvasH / ih);
-    return { drawW: iw * scaleCover * zoom, drawH: ih * scaleCover * zoom };
+    return {
+      drawW: iw * scaleCover * zoom,
+      drawH: ih * scaleCover * zoom
+    };
   }
 
   function clampPanY() {
-    const idx = Math.floor(wrapFrame(framePos)) % TOTAL_FRAMES;
-    const refImg = images[idx] || images[0];
-    if (!refImg || !refImg.complete || !refImg.naturalWidth) { panY = 0; return; }
+    const refImg = cache.get(0) || cache.values().next().value;
+    if (!refImg || !refImg.naturalWidth) {
+      panY = 0;
+      return;
+    }
     const { drawH } = getCoverMetrics(refImg);
     const maxOffset = Math.max(0, (drawH - canvasH) * 0.5);
     panY = clamp(panY, -maxOffset, maxOffset);
   }
 
-  function updateHUD() {
-    const wrapped = wrapFrame(framePos);
-    const idx = Math.round(wrapped) % TOTAL_FRAMES;
-    const progress = wrapped / TOTAL_FRAMES;
-    const deg = (progress * 360.0) % 360.0;
-    const pct = (progress * 100).toFixed(2) + "%";
-
-    angleVal.textContent = deg.toFixed(1) + "°";
-    zoomVal.textContent = zoom.toFixed(1) + "×";
-    frameCounter.textContent = (idx + 1) + " / " + TOTAL_FRAMES;
-    scrubberFill.style.width = pct;
-    scrubberThumb.style.left = pct;
-
-    btnPlay.classList.toggle("active", autoRotate);
-    iconPlay.style.display = autoRotate ? "none" : "block";
-    iconPause.style.display = autoRotate ? "block" : "none";
-    playLabel.textContent = autoRotate ? "Auto" : "Paused";
-  }
-
-  function render() {
-    const idx = Math.round(wrapFrame(framePos)) % TOTAL_FRAMES;
-    let img = images[idx];
-    if (!img || !img.complete || !img.naturalWidth) {
-      for (let d = 1; d < TOTAL_FRAMES; d++) {
-        const a = (idx - d + TOTAL_FRAMES) % TOTAL_FRAMES;
-        if (images[a] && images[a].complete && images[a].naturalWidth) { img = images[a]; break; }
-        const b = (idx + d) % TOTAL_FRAMES;
-        if (images[b] && images[b].complete && images[b].naturalWidth) { img = images[b]; break; }
+  function findBestCachedImage(targetIdx) {
+    const exact = cache.get(targetIdx);
+    if (exact) {
+      touchCache(targetIdx, exact);
+      return { img: exact, idx: targetIdx };
+    }
+    // Nearest cached frame around the 360° circle (anchors guarantee <= 10-15° fallback!)
+    let bestImg = null;
+    let bestIdx = -1;
+    let bestDist = 999;
+    for (const [k, img] of cache.entries()) {
+      const d = circularDist(k, targetIdx);
+      if (d < bestDist) {
+        bestDist = d;
+        bestImg = img;
+        bestIdx = k;
       }
     }
-    if (!img || !img.complete || !img.naturalWidth) return;
+    return { img: bestImg, idx: bestIdx };
+  }
+
+  let hudLastIdx = -1;
+  let hudLastZoom = "";
+  let hudLastAuto = null;
+
+  function updateHUD(curIdx) {
+    const zStr = zoom.toFixed(1) + "×";
+    if (curIdx !== hudLastIdx) {
+      hudLastIdx = curIdx;
+      const pct = ((curIdx / (TOTAL_FRAMES - 1)) * 100).toFixed(2) + "%";
+      angleVal.textContent = curIdx + "°";
+      frameCounter.textContent = (curIdx + 1) + " / " + TOTAL_FRAMES;
+      scrubberFill.style.width = pct;
+      scrubberThumb.style.left = pct;
+    }
+    if (zStr !== hudLastZoom) {
+      hudLastZoom = zStr;
+      zoomVal.textContent = zStr;
+    }
+    if (autoRotate !== hudLastAuto) {
+      hudLastAuto = autoRotate;
+      btnPlay.classList.toggle("active", autoRotate);
+      iconPlay.style.display = autoRotate ? "none" : "block";
+      iconPause.style.display = autoRotate ? "block" : "none";
+      playLabel.textContent = autoRotate ? "Auto" : "Paused";
+    }
+  }
+
+  function renderIfNeeded() {
+    const curIdx = Math.round(wrapIndex(framePos)) % TOTAL_FRAMES;
+    const { img, idx: drawnIdx } = findBestCachedImage(curIdx);
+    if (!img) return;
+
+    if (
+      !needsRender &&
+      drawnIdx === lastDrawnIdx &&
+      Math.abs(zoom - lastDrawnZoom) < 0.0005 &&
+      Math.abs(panY - lastDrawnPanY) < 0.25
+    ) {
+      return;
+    }
 
     const { drawW, drawH } = getCoverMetrics(img);
     const dx = (canvasW - drawW) * 0.5;
     const dy = (canvasH - drawH) * 0.5 + panY;
 
-    ctx.fillStyle = "#090b10";
-    ctx.fillRect(0, 0, canvasW, canvasH);
     ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = "high";
+    ctx.imageSmoothingQuality = deviceMem <= 2 ? "medium" : "high";
     ctx.drawImage(img, dx, dy, drawW, drawH);
-    updateHUD();
+
+    lastDrawnIdx = drawnIdx;
+    lastDrawnZoom = zoom;
+    lastDrawnPanY = panY;
+    needsRender = false;
+    updateHUD(curIdx);
   }
 
   function pauseAuto() {
-    if (autoRotate) { autoRotate = false; updateHUD(); }
+    if (autoRotate) {
+      autoRotate = false;
+      updateHUD(Math.round(wrapIndex(framePos)) % TOTAL_FRAMES);
+    }
   }
 
   function setZoomInternal(z) {
     targetZoom = clamp(Number(z) || 1.0, MIN_ZOOM, MAX_ZOOM);
+    needsRender = true;
   }
 
-  function preloadFrames() {
-    FRAME_SOURCES.forEach((src, i) => {
-      const img = new Image();
-      img.decoding = "async";
-      img.onload = () => {
-        loadedCount++;
-        const pct = Math.round((loadedCount / TOTAL_FRAMES) * 100);
-        loaderFill.style.width = pct + "%";
-        loaderMeta.textContent = loadedCount + " / " + TOTAL_FRAMES + " (" + pct + "%)";
-        if (i === 0) { clampPanY(); render(); }
-        if (loadedCount >= TOTAL_FRAMES) {
-          setTimeout(() => loader.classList.add("hidden"), 150);
-          render();
-        }
-      };
-      img.onerror = () => {
-        loadedCount++;
-        if (loadedCount >= TOTAL_FRAMES) loader.classList.add("hidden");
-      };
-      img.src = src;
-      images[i] = img;
-    });
-  }
-
+  // Pointer drag + two-finger pinch-to-zoom
   function getPinchDistance() {
     const pts = Array.from(activePointers.values());
     if (pts.length < 2) return 0;
@@ -549,6 +723,7 @@
         targetZoom = clamp(pinchStartZoom * (dist / pinchStartDist), MIN_ZOOM, MAX_ZOOM);
         zoom = targetZoom;
         clampPanY();
+        needsRender = true;
       }
       return;
     }
@@ -562,16 +737,19 @@
     lastPointerY = e.clientY;
     lastMoveTime = now;
 
-    // Seamless 360° wraparound horizontal drag
-    const sensitivity = (TOTAL_FRAMES / Math.max(520, canvasW * 1.15)) / Math.sqrt(zoom);
+    // 1 full viewport drag = ~180° natural 360° pan
+    const sensitivity = (180.0 / Math.max(360, canvasW)) / Math.sqrt(zoom);
     const dFrame = -dx * sensitivity;
-    framePos = wrapFrame(framePos + dFrame);
-    velocity = clamp(dFrame / dt, -TOTAL_FRAMES * 1.5, TOTAL_FRAMES * 1.5);
+    if (Math.abs(dFrame) > 0.001) motionDir = dFrame >= 0 ? 1 : -1;
+    framePos = wrapIndex(framePos + dFrame);
+    velocity = clamp(dFrame / dt, -260, 260);
+    needsRender = true;
 
     if (zoom > 1.001) {
       panY += dy;
       clampPanY();
     }
+    pumpPrefetch();
   });
 
   function endPointer(e) {
@@ -581,9 +759,9 @@
       isDragging = false;
       canvas.classList.remove("dragging");
     } else if (activePointers.size === 1) {
-      const remaining = Array.from(activePointers.values())[0];
-      lastPointerX = remaining.x;
-      lastPointerY = remaining.y;
+      const rem = Array.from(activePointers.values())[0];
+      lastPointerX = rem.x;
+      lastPointerY = rem.y;
       lastMoveTime = performance.now();
       isDragging = true;
     }
@@ -591,6 +769,7 @@
   canvas.addEventListener("pointerup", endPointer);
   canvas.addEventListener("pointercancel", endPointer);
 
+  // Mouse-wheel / trackpad scroll scrubbing
   canvas.addEventListener("wheel", (e) => {
     e.preventDefault();
     pauseAuto();
@@ -599,16 +778,24 @@
       return;
     }
     const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
-    const step = (delta / 100) * (TOTAL_FRAMES * 0.02);
-    framePos = wrapFrame(framePos + step);
-    velocity = clamp(step * 6, -TOTAL_FRAMES, TOTAL_FRAMES);
+    const step = (delta / 100) * 6.0;
+    if (Math.abs(step) > 0.001) motionDir = step >= 0 ? 1 : -1;
+    framePos = wrapIndex(framePos + step);
+    velocity = clamp(step * 5, -200, 200);
+    needsRender = true;
+    pumpPrefetch();
   }, { passive: false });
 
+  // Scrubber (0°..359°)
   function scrubFromClientX(clientX) {
     const rect = scrubberTrack.getBoundingClientRect();
-    const frac = clamp((clientX - rect.left) / Math.max(1, rect.width), 0, 0.9999);
-    framePos = wrapFrame(frac * TOTAL_FRAMES);
+    const frac = clamp((clientX - rect.left) / Math.max(1, rect.width), 0, 1);
+    const nextPos = frac * (TOTAL_FRAMES - 1);
+    motionDir = nextPos >= framePos ? 1 : -1;
+    framePos = nextPos;
     velocity = 0;
+    needsRender = true;
+    pumpPrefetch();
   }
   scrubberTrack.addEventListener("pointerdown", (e) => {
     scrubberTrack.setPointerCapture(e.pointerId);
@@ -623,13 +810,17 @@
   scrubberTrack.addEventListener("pointerup", () => { isScrubbing = false; });
   scrubberTrack.addEventListener("pointercancel", () => { isScrubbing = false; });
 
+  // Left/Right pan buttons
   function bindPanButton(btn, dir) {
     btn.addEventListener("pointerdown", (e) => {
       e.preventDefault();
       pauseAuto();
+      motionDir = dir;
       holdPanDir = dir;
-      framePos = wrapFrame(framePos + dir * (TOTAL_FRAMES / 36));
+      framePos = wrapIndex(framePos + dir * 5);
       velocity = 0;
+      needsRender = true;
+      pumpPrefetch();
     });
     const stop = () => { if (holdPanDir === dir) holdPanDir = 0; };
     btn.addEventListener("pointerup", stop);
@@ -642,7 +833,8 @@
   btnPlay.addEventListener("click", () => {
     autoRotate = !autoRotate;
     velocity = 0;
-    updateHUD();
+    if (autoRotate) motionDir = 1;
+    updateHUD(Math.round(wrapIndex(framePos)) % TOTAL_FRAMES);
   });
   btnZoomIn.addEventListener("click", () => setZoomInternal(targetZoom + 0.35));
   btnZoomOut.addEventListener("click", () => setZoomInternal(targetZoom - 0.35));
@@ -656,58 +848,77 @@
   });
 
   window.addEventListener("keydown", (e) => {
-    if (e.key === "ArrowLeft") { pauseAuto(); framePos = wrapFrame(framePos - 2); }
-    else if (e.key === "ArrowRight") { pauseAuto(); framePos = wrapFrame(framePos + 2); }
-    else if (e.key === " ") { e.preventDefault(); autoRotate = !autoRotate; updateHUD(); }
+    if (e.key === "ArrowLeft") { pauseAuto(); motionDir = -1; framePos = wrapIndex(framePos - 3); needsRender = true; pumpPrefetch(); }
+    else if (e.key === "ArrowRight") { pauseAuto(); motionDir = 1; framePos = wrapIndex(framePos + 3); needsRender = true; pumpPrefetch(); }
+    else if (e.key === " ") { e.preventDefault(); autoRotate = !autoRotate; updateHUD(Math.round(wrapIndex(framePos)) % TOTAL_FRAMES); }
     else if (e.key === "+" || e.key === "=") { setZoomInternal(targetZoom + 0.25); }
     else if (e.key === "-" || e.key === "_") { setZoomInternal(targetZoom - 0.25); }
     else if (e.key === "r" || e.key === "R") { window.Viewer360.resetView(); }
     else if (e.key === "f" || e.key === "F") { btnFs.click(); }
   });
 
+  // Main animation loop
   let lastTick = performance.now();
+  let lastPrefetchIdx = -1;
+
   function animate(now) {
     const dt = Math.min(0.05, (now - lastTick) / 1000);
     lastTick = now;
 
     if (holdPanDir !== 0) {
-      framePos = wrapFrame(framePos + holdPanDir * (TOTAL_FRAMES * 0.22) * dt);
-    } else if (autoRotate && !isDragging && !isScrubbing) {
-      framePos = wrapFrame(framePos + AUTO_SPEED * dt);
-    } else if (!isDragging && !isScrubbing && Math.abs(velocity) > 0.05) {
-      framePos = wrapFrame(framePos + velocity * dt);
-      velocity *= Math.pow(0.04, dt);
+      framePos = wrapIndex(framePos + holdPanDir * 55 * dt);
+      needsRender = true;
+    } else if (bootReady && autoRotate && !isDragging && !isScrubbing) {
+      motionDir = 1;
+      framePos = wrapIndex(framePos + AUTO_SPEED * dt);
+      needsRender = true;
+    } else if (!isDragging && !isScrubbing && Math.abs(velocity) > 0.1) {
+      framePos = wrapIndex(framePos + velocity * dt);
+      velocity *= Math.pow(0.05, dt);
+      if (Math.abs(velocity) <= 0.1) velocity = 0;
+      needsRender = true;
     }
 
     if (Math.abs(targetZoom - zoom) > 0.001) {
       zoom += (targetZoom - zoom) * Math.min(1, dt * 12);
       if (Math.abs(targetZoom - zoom) <= 0.001) zoom = targetZoom;
       clampPanY();
+      needsRender = true;
     }
 
-    render();
+    const curIdx = Math.round(wrapIndex(framePos)) % TOTAL_FRAMES;
+    if (curIdx !== lastPrefetchIdx) {
+      lastPrefetchIdx = curIdx;
+      pumpPrefetch();
+    }
+
+    renderIfNeeded();
     requestAnimationFrame(animate);
   }
 
+  // Flutter JavaScript Bridge
   window.Viewer360 = {
     setFrame: function (index) {
       pauseAuto();
       velocity = 0;
-      framePos = wrapFrame(Number(index) || 0);
-      render();
-      return Math.round(framePos) % TOTAL_FRAMES;
+      framePos = wrapIndex(Number(index) || 0);
+      needsRender = true;
+      pumpPrefetch();
+      renderIfNeeded();
+      return Math.round(wrapIndex(framePos)) % TOTAL_FRAMES;
     },
     setAutoRotate: function (enabled) {
       autoRotate = Boolean(enabled);
-      if (autoRotate) velocity = 0;
-      updateHUD();
+      if (autoRotate) { velocity = 0; motionDir = 1; }
+      updateHUD(Math.round(wrapIndex(framePos)) % TOTAL_FRAMES);
       return autoRotate;
     },
     setZoom: function (level) {
       setZoomInternal(level);
       zoom = targetZoom;
       clampPanY();
-      render();
+      needsRender = true;
+      renderIfNeeded();
       return zoom;
     },
     resetView: function () {
@@ -718,7 +929,9 @@
       panY = 0;
       autoRotate = false;
       clampPanY();
-      render();
+      needsRender = true;
+      pumpPrefetch();
+      renderIfNeeded();
     },
     getTotalFrames: function () {
       return TOTAL_FRAMES;
@@ -727,7 +940,7 @@
 
   window.addEventListener("resize", resize);
   resize();
-  preloadFrames();
+  bootPreload();
   requestAnimationFrame(animate);
 })();
 </script>

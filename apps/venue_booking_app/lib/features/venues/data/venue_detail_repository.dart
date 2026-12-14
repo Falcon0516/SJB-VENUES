@@ -127,6 +127,9 @@ class VenueDetailRepository {
     if (key.contains('gallery')) {
       return 'asset://assets/videos/SJBIT_Gallery_Full360_42s_1080p.mp4';
     }
+    if (key.contains('ise') || key.contains('dept')) {
+      return 'asset://assets/videos/SJBIT_CSEISE_block10_full360.mp4';
+    }
     if (key.contains('seminar')) {
       return 'asset://assets/videos/sjbit_seminar_hall_360.mp4';
     }
@@ -139,7 +142,7 @@ class VenueDetailRepository {
         key.contains('stadium') ||
         key.contains('badminton') ||
         key.contains('sports')) {
-      return 'asset://assets/videos/sjbit_indoor_badminton_360.mp4';
+      return 'asset://assets/videos/sjbit_indoor_badminton_full360.mp4';
     }
     if (key.contains('board') ||
         key.contains('conference') ||

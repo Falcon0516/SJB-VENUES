@@ -83,6 +83,18 @@ Venue360Spec? resolveVenue360Spec({
       framePathPrefix: 'assets/open_ground_360/frames/frame_',
     );
   }
+  if (normSlug == 'dept-seminar-hall' ||
+      normSlug == 'ise-seminar-hall' ||
+      normName.contains('ise') ||
+      normName.contains('department seminar')) {
+    return Venue360Spec(
+      id: 'ise-seminar-360',
+      title: '$name — 360° View',
+      framePathPrefix:
+          'assets/ise_seminar_360/SJBIT_CSEISE_block10_full360/frames/frame_',
+      totalFrames: 350,
+    );
+  }
   if (normSlug == 'indoor-stadium' ||
       normCategory == 'sports' ||
       normName.contains('indoor') ||
@@ -91,7 +103,8 @@ Venue360Spec? resolveVenue360Spec({
       id: 'indoor-stadium-360',
       title: '$name — 360° View',
       framePathPrefix:
-          'assets/indoor_stadium_360/sjbit_indoor_badminton_full360_flutter/frames/frame_',
+          'assets/indoor_stadium_360/sjbit_indoor_badminton_complete_360_flutter/frames/frame_',
+      totalFrames: 350,
     );
   }
   return null;
