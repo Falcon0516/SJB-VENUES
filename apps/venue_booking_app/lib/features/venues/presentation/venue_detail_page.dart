@@ -1527,33 +1527,14 @@ class _OverviewTab extends StatelessWidget {
                           videoUrl: extras.videoUrl!,
                         ),
                       ),
-                    if (extras.tour360Url != null ||
-                        resolveVenue360Spec(
-                              slug: detail.summary.slug,
-                              name: detail.summary.name,
-                              category: detail.summary.category,
-                            ) !=
-                            null)
-                      AppSecondaryButton(
-                        label: '360° campus view',
-                        leadingIcon: AppIcons.compass,
-                        onPressed: () {
-                          final spec = resolveVenue360Spec(
-                            slug: detail.summary.slug,
-                            name: detail.summary.name,
-                            category: detail.summary.category,
-                          );
-                          if (spec != null) {
-                            Venue360Viewer.openFullscreen(context, spec: spec);
-                            return;
-                          }
-                          _open360TourSheet(
-                            context,
-                            title: '${detail.summary.name} 360° view',
-                            tourUrl: extras.tour360Url ?? '',
-                          );
-                        },
+                    AppSecondaryButton(
+                      label: '360° campus view',
+                      leadingIcon: AppIcons.compass,
+                      onPressed: () => _openCampusVideoFullScreen(
+                        context,
+                        title: '${detail.summary.name} — 360° Campus View',
                       ),
+                    ),
                   ],
                 ),
               ],
@@ -1663,47 +1644,36 @@ class _OverviewTab extends StatelessWidget {
     );
   }
 
-  void _open360TourSheet(
+  void _openCampusVideoFullScreen(
     BuildContext context, {
     required String title,
-    required String tourUrl,
   }) {
-    AppBottomSheet.show<void>(
-      context,
-      title: title,
-      subtitle: 'Interactive campus spatial preview',
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          ClipRRect(
-            borderRadius: context.radii.mdBorder,
-            child: const AspectRatio(
-              aspectRatio: 16 / 9,
-              child: AppBundledImage(
-                assetPath: 'assets/hero/explore_header@card.webp',
-                fallbackAsset: AppDecorAssets.archLightOnWall,
-                useCardFallback: true,
+    final c = context.colors;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        fullscreenDialog: true,
+        builder: (_) => Scaffold(
+          backgroundColor: c.navy950,
+          appBar: AppBar(
+            backgroundColor: c.navy900,
+            foregroundColor: c.onNavy,
+            title: Text(title),
+          ),
+          body: const SafeArea(
+            child: Center(
+              child: AtriumAssetVideoPlayer(
+                assetPath:
+                    'assets/videos/SJBIT_Campus_Background_Slow_42s_1080p.mp4',
+                fit: BoxFit.contain,
+                poster: AppBundledImage(
+                  assetPath: 'assets/hero/explore_header@card.webp',
+                  fallbackAsset: AppDecorAssets.archLightOnWall,
+                  useCardFallback: true,
+                ),
               ),
             ),
           ),
-          SizedBox(height: context.space.sm),
-          Text(
-            tourUrl,
-            style: context.text.caption.withColor(context.colors.inkMuted),
-          ),
-          SizedBox(height: context.space.md),
-          AppPrimaryButton(
-            label: 'Copy 360° tour link',
-            leadingIcon: AppIcons.externalLink,
-            expanded: true,
-            onPressed: () async {
-              await Clipboard.setData(ClipboardData(text: tourUrl));
-              if (!context.mounted) return;
-              AppToast.show(context, message: '360° tour link copied.');
-            },
-          ),
-        ],
+        ),
       ),
     );
   }
