@@ -2,12 +2,10 @@ import 'package:api_client/api_client.dart';
 import 'package:core/core.dart';
 import 'package:design_system/design_system.dart';
 import 'package:flutter/material.dart';
-import 'package:venue_booking_app/features/booking_flow/presentation/widgets/booking_flow_assets.dart';
-import 'package:venue_booking_app/features/splash/presentation/widgets/atrium_asset_video.dart';
 
-/// Payment success view: brass ring draws (500 ms), check strokes in,
-/// INR amount settles, and the QR pass card rises with a gentle spring.
-class PaymentSuccessView extends StatefulWidget {
+/// Payment success view: Saffron blessing ripple rings (M13), check stroke,
+/// lotus accent, INR amount settles, and the QR pass card rises cleanly.
+class PaymentSuccessView extends StatelessWidget {
   const PaymentSuccessView({
     required this.booking,
     required this.onDownloadInvoice,
@@ -22,48 +20,71 @@ class PaymentSuccessView extends StatefulWidget {
   final VoidCallback onViewBooking;
 
   @override
-  State<PaymentSuccessView> createState() => _PaymentSuccessViewState();
-}
-
-class _PaymentSuccessViewState extends State<PaymentSuccessView> {
-  bool _passRevealed = false;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        setState(() => _passRevealed = true);
-      }
-    });
-  }
-
-  @override
   Widget build(BuildContext context) {
     final c = context.colors;
     final t = context.text;
     final s = context.space;
-    final reduce = context.motionPrefs.reduceMotion;
-    final summary = widget.booking.summary;
+    final r = context.radii;
+    final summary = booking.summary;
     final qrPayload =
-        widget.booking.qrPayload ?? 'SJB-PASS:${summary.referenceCode}:${summary.id}';
+        booking.qrPayload ?? 'SJB-PASS:${summary.referenceCode}:${summary.id}';
+
+    final passCard = PlasterCard(
+      padding: EdgeInsets.all(s.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Theme(
+            data: AppTheme.light(),
+            child: Container(
+              padding: EdgeInsets.symmetric(
+                horizontal: s.sm,
+                vertical: s.xs,
+              ),
+              decoration: BoxDecoration(
+                color: AppColors.heritageSurfaceLight,
+                borderRadius: r.smBorder,
+              ),
+              child: const Center(
+                child: HeritageBanner(
+                  variant: HeritageVariant.print,
+                  showAddress: false,
+                ),
+              ),
+            ),
+          ),
+          SizedBox(height: s.md),
+          BookingPassQrCard(
+            referenceCode: summary.referenceCode,
+            qrPayload: qrPayload,
+            venueName: summary.venueName,
+            eventName: summary.eventName,
+            dateRangeLabel: formatDateTimeRangeIst(
+              summary.startsAtUtc,
+              summary.endsAtUtc,
+            ),
+            guestsLabel: formatGuests(summary.attendees),
+            status: summary.status,
+            onShare: onAddToCalendar,
+          ),
+        ],
+      ),
+    );
 
     return Stack(
       children: [
-        // Architectural navy plaster backdrop + glowing atrium confirmation loop
-        Positioned.fill(
-          child: ColoredBox(
-            color: c.navy900,
-            child: WindowLightOverlay(
-              child: Opacity(
-                opacity: 0.45,
-                child: AtriumAssetVideoPlayer(
-                  assetPath: 'assets/videos/confirmation_atrium_glow.mp4',
-                  poster: Image(
-                    image: AppDecorAssets.navyPlaster.fullImage(),
-                    fit: BoxFit.cover,
-                  ),
-                ),
+        const Positioned.fill(
+          child: DecoratedBox(
+            decoration: BoxDecoration(gradient: AppColors.gradIndigoNight),
+          ),
+        ),
+        const Positioned.fill(
+          child: IgnorePointer(
+            child: Opacity(
+              opacity: 0.35,
+              child: DecoratedBox(
+                decoration: BoxDecoration(gradient: AppColors.gradSunrise),
               ),
             ),
           ),
@@ -77,95 +98,35 @@ class _PaymentSuccessViewState extends State<PaymentSuccessView> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Center(
-                      child: SizedBox(
-                        width: 112,
-                        height: 92,
-                        child: Stack(
-                          alignment: Alignment.center,
-                          children: [
-                            Positioned(
-                              right: 0,
-                              bottom: 0,
-                              width: 52,
-                              height: 52,
-                              child: Opacity(
-                                opacity: 0.85,
-                                child: A08DecorAssetImage(
-                                  assetPath:
-                                      A08Assets.objectCard('wax_brass_seal'),
-                                  fallbackIcon: AppIcons.stampApproved,
-                                  darkSurface: true,
-                                ),
-                              ),
+                    PaymentBlessing(
+                      ringSize: 88,
+                      passCard: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'Booking confirmed',
+                            textAlign: TextAlign.center,
+                            style: t.h1.withColor(c.onNavy),
+                          ),
+                          SizedBox(height: s.xs),
+                          Center(
+                            child: CountUp(
+                              value: summary.totalPayablePaise,
+                              formatter: (v) =>
+                                  '${formatInrFromPaise(v)} received',
+                              style: t.h3.tabular.withColor(c.saffron300),
                             ),
-                            AnimatedCheck(
-                              size: 88,
-                              ringColor: c.brass500,
-                              checkColor: c.onNavy,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    SizedBox(height: s.lg),
-                    Text(
-                      'Booking confirmed',
-                      textAlign: TextAlign.center,
-                      style: t.h1.withColor(c.onNavy),
-                    ),
-                    SizedBox(height: s.xs),
-                    Center(
-                      child: CountUp(
-                        value: summary.totalPayablePaise,
-                        formatter: (v) => '${formatInrFromPaise(v)} received',
-                        style: t.h3.tabular.withColor(c.brass500),
-                      ),
-                    ),
-                    SizedBox(height: s.xxs),
-                    Text(
-                      'Reference ${summary.referenceCode} · Tax invoice issued',
-                      textAlign: TextAlign.center,
-                      style: t.caption.tabular.withColor(c.onNavyMuted),
-                    ),
-                    SizedBox(height: s.xl),
-                    AnimatedOpacity(
-                      opacity: _passRevealed ? 1 : 0,
-                      duration: reduce ? Duration.zero : context.motion.hero,
-                      curve: context.motion.curveDecelerate,
-                      child: AnimatedSlide(
-                        offset: _passRevealed || reduce
-                            ? Offset.zero
-                            : const Offset(0, 0.08),
-                        duration: reduce ? Duration.zero : context.motion.hero,
-                        curve: context.motion.curveStandard,
-                        child: Stack(
-                          children: [
-                            Positioned.fill(
-                              child: Opacity(
-                                opacity: 0.08,
-                                child: A08DecorAssetImage(
-                                  assetPath: A08Assets.objectCard('pass_card'),
-                                  fallbackIcon: AppIcons.ticketPass,
-                                  darkSurface: true,
-                                ),
-                              ),
-                            ),
-                            BookingPassQrCard(
-                              referenceCode: summary.referenceCode,
-                              qrPayload: qrPayload,
-                              venueName: summary.venueName,
-                              eventName: summary.eventName,
-                              dateRangeLabel: formatDateTimeRangeIst(
-                                summary.startsAtUtc,
-                                summary.endsAtUtc,
-                              ),
-                              guestsLabel: formatGuests(summary.attendees),
-                              status: summary.status,
-                              onShare: widget.onAddToCalendar,
-                            ),
-                          ],
-                        ),
+                          ),
+                          SizedBox(height: s.xxs),
+                          Text(
+                            'Reference ${summary.referenceCode} · Tax invoice issued',
+                            textAlign: TextAlign.center,
+                            style: t.caption.tabular.withColor(c.onNavyMuted),
+                          ),
+                          SizedBox(height: s.xl),
+                          passCard,
+                        ],
                       ),
                     ),
                     SizedBox(height: s.xl),
@@ -177,12 +138,27 @@ class _PaymentSuccessViewState extends State<PaymentSuccessView> {
                           label: 'View booking details',
                           leadingIcon: AppIcons.bookings,
                           inverted: true,
-                          onPressed: widget.onViewBooking,
+                          onPressed: onViewBooking,
                         ),
-                        AppSecondaryButton(
-                          label: 'Download invoice',
-                          leadingIcon: AppIcons.download,
-                          onPressed: widget.onDownloadInvoice,
+                        OutlinedButton.icon(
+                          onPressed: onDownloadInvoice,
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: c.onNavy,
+                            side: BorderSide(
+                              color: c.onNavy.withValues(alpha: 0.45),
+                            ),
+                            minimumSize: Size(s.minTouchTarget, s.buttonHeight),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: r.mdBorder,
+                            ),
+                            textStyle: t.body.semibold,
+                          ),
+                          icon: AppIcon(
+                            AppIcons.download,
+                            size: 18,
+                            color: c.onNavy,
+                          ),
+                          label: const Text('Download invoice'),
                         ),
                       ],
                     ),
@@ -192,8 +168,8 @@ class _PaymentSuccessViewState extends State<PaymentSuccessView> {
                       child: AppTextButton(
                         label: 'Add event to calendar (.ics)',
                         leadingIcon: AppIcons.calendarAdd,
-                        color: c.brass500,
-                        onPressed: widget.onAddToCalendar,
+                        color: c.saffron400,
+                        onPressed: onAddToCalendar,
                       ),
                     ),
                   ],
@@ -250,7 +226,8 @@ class PaymentFailureView extends StatelessWidget {
                         shape: BoxShape.circle,
                       ),
                       child: Center(
-                        child: AppIcon(AppIcons.alert, size: 26, color: c.danger),
+                        child:
+                            AppIcon(AppIcons.alert, size: 26, color: c.danger),
                       ),
                     ),
                   ),

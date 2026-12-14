@@ -236,7 +236,6 @@ class _ConciergeMatchCard extends StatelessWidget {
               size: isBestMatch ? 64 : 52,
               textColor: isBestMatch ? c.onNavy : c.ink,
               trackColor: isBestMatch ? c.lineOnDark : c.line,
-              activeColor: c.brass500,
             ),
           ],
         ),
@@ -270,9 +269,8 @@ class _ConciergeMatchCard extends StatelessWidget {
             width: double.infinity,
             padding: EdgeInsets.all(s.sm),
             decoration: BoxDecoration(
-              color: isBestMatch
-                  ? c.navy700.withValues(alpha: 0.85)
-                  : c.ivory100,
+              color:
+                  isBestMatch ? c.navy700.withValues(alpha: 0.85) : c.ivory100,
               borderRadius: r.smBorder,
               border: Border.all(
                 color: isBestMatch ? c.lineOnDark : c.line,
@@ -316,7 +314,7 @@ class _ConciergeMatchCard extends StatelessWidget {
           Text(
             formatInrFromPaise(match.estimatedCostPaise),
             style: (isBestMatch ? t.h2 : t.h3).tabular.withColor(
-                  isBestMatch ? c.brass500 : c.brassInk,
+                  isBestMatch ? c.saffron300 : c.saffronInk,
                 ),
           ),
           SizedBox(height: s.md),
@@ -353,7 +351,24 @@ class _ConciergeMatchCard extends StatelessWidget {
     );
 
     if (isBestMatch) {
-      return PlasterCard(showWindowLight: true, child: inner);
+      return ClipRRect(
+        borderRadius: r.mdBorder,
+        child: Stack(
+          children: [
+            PlasterCard(showWindowLight: true, child: inner),
+            const Positioned.fill(
+              child: IgnorePointer(
+                child: Opacity(
+                  opacity: 0.22,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(gradient: AppColors.gradSunrise),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
     }
     return Container(
       padding: EdgeInsets.all(s.lg),
@@ -408,7 +423,8 @@ class _FormattedConciergeAnswer extends StatelessWidget {
         continue;
       }
 
-      final bulletMatch = RegExp(r'^(?:[-*•]|(\d+)\.)\s+(.+)$').firstMatch(line);
+      final bulletMatch =
+          RegExp(r'^(?:[-*•]|(\d+)\.)\s+(.+)$').firstMatch(line);
       if (bulletMatch != null) {
         final number = bulletMatch.group(1);
         final content = bulletMatch.group(2)!.trim();

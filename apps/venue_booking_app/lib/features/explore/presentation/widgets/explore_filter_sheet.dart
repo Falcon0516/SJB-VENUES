@@ -76,7 +76,7 @@ class _CompactDraggableFilterSheetState
       builder: (context, scrollController) {
         return Container(
           decoration: BoxDecoration(
-            color: c.surface,
+            color: c.surfaceRaised,
             borderRadius: BorderRadius.vertical(top: Radius.circular(r.lg)),
             border: Border(top: BorderSide(color: c.line)),
           ),
@@ -228,178 +228,189 @@ class _FilterControlsBody extends StatelessWidget {
     final s = context.space;
     final t = context.text;
 
-    final minPrice = (draft.minHourlyPaise ?? ExploreFilterState.minSliderHourlyPaise)
-        .clamp(
-          ExploreFilterState.minSliderHourlyPaise,
-          ExploreFilterState.maxSliderHourlyPaise,
-        )
-        .toDouble();
-    final maxPrice = (draft.maxHourlyPaise ?? ExploreFilterState.maxSliderHourlyPaise)
-        .clamp(
-          ExploreFilterState.minSliderHourlyPaise,
-          ExploreFilterState.maxSliderHourlyPaise,
-        )
-        .toDouble();
+    final minPrice =
+        (draft.minHourlyPaise ?? ExploreFilterState.minSliderHourlyPaise)
+            .clamp(
+              ExploreFilterState.minSliderHourlyPaise,
+              ExploreFilterState.maxSliderHourlyPaise,
+            )
+            .toDouble();
+    final maxPrice =
+        (draft.maxHourlyPaise ?? ExploreFilterState.maxSliderHourlyPaise)
+            .clamp(
+              ExploreFilterState.minSliderHourlyPaise,
+              ExploreFilterState.maxSliderHourlyPaise,
+            )
+            .toDouble();
     final safeStartPrice = minPrice <= maxPrice ? minPrice : maxPrice;
     final safeEndPrice = maxPrice >= safeStartPrice ? maxPrice : safeStartPrice;
 
     final capacityVal = (draft.minCapacity ?? 0).clamp(0, 1000).toDouble();
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        // Date picker
-        AppDateField(
-          label: 'Preferred date',
-          hintText: 'Any available date',
-          value: draft.selectedDate,
-          firstDate: DateTime.now(),
-          lastDate: DateTime.now().add(const Duration(days: 30)),
-          onChanged: (date) => onChanged(draft.copyWith(selectedDate: date)),
-        ),
-        if (draft.selectedDate != null)
-          Align(
-            alignment: Alignment.centerRight,
-            child: AppTextButton(
-              label: 'Clear date',
-              onPressed: () => onChanged(draft.copyWith(clearDate: true)),
-            ),
+    return SliderTheme(
+      data: SliderTheme.of(context).copyWith(
+        activeTrackColor: c.saffron600,
+        inactiveTrackColor: c.line,
+        thumbColor: c.saffron400,
+        overlayColor: c.saffron400.withValues(alpha: 0.16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Date picker
+          AppDateField(
+            label: 'Preferred date',
+            hintText: 'Any available date',
+            value: draft.selectedDate,
+            firstDate: DateTime.now(),
+            lastDate: DateTime.now().add(const Duration(days: 30)),
+            onChanged: (date) => onChanged(draft.copyWith(selectedDate: date)),
           ),
-        SizedBox(height: s.lg),
-
-        // Capacity slider
-        Row(
-          children: [
-            Expanded(
-              child: Text('Minimum capacity', style: t.caption.semibold),
-            ),
-            Container(
-              padding: EdgeInsets.symmetric(horizontal: s.sm, vertical: s.xxs),
-              decoration: BoxDecoration(
-                color: c.navy900,
-                borderRadius: context.radii.fullBorder,
-              ),
-              child: Text(
-                draft.minCapacity == null || draft.minCapacity == 0
-                    ? 'Any size'
-                    : '${draft.minCapacity}+ guests',
-                style: t.caption.semibold.tabular.withColor(c.brass500),
+          if (draft.selectedDate != null)
+            Align(
+              alignment: Alignment.centerRight,
+              child: AppTextButton(
+                label: 'Clear date',
+                onPressed: () => onChanged(draft.copyWith(clearDate: true)),
               ),
             ),
-          ],
-        ),
-        Slider(
-          value: capacityVal,
-          max: 1000,
-          divisions: 20,
-          label: capacityVal == 0 ? 'Any' : '${capacityVal.round()} guests',
-          onChanged: (v) {
-            final rounded = (v / 50).round() * 50;
-            onChanged(
-              rounded <= 0
-                  ? draft.copyWith(clearCapacity: true)
-                  : draft.copyWith(minCapacity: rounded),
-            );
-          },
-        ),
-        SizedBox(height: s.md),
+          SizedBox(height: s.lg),
 
-        // Hourly / Daily pricing mode
-        Text('Rate preference', style: t.caption.semibold),
-        SizedBox(height: s.xs),
-        AppSegmentedControl<ExplorePricingFilter>(
-          segments: {
-            for (final mode in ExplorePricingFilter.values) mode: mode.label,
-          },
-          selected: draft.pricingMode,
-          onChanged: (m) => onChanged(draft.copyWith(pricingMode: m)),
-        ),
-        SizedBox(height: s.lg),
-
-        // Instant booking toggle
-        ToggleWithDescription(
-          title: 'Instant booking only',
-          description:
-              'Show halls you can reserve and pay for immediately without office review.',
-          value: draft.instantOnly,
-          onChanged: (v) => onChanged(draft.copyWith(instantOnly: v)),
-        ),
-        SizedBox(height: s.lg),
-
-        // Hourly rate range
-        Row(
-          children: [
-            Expanded(
-              child: Text('Hourly rate range', style: t.caption.semibold),
-            ),
-            Text(
-              '${formatInrFromPaise(safeStartPrice.round())} – ${formatInrFromPaise(safeEndPrice.round())}',
-              style: t.caption.semibold.tabular.withColor(c.ink),
-            ),
-          ],
-        ),
-        RangeSlider(
-          values: RangeValues(safeStartPrice, safeEndPrice),
-          min: ExploreFilterState.minSliderHourlyPaise.toDouble(),
-          max: ExploreFilterState.maxSliderHourlyPaise.toDouble(),
-          divisions: 15,
-          onChanged: (values) {
-            final low = values.start.round();
-            final high = values.end.round();
-            if (low <= ExploreFilterState.minSliderHourlyPaise &&
-                high >= ExploreFilterState.maxSliderHourlyPaise) {
-              onChanged(draft.copyWith(clearPriceRange: true));
-            } else {
+          // Capacity slider
+          Row(
+            children: [
+              Expanded(
+                child: Text('Minimum capacity', style: t.caption.semibold),
+              ),
+              Container(
+                padding:
+                    EdgeInsets.symmetric(horizontal: s.sm, vertical: s.xxs),
+                decoration: BoxDecoration(
+                  color: c.navy900,
+                  borderRadius: context.radii.fullBorder,
+                ),
+                child: Text(
+                  draft.minCapacity == null || draft.minCapacity == 0
+                      ? 'Any size'
+                      : '${draft.minCapacity}+ guests',
+                  style: t.caption.semibold.tabular.withColor(c.brass500),
+                ),
+              ),
+            ],
+          ),
+          Slider(
+            value: capacityVal,
+            max: 1000,
+            divisions: 20,
+            label: capacityVal == 0 ? 'Any' : '${capacityVal.round()} guests',
+            onChanged: (v) {
+              final rounded = (v / 50).round() * 50;
               onChanged(
-                draft.copyWith(minHourlyPaise: low, maxHourlyPaise: high),
+                rounded <= 0
+                    ? draft.copyWith(clearCapacity: true)
+                    : draft.copyWith(minCapacity: rounded),
               );
-            }
-          },
-        ),
-        SizedBox(height: s.lg),
+            },
+          ),
+          SizedBox(height: s.md),
 
-        // Facilities chips
-        Text('Facilities', style: t.caption.semibold),
-        SizedBox(height: s.xs),
-        Wrap(
-          spacing: s.xs,
-          runSpacing: s.xs,
-          children: [
-            for (final fac in kExploreFacilityFilters)
-              AppFilterChip(
-                label: fac.label,
-                leadingIcon: fac.icon,
-                selected: draft.facilityKeys.contains(fac.key),
-                onSelected: (selected) {
-                  final next = List<String>.from(draft.facilityKeys);
-                  if (selected) {
-                    if (!next.contains(fac.key)) next.add(fac.key);
-                  } else {
-                    next.remove(fac.key);
-                  }
-                  onChanged(draft.copyWith(facilityKeys: next));
-                },
-              ),
-          ],
-        ),
-        SizedBox(height: s.lg),
+          // Hourly / Daily pricing mode
+          Text('Rate preference', style: t.caption.semibold),
+          SizedBox(height: s.xs),
+          AppSegmentedControl<ExplorePricingFilter>(
+            segments: {
+              for (final mode in ExplorePricingFilter.values) mode: mode.label,
+            },
+            selected: draft.pricingMode,
+            onChanged: (m) => onChanged(draft.copyWith(pricingMode: m)),
+          ),
+          SizedBox(height: s.lg),
 
-        // Sort order
-        Text('Sort by', style: t.caption.semibold),
-        SizedBox(height: s.xs),
-        Wrap(
-          spacing: s.xs,
-          runSpacing: s.xs,
-          children: [
-            for (final opt in ExploreSortOption.values)
-              AppChoiceChip(
-                label: opt.label,
-                selected: draft.sort == opt,
-                onSelected: () => onChanged(draft.copyWith(sort: opt)),
+          // Instant booking toggle
+          ToggleWithDescription(
+            title: 'Instant booking only',
+            description:
+                'Show halls you can reserve and pay for immediately without office review.',
+            value: draft.instantOnly,
+            onChanged: (v) => onChanged(draft.copyWith(instantOnly: v)),
+          ),
+          SizedBox(height: s.lg),
+
+          // Hourly rate range
+          Row(
+            children: [
+              Expanded(
+                child: Text('Hourly rate range', style: t.caption.semibold),
               ),
-          ],
-        ),
-      ],
+              Text(
+                '${formatInrFromPaise(safeStartPrice.round())} – ${formatInrFromPaise(safeEndPrice.round())}',
+                style: t.caption.semibold.tabular.withColor(c.ink),
+              ),
+            ],
+          ),
+          RangeSlider(
+            values: RangeValues(safeStartPrice, safeEndPrice),
+            min: ExploreFilterState.minSliderHourlyPaise.toDouble(),
+            max: ExploreFilterState.maxSliderHourlyPaise.toDouble(),
+            divisions: 15,
+            onChanged: (values) {
+              final low = values.start.round();
+              final high = values.end.round();
+              if (low <= ExploreFilterState.minSliderHourlyPaise &&
+                  high >= ExploreFilterState.maxSliderHourlyPaise) {
+                onChanged(draft.copyWith(clearPriceRange: true));
+              } else {
+                onChanged(
+                  draft.copyWith(minHourlyPaise: low, maxHourlyPaise: high),
+                );
+              }
+            },
+          ),
+          SizedBox(height: s.lg),
+
+          // Facilities chips
+          Text('Facilities', style: t.caption.semibold),
+          SizedBox(height: s.xs),
+          Wrap(
+            spacing: s.xs,
+            runSpacing: s.xs,
+            children: [
+              for (final fac in kExploreFacilityFilters)
+                AppFilterChip(
+                  label: fac.label,
+                  leadingIcon: fac.icon,
+                  selected: draft.facilityKeys.contains(fac.key),
+                  onSelected: (selected) {
+                    final next = List<String>.from(draft.facilityKeys);
+                    if (selected) {
+                      if (!next.contains(fac.key)) next.add(fac.key);
+                    } else {
+                      next.remove(fac.key);
+                    }
+                    onChanged(draft.copyWith(facilityKeys: next));
+                  },
+                ),
+            ],
+          ),
+          SizedBox(height: s.lg),
+
+          // Sort order
+          Text('Sort by', style: t.caption.semibold),
+          SizedBox(height: s.xs),
+          Wrap(
+            spacing: s.xs,
+            runSpacing: s.xs,
+            children: [
+              for (final opt in ExploreSortOption.values)
+                AppChoiceChip(
+                  label: opt.label,
+                  selected: draft.sort == opt,
+                  onSelected: () => onChanged(draft.copyWith(sort: opt)),
+                ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

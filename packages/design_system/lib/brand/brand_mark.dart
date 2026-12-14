@@ -127,7 +127,6 @@ class BrandWordmark extends StatelessWidget {
           SizedBox(height: s.xs),
           DrawRule(
             width: ruleWidth,
-            color: c.brass500,
             animate: animateRule,
           ),
         ],

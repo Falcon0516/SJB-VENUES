@@ -22,7 +22,8 @@ class BookingStepItem {
 }
 
 /// Numbered booking stepper (1 Slot, 2 Add-ons, 3 Details, 4 Review).
-/// Completed steps display a brass check; current step is navy; upcoming are hairline outlined.
+/// Completed steps display a saffron check; current step is Midnight Navy;
+/// connecting threads animate smoothly with M10 `gradKesari` fill.
 class BookingStepper extends StatelessWidget {
   const BookingStepper({
     required this.steps,
@@ -58,12 +59,9 @@ class BookingStepper extends StatelessWidget {
                     Row(
                       children: [
                         Expanded(
-                          child: Container(
-                            height: 1.5,
-                            color: i == 0
-                                ? Colors.transparent
-                                : (i <= currentIndex ? c.brass500 : c.line),
-                          ),
+                          child: i == 0
+                              ? const SizedBox(height: 2)
+                              : _ThreadLine(filled: i <= currentIndex),
                         ),
                         _StepCircle(
                           index: i,
@@ -71,12 +69,9 @@ class BookingStepper extends StatelessWidget {
                           isCurrent: i == currentIndex,
                         ),
                         Expanded(
-                          child: Container(
-                            height: 1.5,
-                            color: i == steps.length - 1
-                                ? Colors.transparent
-                                : (i < currentIndex ? c.brass500 : c.line),
-                          ),
+                          child: i == steps.length - 1
+                              ? const SizedBox(height: 2)
+                              : _ThreadLine(filled: i < currentIndex),
                         ),
                       ],
                     ),
@@ -102,6 +97,38 @@ class BookingStepper extends StatelessWidget {
   }
 }
 
+/// M10 Thread Fill: smooth left-to-right `gradKesari` connecting segment.
+class _ThreadLine extends StatelessWidget {
+  const _ThreadLine({required this.filled});
+
+  final bool filled;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final reduce = context.motionPrefs.reduceMotion;
+
+    return SizedBox(
+      height: 2,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          ColoredBox(color: c.line),
+          AnimatedFractionallySizedBox(
+            duration: reduce ? Duration.zero : context.motion.threadFill,
+            curve: context.motion.curveEmphasizedDecel,
+            alignment: Alignment.centerLeft,
+            widthFactor: filled ? 1.0 : 0.0,
+            child: const DecoratedBox(
+              decoration: BoxDecoration(gradient: AppColors.gradKesari),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _StepCircle extends StatelessWidget {
   const _StepCircle({
     required this.index,
@@ -116,15 +143,15 @@ class _StepCircle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final bg = isDone
-        ? c.brass100
-        : (isCurrent ? c.navy900 : c.surface);
+    final reduce = context.motionPrefs.reduceMotion;
+    final bg = isDone ? c.saffron100 : (isCurrent ? c.navy900 : c.surface);
     final border = isDone
-        ? c.brass500
-        : (isCurrent ? c.navy900 : c.line);
+        ? c.saffron400
+        : (isCurrent ? (c.isDark ? c.saffron400 : c.navy900) : c.line);
 
     return AnimatedContainer(
-      duration: context.motion.fast,
+      duration: reduce ? Duration.zero : context.motion.fast,
+      curve: context.motion.curveEmphasizedDecel,
       width: 28,
       height: 28,
       decoration: BoxDecoration(
@@ -134,7 +161,7 @@ class _StepCircle extends StatelessWidget {
       ),
       child: Center(
         child: isDone
-            ? AppIcon(AppIcons.check, size: 14, color: c.brassInk)
+            ? AppIcon(AppIcons.check, size: 14, color: c.saffronInk)
             : Text(
                 '${index + 1}',
                 style: context.text.caption.semibold.tabular.withColor(
@@ -296,9 +323,8 @@ class _QuantityFlipStepperState extends State<QuantityFlipStepper> {
         color: widget.value > 0 ? c.surface : c.ivory100,
         borderRadius: r.fullBorder,
         border: Border.all(
-          color: widget.value > 0
-              ? (c.isDark ? c.brass500 : c.navy900)
-              : c.line,
+          color:
+              widget.value > 0 ? (c.isDark ? c.brass500 : c.navy900) : c.line,
         ),
       ),
       child: Row(

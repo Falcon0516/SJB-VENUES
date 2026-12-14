@@ -7,6 +7,7 @@ import 'package:design_system/motion/count_up.dart';
 import 'package:design_system/motion/sparkline.dart';
 import 'package:design_system/motion/tilt_card.dart';
 import 'package:design_system/theme/app_theme.dart';
+import 'package:design_system/tokens/colors.dart';
 import 'package:design_system/tokens/typography.dart';
 import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -280,11 +281,13 @@ class AddonRow extends StatelessWidget {
     final s = context.space;
     final r = context.radii;
     final selected = quantity > 0;
-    final effectiveMin = minQuantity.clamp(1, maxQuantity < 1 ? 1 : maxQuantity);
+    final effectiveMin =
+        minQuantity.clamp(1, maxQuantity < 1 ? 1 : maxQuantity);
     final presetThreshold = stepPresetsTrigger ?? 20;
 
-    final unitSuffix =
-        unitLabel != null && unitLabel!.trim().isNotEmpty ? ' / $unitLabel' : '';
+    final unitSuffix = unitLabel != null && unitLabel!.trim().isNotEmpty
+        ? ' / $unitLabel'
+        : '';
     final priceLabel = isIncluded && unitPricePaise == 0
         ? 'Included with venue'
         : isIncluded
@@ -540,7 +543,10 @@ class KpiTile extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(height: 2, color: c.brass500),
+          Container(
+            height: 2,
+            decoration: const BoxDecoration(gradient: AppColors.gradKesari),
+          ),
           Padding(
             padding: EdgeInsets.all(s.lg),
             child: Column(
@@ -572,8 +578,7 @@ class KpiTile extends StatelessWidget {
                               style: t.h1.tabular,
                             ),
                     ),
-                    if (sparklineValues != null &&
-                        sparklineValues!.length >= 2)
+                    if (sparklineValues != null && sparklineValues!.length >= 2)
                       Sparkline(
                         values: sparklineValues!,
                         color: deltaPositive ? c.brass500 : c.danger,
@@ -905,8 +910,7 @@ class UpcomingEventCard extends StatelessWidget {
                           ),
                           child: Text(
                             countdownLabel,
-                            style: t.caption.semibold.tabular
-                                .withColor(c.ink),
+                            style: t.caption.semibold.tabular.withColor(c.ink),
                           ),
                         ),
                         SizedBox(width: s.xs),

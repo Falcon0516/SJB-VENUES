@@ -55,14 +55,13 @@ class _InvoiceTemplateDesignerScreenState
     _draft = def;
     _invoicePatternCtrl.text = def.invoicePattern;
     _creditNotePatternCtrl.text = def.creditNotePattern;
-    _invoiceNumberLabelCtrl.text = def.labels['invoice_number'] ?? 'Invoice No.';
+    _invoiceNumberLabelCtrl.text =
+        def.labels['invoice_number'] ?? 'Invoice No.';
     for (final sec in def.sections) {
-      _sectionLabelCtrls
-          .putIfAbsent(sec.id, TextEditingController.new)
-          .text = sec.label ?? '';
-      _sectionTextCtrls
-          .putIfAbsent(sec.id, TextEditingController.new)
-          .text = sec.text ?? '';
+      _sectionLabelCtrls.putIfAbsent(sec.id, TextEditingController.new).text =
+          sec.label ?? '';
+      _sectionTextCtrls.putIfAbsent(sec.id, TextEditingController.new).text =
+          sec.text ?? '';
     }
   }
 
@@ -158,7 +157,8 @@ class _InvoiceTemplateDesignerScreenState
                                 context,
                                 saver,
                                 bytes: bytes,
-                                fileName: 'SJB_sample_invoice_${def.paperSize}.pdf',
+                                fileName:
+                                    'SJB_sample_invoice_${def.paperSize}.pdf',
                                 mimeType: 'application/pdf',
                                 successLabel: 'Sample invoice PDF',
                               );
@@ -516,7 +516,8 @@ class _InvoiceTemplateDesignerScreenState
                               );
                               AppToast.show(
                                 context,
-                                message: 'Signature stamp "${f.name}" uploaded.',
+                                message:
+                                    'Signature stamp "${f.name}" uploaded.',
                                 tone: AppToastTone.success,
                               );
                             },
@@ -913,21 +914,51 @@ class _VectorInvoicePreviewSheet extends StatelessWidget {
 
     switch (sec.type) {
       case 'header':
-        return Row(
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const BrandMark(size: 30),
-            SizedBox(width: s.sm),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('SJB Institute of Technology', style: t.h3),
-                  Text(
-                    'Kengeri, Bengaluru 560060 · GSTIN: to be added',
-                    style: t.caption,
-                  ),
-                ],
+            Container(
+              padding: EdgeInsets.symmetric(horizontal: s.xs, vertical: s.xs),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                border: Border(
+                  top: BorderSide(color: c.navy900, width: 1.5),
+                  bottom: BorderSide(color: c.saffron600, width: 1.5),
+                ),
               ),
+              child: Center(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: MediaQuery(
+                    data: MediaQuery.of(context).copyWith(
+                      textScaler: TextScaler.noScaling,
+                    ),
+                    child: const HeritageBanner(
+                      variant: HeritageVariant.print,
+                      showAddress: false,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            SizedBox(height: s.xs),
+            Row(
+              children: [
+                const BrandMark(size: 30),
+                SizedBox(width: s.sm),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('SJB Institute of Technology', style: t.h3),
+                      Text(
+                        'Kengeri, Bengaluru 560060 · GSTIN: to be added',
+                        style: t.caption,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
           ],
         );
@@ -1125,7 +1156,8 @@ class _VectorInvoicePreviewSheet extends StatelessWidget {
         );
       default:
         return Text(
-          sec.text ?? 'Computer-generated GST invoice — SJB Institute of Technology',
+          sec.text ??
+              'Computer-generated GST invoice — SJB Institute of Technology',
           style: t.caption.withColor(c.inkMuted),
         );
     }

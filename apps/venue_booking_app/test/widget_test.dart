@@ -19,7 +19,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('SJB Venue Hub'), findsWidgets);
+    expect(find.text('SJB INSTITUTE OF TECHNOLOGY'), findsOneWidget);
     expect(find.text('Main Auditorium'), findsWidgets);
     await tester.scrollUntilVisible(
       find.text('SJBIT Gallery'),

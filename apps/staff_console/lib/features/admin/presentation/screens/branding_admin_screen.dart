@@ -19,6 +19,7 @@ class BrandingAdminScreen extends ConsumerStatefulWidget {
 
 class _BrandingAdminScreenState extends ConsumerState<BrandingAdminScreen> {
   AdminBrandingConfig? _draft;
+  HeritageVariant _previewVariant = HeritageVariant.full;
   final TextEditingController _institutionNameCtrl = TextEditingController();
   final TextEditingController _shortNameCtrl = TextEditingController();
   final TextEditingController _addressCtrl = TextEditingController();
@@ -52,7 +53,11 @@ class _BrandingAdminScreenState extends ConsumerState<BrandingAdminScreen> {
     setState(() => _draft = transform(current));
   }
 
-  Widget _logoPreviewWidget(String? logoUrl, {required double size, bool onDark = false}) {
+  Widget _logoPreviewWidget(
+    String? logoUrl, {
+    required double size,
+    bool onDark = false,
+  }) {
     if (logoUrl != null &&
         (logoUrl.startsWith('http://') || logoUrl.startsWith('https://'))) {
       return ClipRRect(
@@ -161,7 +166,8 @@ class _BrandingAdminScreenState extends ConsumerState<BrandingAdminScreen> {
                                 onSelected: () {
                                   if (!canEdit) return;
                                   _mutateDraft(
-                                    (cur) => cur.copyWith(accentPaletteKey: 'brass'),
+                                    (cur) =>
+                                        cur.copyWith(accentPaletteKey: 'brass'),
                                   );
                                 },
                               ),
@@ -171,7 +177,8 @@ class _BrandingAdminScreenState extends ConsumerState<BrandingAdminScreen> {
                                 onSelected: () {
                                   if (!canEdit) return;
                                   _mutateDraft(
-                                    (cur) => cur.copyWith(accentPaletteKey: 'navy'),
+                                    (cur) =>
+                                        cur.copyWith(accentPaletteKey: 'navy'),
                                   );
                                 },
                               ),
@@ -215,8 +222,8 @@ class _BrandingAdminScreenState extends ConsumerState<BrandingAdminScreen> {
                               onFilesPicked: (files) async {
                                 if (files.isEmpty) return;
                                 final f = files.first;
-                                final currentName =
-                                    _draft?.institutionName ?? d.institutionName;
+                                final currentName = _draft?.institutionName ??
+                                    d.institutionName;
                                 final res = await ref
                                     .read(adminRepositoryProvider)
                                     .uploadGenericMedia(
@@ -287,8 +294,8 @@ class _BrandingAdminScreenState extends ConsumerState<BrandingAdminScreen> {
                             children: [
                               Text(
                                 'APP A (RENTER) HEADER PREVIEW',
-                                style: context.text.overline
-                                    .withColor(c.brass500),
+                                style:
+                                    context.text.overline.withColor(c.brass500),
                               ),
                               SizedBox(height: s.sm),
                               Row(
@@ -302,7 +309,8 @@ class _BrandingAdminScreenState extends ConsumerState<BrandingAdminScreen> {
                                   Expanded(
                                     child: Text(
                                       d.shortName,
-                                      style: context.text.h3.withColor(c.onNavy),
+                                      style:
+                                          context.text.h3.withColor(c.onNavy),
                                     ),
                                   ),
                                 ],
@@ -352,6 +360,13 @@ class _BrandingAdminScreenState extends ConsumerState<BrandingAdminScreen> {
                             ],
                           ),
                         ),
+                        SizedBox(height: s.md),
+                        _HeritageBrandingPreviewCard(
+                          accentPaletteKey: d.accentPaletteKey,
+                          variant: _previewVariant,
+                          onVariantChanged: (v) =>
+                              setState(() => _previewVariant = v),
+                        ),
                       ],
                     ),
                   ],
@@ -361,6 +376,205 @@ class _BrandingAdminScreenState extends ConsumerState<BrandingAdminScreen> {
           },
         );
       },
+    );
+  }
+}
+
+/// P11 Heritage Banner & Contrast Checker Preview Card.
+///
+/// Uses existing `AdminBrandingConfig` (`accentPaletteKey` & `logoUrl`) plus
+/// bundled `HeritageContent` (4 fixed-order LTR slots: ①②③ portraits + ④
+/// emblem) without inventing unsupported backend schema fields.
+class _HeritageBrandingPreviewCard extends StatelessWidget {
+  const _HeritageBrandingPreviewCard({
+    required this.accentPaletteKey,
+    required this.variant,
+    required this.onVariantChanged,
+  });
+
+  final String accentPaletteKey;
+  final HeritageVariant variant;
+  final ValueChanged<HeritageVariant> onVariantChanged;
+
+  double _contrastRatio(Color a, Color b) {
+    final l1 = a.computeLuminance();
+    final l2 = b.computeLuminance();
+    final hi = l1 > l2 ? l1 : l2;
+    final lo = l1 > l2 ? l2 : l1;
+    return (hi + 0.05) / (lo + 0.05);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.text;
+    final s = context.space;
+    final r = context.radii;
+    final content = HeritageContent.of(context);
+    final slots = content.orderedMarks;
+
+    final selectedColor = switch (accentPaletteKey) {
+      'navy' => c.navy900,
+      'deep_navy' => c.navy950,
+      _ => c.saffron600,
+    };
+    final ratioOnCream = _contrastRatio(selectedColor, c.ivory50);
+    final ratioOnWhite = _contrastRatio(selectedColor, c.surface);
+    final ratioWhiteOnAccent = _contrastRatio(c.onAnchor, selectedColor);
+    final passesAaButton = ratioWhiteOnAccent >= 4.5;
+
+    return LinenCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'HERITAGE BANNER & AA CONTRAST CHECK',
+                      style: t.overline.withColor(c.saffronInk),
+                    ),
+                    SizedBox(height: s.xxs),
+                    Text(
+                      'Fixed LTR institutional lineage preview',
+                      style: t.h3,
+                    ),
+                  ],
+                ),
+              ),
+              StatusPill(
+                label: passesAaButton ? 'AA Pass' : 'AA Warning',
+                tone: passesAaButton ? StatusTone.success : StatusTone.warning,
+                icon: passesAaButton ? AppIcons.checkCircle : AppIcons.alert,
+              ),
+            ],
+          ),
+          SizedBox(height: s.sm),
+          AppSegmentedControl<HeritageVariant>(
+            segments: const {
+              HeritageVariant.full: 'Full',
+              HeritageVariant.compact: 'Compact',
+              HeritageVariant.mini: 'Mini',
+            },
+            selected: variant,
+            onChanged: onVariantChanged,
+          ),
+          SizedBox(height: s.md),
+          Container(
+            padding: EdgeInsets.all(s.sm),
+            decoration: BoxDecoration(
+              color: c.ivory100,
+              borderRadius: r.mdBorder,
+              border: Border.all(color: c.line),
+            ),
+            child: Center(
+              child: switch (variant) {
+                HeritageVariant.full => ClipRRect(
+                    borderRadius: r.smBorder,
+                    child: const HeritageBannerArtwork(maxWidth: 520),
+                  ),
+                HeritageVariant.compact => HeritageBanner(
+                    variant: HeritageVariant.compact,
+                    onTap: () => HeritageSheet.show(context),
+                  ),
+                HeritageVariant.mini || HeritageVariant.print => HeritageBanner(
+                    variant: HeritageVariant.mini,
+                    onTap: () => HeritageSheet.show(context),
+                  ),
+              },
+            ),
+          ),
+          SizedBox(height: s.md),
+          Text(
+            '4-SLOT MEDALLION ORDER (FIXED LTR · READ-ONLY)',
+            style: t.overline.withColor(c.inkMuted),
+          ),
+          SizedBox(height: s.xs),
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: Wrap(
+              spacing: s.xs,
+              runSpacing: s.xs,
+              children: [
+                for (var i = 0; i < slots.length; i++)
+                  Container(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: s.sm,
+                      vertical: s.xs,
+                    ),
+                    decoration: BoxDecoration(
+                      color: c.surface,
+                      borderRadius: r.smBorder,
+                      border: Border.all(color: c.line),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        HeritageMedallion(
+                          image: slots[i].toImageProvider(),
+                          semanticLabel: slots[i].displayName,
+                          size: 30,
+                          isEmblem: slots[i].isEmblem,
+                          svgAssetPath:
+                              slots[i].isSvg ? slots[i].resolvedFile : null,
+                          package: slots[i].package,
+                          idleRotate: false,
+                        ),
+                        SizedBox(width: s.xs),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              '${i + 1}. ${slots[i].displayName}',
+                              style: t.caption.semibold,
+                            ),
+                            Text(
+                              slots[i].isProvisional ? 'Provisional' : 'Final',
+                              style: t.overline.withColor(c.inkMuted),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          SizedBox(height: s.md),
+          Container(
+            padding: EdgeInsets.all(s.sm),
+            decoration: BoxDecoration(
+              color: c.surface,
+              borderRadius: r.smBorder,
+              border: Border.all(color: c.line),
+            ),
+            child: Wrap(
+              spacing: s.md,
+              runSpacing: s.xs,
+              children: [
+                Text(
+                  'On Cream: ${ratioOnCream.toStringAsFixed(1)}:1',
+                  style: t.caption.semibold.tabular,
+                ),
+                Text(
+                  'On White: ${ratioOnWhite.toStringAsFixed(1)}:1',
+                  style: t.caption.semibold.tabular,
+                ),
+                Text(
+                  'White on CTA: ${ratioWhiteOnAccent.toStringAsFixed(1)}:1 (${passesAaButton ? "AA >= 4.5" : "Low contrast"})',
+                  style: t.caption.semibold.tabular.withColor(
+                    passesAaButton ? c.successInk : c.warningInk,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

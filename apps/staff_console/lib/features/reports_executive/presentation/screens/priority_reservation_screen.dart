@@ -329,10 +329,29 @@ class _PriorityReservationScreenState
                 overline: 'Impact preview',
                 title: 'Affected external bookings',
                 child: _impacted == null
-                    ? const EmptyStateView(
-                        title: 'Preview not run yet',
-                        message:
-                            'Select venue and time, then tap "Check impact preview".',
+                    ? Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Image(
+                            image: (c.isDark
+                                    ? AppDecorAssets.diyaIllustrationDark128
+                                    : AppDecorAssets.diyaIllustrationLight128)
+                                .fullImage(),
+                            width: 64,
+                            height: 64,
+                            errorBuilder: (_, __, ___) => AppIcon(
+                              AppIcons.diya,
+                              size: 32,
+                              color: c.saffronInk,
+                            ),
+                          ),
+                          SizedBox(height: s.xs),
+                          const EmptyStateView(
+                            title: 'Preview not run yet',
+                            message:
+                                'Select venue and time, then tap "Check impact preview".',
+                          ),
+                        ],
                       )
                     : _impacted!.isEmpty
                         ? const EmptyStateView(

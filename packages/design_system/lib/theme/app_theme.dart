@@ -41,7 +41,11 @@ abstract final class AppTheme {
       scaffoldBackgroundColor: colors.ivory50,
       canvasColor: colors.ivory50,
       fontFamily: AppTypography.packagedSansFontFamily,
-      fontFamilyFallback: const [AppTypography.packagedSerifFontFamily],
+      fontFamilyFallback: const [
+        AppTypography.packagedSerifFontFamily,
+        AppTypography.packagedKannadaSansFontFamily,
+        AppTypography.packagedKannadaSerifFontFamily,
+      ],
       textTheme: typography.toMaterialTextTheme(),
       splashFactory: NoSplash.splashFactory,
       highlightColor: colors.pressedOverlay,
@@ -58,8 +62,7 @@ abstract final class AppTheme {
       ),
       textButtonTheme:
           AppComponentThemes.textButton(colors, typography, spacing, radii),
-      iconButtonTheme:
-          AppComponentThemes.iconButton(colors, spacing, radii),
+      iconButtonTheme: AppComponentThemes.iconButton(colors, spacing, radii),
       inputDecorationTheme: AppComponentThemes.inputDecoration(
         colors,
         typography,
@@ -75,8 +78,7 @@ abstract final class AppTheme {
       sliderTheme: AppComponentThemes.slider(colors, typography),
       checkboxTheme: AppComponentThemes.checkbox(colors, radii),
       radioTheme: AppComponentThemes.radio(colors),
-      datePickerTheme:
-          AppComponentThemes.datePicker(colors, typography, radii),
+      datePickerTheme: AppComponentThemes.datePicker(colors, typography, radii),
       tooltipTheme:
           AppComponentThemes.tooltip(colors, typography, spacing, radii),
       scrollbarTheme: AppComponentThemes.scrollbar(colors, radii),

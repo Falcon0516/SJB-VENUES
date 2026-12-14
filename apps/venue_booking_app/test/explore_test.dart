@@ -3,6 +3,7 @@ import 'package:core/core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:venue_booking_app/features/explore/explore.dart';
+import 'package:venue_booking_app/features/explore/presentation/widgets/venue_hub_heritage_header.dart';
 
 import 'test_helpers.dart';
 
@@ -210,6 +211,18 @@ void main() {
           ],
         ),
       );
+      await tester.pump();
+      await tester.runAsync(() async {
+        final ctx = tester.element(find.byType(ExplorePage));
+        await Future.wait([
+          for (final item in kVenueHubHeaderHeritageItems)
+            precacheImage(
+              AssetImage(item.assetPath, package: 'design_system'),
+              ctx,
+            ),
+        ]);
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
       await tester.pumpAndSettle();
 
       await expectLater(

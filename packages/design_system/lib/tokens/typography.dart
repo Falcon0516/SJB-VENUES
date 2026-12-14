@@ -1,7 +1,8 @@
 import 'package:design_system/tokens/colors.dart';
 import 'package:flutter/material.dart';
 
-/// Typography scale using bundled Fraunces (serif display/H1/H2) and Inter (UI/body).
+/// Typography scale using bundled Fraunces (serif display/H1/H2) and Inter (UI/body),
+/// with Noto Serif/Sans Kannada fallbacks and institutional brand styles.
 /// Numbers use `FontFeature.tabularFigures()` via `.tabular`.
 @immutable
 class AppTypography extends ThemeExtension<AppTypography> {
@@ -14,7 +15,12 @@ class AppTypography extends ThemeExtension<AppTypography> {
     required this.body,
     required this.caption,
     required this.overline,
-  });
+    TextStyle? brandTitle,
+    TextStyle? brandTrust,
+    TextStyle? brandInvocation,
+  })  : brandTitle = brandTitle ?? h2,
+        brandTrust = brandTrust ?? body,
+        brandInvocation = brandInvocation ?? body;
 
   factory AppTypography.forScale({
     required AppColors colors,
@@ -28,7 +34,7 @@ class AppTypography extends ThemeExtension<AppTypography> {
     final h1Style = _fraunces(
       size: isDesktop ? 40 : 28,
       lineHeight: isDesktop ? 48 : 34,
-      color: colors.ink,
+      color: colors.royal,
     );
     final h2Style = _fraunces(
       size: isDesktop ? 28 : 22,
@@ -67,6 +73,53 @@ class AppTypography extends ThemeExtension<AppTypography> {
       letterSpacing: 11 * 0.08,
     );
 
+    final brandTitleSize = isDesktop ? 20.0 : 15.0;
+    final brandTitleStyle = TextStyle(
+      fontFamily: serifFontFamily,
+      package: fontPackage,
+      fontFamilyFallback: const [
+        packagedKannadaSerifFontFamily,
+        packagedKannadaSansFontFamily,
+      ],
+      fontSize: brandTitleSize,
+      height: (isDesktop ? 28.0 : 22.0) / brandTitleSize,
+      fontWeight: FontWeight.w700,
+      fontVariations: frauncesVariations(144, weight: 700),
+      color: colors.royal,
+      letterSpacing: brandTitleSize * 0.04,
+    );
+
+    final brandTrustSize = isDesktop ? 14.0 : 12.0;
+    final brandTrustStyle = TextStyle(
+      fontFamily: serifFontFamily,
+      package: fontPackage,
+      fontFamilyFallback: const [
+        packagedKannadaSerifFontFamily,
+        packagedKannadaSansFontFamily,
+      ],
+      fontSize: brandTrustSize,
+      height: (isDesktop ? 20.0 : 16.0) / brandTrustSize,
+      fontWeight: FontWeight.w600,
+      fontVariations: frauncesVariations(brandTrustSize, weight: 600),
+      color: colors.ink,
+    );
+
+    const brandInvocationSize = 14.0;
+    final brandInvocationStyle = TextStyle(
+      fontFamily: serifFontFamily,
+      package: fontPackage,
+      fontFamilyFallback: const [
+        packagedKannadaSerifFontFamily,
+        packagedKannadaSansFontFamily,
+      ],
+      fontSize: brandInvocationSize,
+      height: 20.0 / brandInvocationSize,
+      fontWeight: FontWeight.w600,
+      fontStyle: FontStyle.italic,
+      fontVariations: frauncesVariations(brandInvocationSize, weight: 600),
+      color: colors.sacredRed,
+    );
+
     return AppTypography(
       display: displayStyle,
       h1: h1Style,
@@ -76,14 +129,24 @@ class AppTypography extends ThemeExtension<AppTypography> {
       body: bodyStyle,
       caption: captionStyle,
       overline: overlineStyle,
+      brandTitle: brandTitleStyle,
+      brandTrust: brandTrustStyle,
+      brandInvocation: brandInvocationStyle,
     );
   }
 
   static const String serifFontFamily = 'Fraunces';
   static const String sansFontFamily = 'Inter';
+  static const String kannadaSansFontFamily = 'NotoSansKannada';
+  static const String kannadaSerifFontFamily = 'NotoSerifKannada';
   static const String fontPackage = 'design_system';
   static const String packagedSansFontFamily = 'packages/design_system/Inter';
-  static const String packagedSerifFontFamily = 'packages/design_system/Fraunces';
+  static const String packagedSerifFontFamily =
+      'packages/design_system/Fraunces';
+  static const String packagedKannadaSansFontFamily =
+      'packages/design_system/NotoSansKannada';
+  static const String packagedKannadaSerifFontFamily =
+      'packages/design_system/NotoSerifKannada';
 
   static List<FontVariation> frauncesVariations(
     double size, {
@@ -105,6 +168,10 @@ class AppTypography extends ThemeExtension<AppTypography> {
     return TextStyle(
       fontFamily: serifFontFamily,
       package: fontPackage,
+      fontFamilyFallback: const [
+        packagedKannadaSerifFontFamily,
+        packagedKannadaSansFontFamily,
+      ],
       fontSize: size,
       height: lineHeight / size,
       fontWeight: FontWeight.w500,
@@ -124,6 +191,10 @@ class AppTypography extends ThemeExtension<AppTypography> {
     return TextStyle(
       fontFamily: sansFontFamily,
       package: fontPackage,
+      fontFamilyFallback: const [
+        packagedKannadaSansFontFamily,
+        packagedKannadaSerifFontFamily,
+      ],
       fontSize: size,
       height: lineHeight / size,
       fontWeight: weight,
@@ -140,6 +211,9 @@ class AppTypography extends ThemeExtension<AppTypography> {
   final TextStyle body;
   final TextStyle caption;
   final TextStyle overline;
+  final TextStyle brandTitle;
+  final TextStyle brandTrust;
+  final TextStyle brandInvocation;
 
   TextTheme toMaterialTextTheme() {
     return TextTheme(
@@ -170,6 +244,9 @@ class AppTypography extends ThemeExtension<AppTypography> {
     TextStyle? body,
     TextStyle? caption,
     TextStyle? overline,
+    TextStyle? brandTitle,
+    TextStyle? brandTrust,
+    TextStyle? brandInvocation,
   }) {
     return AppTypography(
       display: display ?? this.display,
@@ -180,6 +257,9 @@ class AppTypography extends ThemeExtension<AppTypography> {
       body: body ?? this.body,
       caption: caption ?? this.caption,
       overline: overline ?? this.overline,
+      brandTitle: brandTitle ?? this.brandTitle,
+      brandTrust: brandTrust ?? this.brandTrust,
+      brandInvocation: brandInvocation ?? this.brandInvocation,
     );
   }
 
@@ -195,6 +275,13 @@ class AppTypography extends ThemeExtension<AppTypography> {
       body: TextStyle.lerp(body, other.body, t)!,
       caption: TextStyle.lerp(caption, other.caption, t)!,
       overline: TextStyle.lerp(overline, other.overline, t)!,
+      brandTitle: TextStyle.lerp(brandTitle, other.brandTitle, t),
+      brandTrust: TextStyle.lerp(brandTrust, other.brandTrust, t),
+      brandInvocation: TextStyle.lerp(
+        brandInvocation,
+        other.brandInvocation,
+        t,
+      ),
     );
   }
 }
@@ -213,4 +300,15 @@ extension AppTextStyleX on TextStyle {
   TextStyle get medium => copyWith(fontWeight: FontWeight.w500);
 
   TextStyle get italic => copyWith(fontStyle: FontStyle.italic);
+
+  /// Kannada rendering helper (§12.5): zeroes letterSpacing so conjuncts shape
+  /// cleanly and expands line-height by 1.15x.
+  TextStyle get kannada => copyWith(
+        letterSpacing: 0,
+        height: (height ?? 1.4) * 1.15,
+        fontFamilyFallback: const [
+          AppTypography.packagedKannadaSansFontFamily,
+          AppTypography.packagedKannadaSerifFontFamily,
+        ],
+      );
 }

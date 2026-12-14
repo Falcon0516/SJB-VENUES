@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:venue_booking_app/features/auth/data/renter_auth_repository.dart';
 import 'package:venue_booking_app/features/auth/domain/auth_models.dart';
+import 'package:venue_booking_app/features/auth/presentation/widgets/saffron_auth_shell.dart';
 
 class PhoneLoginPage extends ConsumerStatefulWidget {
   const PhoneLoginPage({this.fromLocation, super.key});
@@ -61,101 +62,66 @@ class _PhoneLoginPageState extends ConsumerState<PhoneLoginPage> {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.colors;
     final s = context.space;
     final t = context.text;
     final actionState = ref.watch(renterAuthControllerProvider);
 
-    return Scaffold(
-      backgroundColor: c.ivory50,
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: EdgeInsets.all(s.lg),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 440),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: AppIconButton(
-                      icon: AppIcons.back,
-                      tooltip: 'Back to sign in',
-                      onPressed: () =>
-                          context.canPop() ? context.pop() : context.go('/login'),
-                    ),
-                  ),
-                  SizedBox(height: s.md),
-                  Text('Sign in with phone', style: t.h1),
-                  SizedBox(height: s.xs),
-                  Text(
-                    'We will send a 6-digit verification code to your Indian mobile number.',
-                    style: t.body.withColor(c.inkMuted),
-                  ),
-                  SizedBox(height: s.lg),
-                  LinenCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Text(
-                          'Booking as',
-                          style: t.caption.semibold,
-                        ),
-                        SizedBox(height: s.xs),
-                        Wrap(
-                          spacing: s.xs,
-                          runSpacing: s.xs,
-                          children: [
-                            AppChoiceChip(
-                              label: 'External organisation',
-                              icon: AppIcons.building,
-                              selected:
-                                  _renterType == RenterType.externalOrganisation,
-                              onSelected: () => setState(
-                                () =>
-                                    _renterType = RenterType.externalOrganisation,
-                              ),
-                            ),
-                            AppChoiceChip(
-                              label: 'External individual',
-                              icon: AppIcons.profile,
-                              selected:
-                                  _renterType == RenterType.externalIndividual,
-                              onSelected: () => setState(
-                                () => _renterType = RenterType.externalIndividual,
-                              ),
-                            ),
-                          ],
-                        ),
-                        SizedBox(height: s.md),
-                        AppPhoneField(
-                          controller: _phoneController,
-                          requiredField: true,
-                          errorText: _phoneError,
-                          helperText: '10-digit Indian mobile number (+91)',
-                          onChanged: (_) {
-                            if (_phoneError != null) {
-                              setState(() => _phoneError = null);
-                            }
-                          },
-                        ),
-                        SizedBox(height: s.lg),
-                        AppPrimaryButton(
-                          label: 'Send verification code',
-                          trailingIcon: AppIcons.forward,
-                          expanded: true,
-                          isLoading: actionState.isBusy,
-                          onPressed: actionState.isBusy ? null : _submit,
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
+    return SaffronAuthShell(
+      title: 'Sign in with phone',
+      subtitle:
+          'We will send a 6-digit verification code to your Indian mobile number.',
+      onBack: () => context.canPop() ? context.pop() : context.go('/login'),
+      cardChild: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Booking as',
+            style: t.caption.semibold,
           ),
-        ),
+          SizedBox(height: s.xs),
+          Wrap(
+            spacing: s.xs,
+            runSpacing: s.xs,
+            children: [
+              AppChoiceChip(
+                label: 'External organisation',
+                icon: AppIcons.building,
+                selected: _renterType == RenterType.externalOrganisation,
+                onSelected: () => setState(
+                  () => _renterType = RenterType.externalOrganisation,
+                ),
+              ),
+              AppChoiceChip(
+                label: 'External individual',
+                icon: AppIcons.profile,
+                selected: _renterType == RenterType.externalIndividual,
+                onSelected: () => setState(
+                  () => _renterType = RenterType.externalIndividual,
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: s.md),
+          AppPhoneField(
+            controller: _phoneController,
+            requiredField: true,
+            errorText: _phoneError,
+            helperText: '10-digit Indian mobile number (+91)',
+            onChanged: (_) {
+              if (_phoneError != null) {
+                setState(() => _phoneError = null);
+              }
+            },
+          ),
+          SizedBox(height: s.lg),
+          AppPrimaryButton(
+            label: 'Send verification code',
+            trailingIcon: AppIcons.forward,
+            expanded: true,
+            isLoading: actionState.isBusy,
+            onPressed: actionState.isBusy ? null : _submit,
+          ),
+        ],
       ),
     );
   }

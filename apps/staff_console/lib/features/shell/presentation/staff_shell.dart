@@ -22,6 +22,8 @@ import 'package:staff_console/features/shell/presentation/staff_navigation.dart'
 import 'package:staff_console/features/shell/presentation/staff_realtime_controller.dart';
 import 'package:staff_console/features/super_admin/presentation/super_admin_providers.dart';
 
+final staffShowKannadaProvider = StateProvider<bool>((ref) => false);
+
 /// Role-adaptive Staff Console shell (§1):
 /// - Sidebar navigation gated per role & permissions
 /// - Ctrl+K / Cmd+K Command Palette (routes, queued requests, venues)
@@ -119,6 +121,7 @@ class StaffConsoleShell extends ConsumerWidget {
 
     final selectedIndex = selectedNavIndexForPath(entries, currentLocation);
     final isOffline = realtime.connection == RealtimeConnectionState.offline;
+    final showKannada = ref.watch(staffShowKannadaProvider);
 
     return CallbackShortcuts(
       bindings: {
@@ -132,69 +135,19 @@ class StaffConsoleShell extends ConsumerWidget {
         child: _StaffAutoRefreshHost(
           currentLocation: currentLocation,
           child: AdaptiveScaffold(
-          mode: AdaptiveNavigationMode.staff,
-          destinations: destinations,
-          selectedIndex: selectedIndex,
-          onDestinationSelected: (idx) {
-            if (idx >= 0 && idx < entries.length) {
-              onNavigate(entries[idx].route);
-            }
-          },
-          staffRoleBadge: staffRoleDisplayLabel(staffMe),
-          userDisplayName: staffMe?.user.name,
-          userRoleLabel: staffRoleDisplayLabel(staffMe),
-          onAccountTap: () => _StaffAccountDialog.show(
-            context,
-            staffMe: staffMe,
-            onSignedOut: () {
-              if (onSignedOut != null) {
-                onSignedOut!();
-              } else {
-                onNavigate(StaffConsoleRoutes.login);
+            mode: AdaptiveNavigationMode.staff,
+            destinations: destinations,
+            selectedIndex: selectedIndex,
+            onDestinationSelected: (idx) {
+              if (idx >= 0 && idx < entries.length) {
+                onNavigate(entries[idx].route);
               }
             },
-          ),
-          onSignOut: () => _handleSignOut(context, ref),
-          onCommandPaletteTap: () => _openCommandPalette(context, ref),
-          banner: isOffline
-              ? OfflineBanner(
-                  message:
-                      'Realtime connection offline. Showing cached data until connectivity returns.',
-                  onRetry: () => ref
-                      .read(staffRealtimeControllerProvider.notifier)
-                      .reconnect(),
-                )
-              : null,
-          topActions: [
-            _RealtimeStatusChip(
-              status: realtime,
-              onReconnect: () => ref
-                  .read(staffRealtimeControllerProvider.notifier)
-                  .reconnect(),
-            ),
-            SizedBox(width: context.space.xs),
-            _NotificationBellButton(
-              unreadCount: unreadCount,
-              onPressed: () => _NotificationDrawerDialog.show(
-                context,
-                onOpenRequest: (id) {
-                  if (onOpenRequest != null) {
-                    onOpenRequest!(id);
-                  } else {
-                    onNavigate(StaffConsoleRoutes.requestDetail(id));
-                  }
-                },
-                onOpenNotifications: auth.hasPermission(
-                  PermissionCode.notificationsEdit,
-                )
-                    ? () => onNavigate('/notifications?section=broadcast')
-                    : (auth.hasPermission(PermissionCode.bookingsView)
-                        ? () => onNavigate('${StaffConsoleRoutes.mobile}?tab=alerts')
-                        : null),
-              ),
-            ),
-            SizedBox(width: context.space.xs),
-            _StaffAvatarMenuButton(
+            staffRoleBadge: staffRoleDisplayLabel(staffMe),
+            userDisplayName: staffMe?.user.name,
+            userRoleLabel: staffRoleDisplayLabel(staffMe),
+            onAccountTap: () => _StaffAccountDialog.show(
+              context,
               staffMe: staffMe,
               onSignedOut: () {
                 if (onSignedOut != null) {
@@ -204,18 +157,74 @@ class StaffConsoleShell extends ConsumerWidget {
                 }
               },
             ),
-            if (context.isCompact) ...[
-              SizedBox(width: context.space.xxs),
-              AppIconButton(
-                key: const ValueKey('staff-compact-sign-out'),
-                icon: AppIcons.logout,
-                tooltip: 'Sign out',
-                color: context.colors.dangerInk,
-                onPressed: () => _handleSignOut(context, ref),
+            onSignOut: () => _handleSignOut(context, ref),
+            onHeritageTap: () => HeritageSheet.show(
+              context,
+              showKannada: showKannada,
+            ),
+            onCommandPaletteTap: () => _openCommandPalette(context, ref),
+            banner: isOffline
+                ? OfflineBanner(
+                    message:
+                        'Realtime connection offline. Showing cached data until connectivity returns.',
+                    onRetry: () => ref
+                        .read(staffRealtimeControllerProvider.notifier)
+                        .reconnect(),
+                  )
+                : null,
+            topActions: [
+              _RealtimeStatusChip(
+                status: realtime,
+                onReconnect: () => ref
+                    .read(staffRealtimeControllerProvider.notifier)
+                    .reconnect(),
               ),
+              SizedBox(width: context.space.xs),
+              _NotificationBellButton(
+                unreadCount: unreadCount,
+                onPressed: () => _NotificationDrawerDialog.show(
+                  context,
+                  onOpenRequest: (id) {
+                    if (onOpenRequest != null) {
+                      onOpenRequest!(id);
+                    } else {
+                      onNavigate(StaffConsoleRoutes.requestDetail(id));
+                    }
+                  },
+                  onOpenNotifications: auth.hasPermission(
+                    PermissionCode.notificationsEdit,
+                  )
+                      ? () => onNavigate('/notifications?section=broadcast')
+                      : (auth.hasPermission(PermissionCode.bookingsView)
+                          ? () => onNavigate(
+                                '${StaffConsoleRoutes.mobile}?tab=alerts',
+                              )
+                          : null),
+                ),
+              ),
+              SizedBox(width: context.space.xs),
+              _StaffAvatarMenuButton(
+                staffMe: staffMe,
+                onSignedOut: () {
+                  if (onSignedOut != null) {
+                    onSignedOut!();
+                  } else {
+                    onNavigate(StaffConsoleRoutes.login);
+                  }
+                },
+              ),
+              if (context.isCompact) ...[
+                SizedBox(width: context.space.xxs),
+                AppIconButton(
+                  key: const ValueKey('staff-compact-sign-out'),
+                  icon: AppIcons.logout,
+                  tooltip: 'Sign out',
+                  color: context.colors.dangerInk,
+                  onPressed: () => _handleSignOut(context, ref),
+                ),
+              ],
             ],
-          ],
-          body: child,
+            body: _ShellScrollProgressWrapper(child: child),
           ),
         ),
       ),
@@ -377,11 +386,13 @@ class _RealtimeStatusChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (label, tone) = switch (status.connection) {
-      RealtimeConnectionState.connected => ('Live', StatusTone.success),
-      RealtimeConnectionState.reconnecting =>
-        ('Reconnecting', StatusTone.warning),
-      RealtimeConnectionState.offline => ('Offline', StatusTone.danger),
+    final c = context.colors;
+    final t = context.text;
+    final r = context.radii;
+    final (label, dotColor) = switch (status.connection) {
+      RealtimeConnectionState.connected => ('Live', c.success),
+      RealtimeConnectionState.reconnecting => ('Reconnecting', c.warning),
+      RealtimeConnectionState.offline => ('Offline', c.danger),
     };
 
     return Tooltip(
@@ -390,10 +401,31 @@ class _RealtimeStatusChip extends StatelessWidget {
           : 'Realtime event stream',
       child: InkWell(
         onTap: onReconnect,
-        borderRadius: context.radii.smBorder,
-        child: StatusPill(
-          label: label,
-          tone: tone,
+        borderRadius: r.fullBorder,
+        child: Container(
+          height: 32,
+          padding: EdgeInsets.symmetric(horizontal: context.space.sm),
+          decoration: SjbSaffronHeaderTokens.navyChipDecoration(r.fullBorder),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(
+                  color: dotColor,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              SizedBox(width: context.space.xs),
+              Text(
+                label,
+                style: t.caption.semibold.withColor(
+                  SjbSaffronHeaderTokens.cream,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -411,50 +443,54 @@ class _NotificationBellButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.colors;
     final t = context.text;
     final r = context.radii;
 
     return Tooltip(
       message: 'Notifications',
-      child: InkWell(
-        onTap: onPressed,
-        borderRadius: r.smBorder,
-        child: Container(
-          constraints: BoxConstraints(
-            minWidth: context.space.minTouchTarget,
-            minHeight: context.space.minTouchTarget,
-          ),
-          padding: EdgeInsets.symmetric(horizontal: context.space.sm),
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              AppIcon(
-                AppIcons.bell,
-                size: 20,
-                color: c.ink,
-                semanticLabel: 'Notifications ($unreadCount unread)',
-              ),
-              if (unreadCount > 0)
-                Positioned(
-                  top: 6,
-                  right: 2,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 5,
-                      vertical: 1,
-                    ),
-                    decoration: BoxDecoration(
-                      color: c.brass500,
-                      borderRadius: r.fullBorder,
-                    ),
-                    child: Text(
-                      unreadCount > 99 ? '99+' : '$unreadCount',
-                      style: t.caption.semibold.withColor(c.navy900),
+      child: DecoratedBox(
+        decoration: SjbSaffronHeaderTokens.navyChipDecoration(r.fullBorder),
+        child: InkWell(
+          onTap: onPressed,
+          borderRadius: r.fullBorder,
+          child: Container(
+            constraints: BoxConstraints(
+              minWidth: context.space.minTouchTarget,
+              minHeight: context.space.minTouchTarget,
+            ),
+            padding: EdgeInsets.symmetric(horizontal: context.space.sm),
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                AppIcon(
+                  AppIcons.bell,
+                  size: 20,
+                  color: SjbSaffronHeaderTokens.cream,
+                  semanticLabel: 'Notifications ($unreadCount unread)',
+                ),
+                if (unreadCount > 0)
+                  Positioned(
+                    top: 6,
+                    right: 2,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 5,
+                        vertical: 1,
+                      ),
+                      decoration: BoxDecoration(
+                        color: SjbSaffronHeaderTokens.marigold,
+                        borderRadius: r.fullBorder,
+                      ),
+                      child: Text(
+                        unreadCount > 99 ? '99+' : '$unreadCount',
+                        style: t.caption.semibold.withColor(
+                          SjbSaffronHeaderTokens.ink,
+                        ),
+                      ),
                     ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -640,7 +676,6 @@ class _StaffAvatarMenuButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final c = context.colors;
     final t = context.text;
     final r = context.radii;
     final name = staffMe?.user.name ?? 'Staff';
@@ -667,11 +702,7 @@ class _StaffAvatarMenuButton extends ConsumerWidget {
         child: Container(
           height: 36,
           padding: EdgeInsets.symmetric(horizontal: context.space.sm),
-          decoration: BoxDecoration(
-            color: c.navy900,
-            borderRadius: r.fullBorder,
-            border: Border.all(color: c.brass500),
-          ),
+          decoration: SjbSaffronHeaderTokens.navyChipDecoration(r.fullBorder),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 164),
             child: Row(
@@ -679,7 +710,9 @@ class _StaffAvatarMenuButton extends ConsumerWidget {
               children: [
                 Text(
                   initials.isEmpty ? 'S' : initials,
-                  style: t.caption.semibold.withColor(c.brass500),
+                  style: t.caption.semibold.withColor(
+                    SjbSaffronHeaderTokens.marigold,
+                  ),
                 ),
                 SizedBox(width: context.space.xs),
                 Flexible(
@@ -687,7 +720,9 @@ class _StaffAvatarMenuButton extends ConsumerWidget {
                     name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: t.caption.semibold.withColor(c.onNavy),
+                    style: t.caption.semibold.withColor(
+                      SjbSaffronHeaderTokens.cream,
+                    ),
                   ),
                 ),
               ],
@@ -748,110 +783,121 @@ class _StaffAccountDialog extends ConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-          Container(
-            padding: EdgeInsets.all(s.md),
-            decoration: BoxDecoration(
-              color: c.surface,
-              borderRadius: r.mdBorder,
-              border: Border.all(color: c.line),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                StatusPill(
-                  label: staffRoleDisplayLabel(staffMe),
-                  tone: StatusTone.brass,
-                ),
-                SizedBox(height: s.xs),
-                Text(staffMe?.user.email ?? '', style: t.body),
-                Text(
-                  'Scope: $scopeText',
-                  style: t.caption.withColor(c.inkMuted),
-                ),
-                SizedBox(height: s.xxs),
-                Row(
-                  children: [
-                    AppIcon(
-                      apiConfig.useFakeApi
-                          ? AppIcons.offline
-                          : AppIcons.shieldCheck,
-                      size: 14,
-                      color:
-                          apiConfig.useFakeApi ? c.inkMuted : c.successInk,
-                    ),
-                    SizedBox(width: s.xxs),
-                    Expanded(
-                      child: Text(
-                        'Server: $serverIndicator',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: t.caption.withColor(c.inkMuted),
+            Container(
+              padding: EdgeInsets.all(s.md),
+              decoration: BoxDecoration(
+                color: c.surface,
+                borderRadius: r.mdBorder,
+                border: Border.all(color: c.line),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  StatusPill(
+                    label: staffRoleDisplayLabel(staffMe),
+                    tone: StatusTone.brass,
+                  ),
+                  SizedBox(height: s.xs),
+                  Text(staffMe?.user.email ?? '', style: t.body),
+                  Text(
+                    'Scope: $scopeText',
+                    style: t.caption.withColor(c.inkMuted),
+                  ),
+                  SizedBox(height: s.xxs),
+                  Row(
+                    children: [
+                      AppIcon(
+                        apiConfig.useFakeApi
+                            ? AppIcons.offline
+                            : AppIcons.shieldCheck,
+                        size: 14,
+                        color: apiConfig.useFakeApi ? c.inkMuted : c.successInk,
                       ),
-                    ),
-                  ],
+                      SizedBox(width: s.xxs),
+                      Expanded(
+                        child: Text(
+                          'Server: $serverIndicator',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: t.caption.withColor(c.inkMuted),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            SizedBox(height: s.md),
+            ToggleWithDescription(
+              title: 'Dark surface theme',
+              description:
+                  'Switch between Warm Ivory and Deep Midnight console.',
+              value: themeMode == ThemeMode.dark,
+              onChanged: (dark) {
+                ref.read(staffThemeModeProvider.notifier).state =
+                    dark ? ThemeMode.dark : ThemeMode.light;
+              },
+            ),
+            SizedBox(height: s.sm),
+            ToggleWithDescription(
+              title: 'Reduce motion',
+              description:
+                  'Crossfade transitions only without parallax or drift.',
+              value: motionPrefs.reduceMotion,
+              onChanged: (reduce) {
+                ref.read(staffMotionPreferencesProvider.notifier).state =
+                    MotionPreferences(reduceMotion: reduce);
+              },
+            ),
+            SizedBox(height: s.sm),
+            ToggleWithDescription(
+              title: 'Kannada heritage preview (ಕನ್ನಡ)',
+              description:
+                  'Show Kannada titles in the Heritage Banner and Lineage sheet.',
+              value: ref.watch(staffShowKannadaProvider),
+              onChanged: (v) {
+                ref.read(staffShowKannadaProvider.notifier).state = v;
+              },
+            ),
+            SizedBox(height: s.md),
+            Wrap(
+              spacing: s.sm,
+              runSpacing: s.sm,
+              children: [
+                AppSecondaryButton(
+                  label: 'Two-factor auth',
+                  leadingIcon: AppIcons.shieldCheck,
+                  onPressed: () {
+                    Navigator.of(context).pop();
+                    StaffTotpDialog.show(context);
+                  },
+                ),
+                AppTextButton(
+                  label: 'Change password',
+                  leadingIcon: AppIcons.lock,
+                  onPressed: () async {
+                    final email = staffMe?.user.email ?? '';
+                    if (email.isEmpty) return;
+                    final res = await ref
+                        .read(staffConsoleRepositoryProvider)
+                        .requestPasswordReset(email);
+                    if (!context.mounted) return;
+                    Navigator.of(context).pop();
+                    res.fold(
+                      ok: (_) => AppToast.show(
+                        context,
+                        message: 'Password reset instructions sent to $email.',
+                      ),
+                      err: (e) => AppToast.show(
+                        context,
+                        message: e.message,
+                        tone: AppToastTone.danger,
+                      ),
+                    );
+                  },
                 ),
               ],
             ),
-          ),
-          SizedBox(height: s.md),
-          ToggleWithDescription(
-            title: 'Dark surface theme',
-            description: 'Switch between Warm Ivory and Deep Midnight console.',
-            value: themeMode == ThemeMode.dark,
-            onChanged: (dark) {
-              ref.read(staffThemeModeProvider.notifier).state =
-                  dark ? ThemeMode.dark : ThemeMode.light;
-            },
-          ),
-          SizedBox(height: s.sm),
-          ToggleWithDescription(
-            title: 'Reduce motion',
-            description: 'Crossfade transitions only without parallax or drift.',
-            value: motionPrefs.reduceMotion,
-            onChanged: (reduce) {
-              ref.read(staffMotionPreferencesProvider.notifier).state =
-                  MotionPreferences(reduceMotion: reduce);
-            },
-          ),
-          SizedBox(height: s.md),
-          Wrap(
-            spacing: s.sm,
-            runSpacing: s.sm,
-            children: [
-              AppSecondaryButton(
-                label: 'Two-factor auth',
-                leadingIcon: AppIcons.shieldCheck,
-                onPressed: () {
-                  Navigator.of(context).pop();
-                  StaffTotpDialog.show(context);
-                },
-              ),
-              AppTextButton(
-                label: 'Change password',
-                leadingIcon: AppIcons.lock,
-                onPressed: () async {
-                  final email = staffMe?.user.email ?? '';
-                  if (email.isEmpty) return;
-                  final res = await ref
-                      .read(staffConsoleRepositoryProvider)
-                      .requestPasswordReset(email);
-                  if (!context.mounted) return;
-                  Navigator.of(context).pop();
-                  res.fold(
-                    ok: (_) => AppToast.show(
-                      context,
-                      message: 'Password reset instructions sent to $email.',
-                    ),
-                    err: (e) => AppToast.show(
-                      context,
-                      message: e.message,
-                      tone: AppToastTone.danger,
-                    ),
-                  );
-                },
-              ),
-            ],
-          ),
           ],
         ),
       ),
@@ -872,6 +918,79 @@ class _StaffAccountDialog extends ConsumerWidget {
           onPressed: () => Navigator.of(context).pop(),
         ),
       ],
+    );
+  }
+}
+
+/// Top 2 px Saffron scroll-progress indicator listening to descendant vertical
+/// scroll views in the Staff Console shell (M14).
+class _ShellScrollProgressWrapper extends StatefulWidget {
+  const _ShellScrollProgressWrapper({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_ShellScrollProgressWrapper> createState() =>
+      _ShellScrollProgressWrapperState();
+}
+
+class _ShellScrollProgressWrapperState
+    extends State<_ShellScrollProgressWrapper> {
+  final ValueNotifier<double> _progress = ValueNotifier<double>(0);
+
+  @override
+  void dispose() {
+    _progress.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return NotificationListener<ScrollNotification>(
+      onNotification: (notification) {
+        if (notification.metrics.axis == Axis.vertical &&
+            notification.depth == 0) {
+          final max = notification.metrics.maxScrollExtent;
+          final next = max <= 0
+              ? 0.0
+              : (notification.metrics.pixels / max).clamp(0.0, 1.0);
+          if ((next - _progress.value).abs() > 0.005) {
+            _progress.value = next;
+          }
+        }
+        return false;
+      },
+      child: Stack(
+        children: [
+          widget.child,
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: IgnorePointer(
+              child: RepaintBoundary(
+                child: SizedBox(
+                  height: 2,
+                  child: ValueListenableBuilder<double>(
+                    valueListenable: _progress,
+                    builder: (context, value, _) {
+                      if (value <= 0.001) return const SizedBox.shrink();
+                      return FractionallySizedBox(
+                        alignment: Alignment.centerLeft,
+                        widthFactor: value,
+                        child: const DecoratedBox(
+                          decoration:
+                              BoxDecoration(gradient: AppColors.gradKesari),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

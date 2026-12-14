@@ -809,8 +809,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('SJBIT Live Hub'), findsOneWidget);
-      expect(find.text('Kengeri Satellite Campus'), findsOneWidget);
+      expect(find.text('SJBIT Live Hub'), findsNothing);
+      expect(find.text('Kengeri Satellite Campus'), findsNothing);
       expect(find.text('Convocation Hall Bookings Open'), findsOneWidget);
       expect(find.text('Reserve early for December events.'), findsOneWidget);
 

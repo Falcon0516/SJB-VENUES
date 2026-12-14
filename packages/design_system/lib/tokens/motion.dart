@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// Canonical motion tokens (blueprint §16.2 & DESIGN_CONCEPT.md §9).
+/// Canonical motion tokens (UIUX §5.2 & §5.7 Realistic Motion Charter).
 @immutable
 class AppMotion extends ThemeExtension<AppMotion> {
   const AppMotion();
@@ -25,14 +25,40 @@ class AppMotion extends ThemeExtension<AppMotion> {
   Duration get staggerBase => const Duration(milliseconds: 60);
   Duration get staggerSlow => const Duration(milliseconds: 80);
 
+  // Saffron Atrium motion tokens (§5.2)
+  Duration get scrollReveal => const Duration(milliseconds: 520);
+  Duration get staggerGrid => const Duration(milliseconds: 60);
+  int get staggerGridCap => 8;
+  double get parallaxHeroFactor => 0.25;
+  double get parallaxPlateFactor => 0.12;
+  Duration get headerMorph => const Duration(milliseconds: 260);
+  Duration get sheen => const Duration(milliseconds: 900);
+  Duration get ringIdle => const Duration(seconds: 14);
+  Duration get ringDraw => const Duration(milliseconds: 500);
+  Duration get threadFill => const Duration(milliseconds: 420);
+  Duration get rippleBurst => const Duration(milliseconds: 700);
+  Duration get waveCell => const Duration(milliseconds: 12);
+  Duration get splashSunrise => const Duration(milliseconds: 1200);
+
   Curve get curveStandard => const Cubic(0.2, 0, 0, 1);
   Curve get curveDecelerate => const Cubic(0, 0, 0, 1);
   Curve get curveAccelerate => const Cubic(0.3, 0, 1, 1);
+
+  // Realistic Motion Charter (§5.7-B)
+  Curve get curveEmphasizedDecel => const Cubic(0.05, 0.70, 0.10, 1);
+  Curve get curveEmphasizedAccel => const Cubic(0.30, 0, 0.80, 0.15);
 
   SpringDescription get springSoft => const SpringDescription(
         mass: 1,
         stiffness: 220,
         damping: 26,
+      );
+
+  /// Critically damped settle spring (zeta ~= 1.01, zero visible oscillation).
+  SpringDescription get springSettle => const SpringDescription(
+        mass: 1,
+        stiffness: 300,
+        damping: 35,
       );
 
   @override
@@ -55,6 +81,10 @@ class MotionPreferences {
 
   bool get disableParallaxAndTilt => reduceMotion || lowPowerMode;
   bool get disableLoops => reduceMotion || lowPowerMode;
+  bool get disableReveal => reduceMotion;
+  bool get disableSheen => reduceMotion;
+  bool get disableHeaderScale => disableParallaxAndTilt;
+  bool get disableSplashSequence => reduceMotion;
 
   Duration effectiveDuration(Duration normal, {Duration? reduced}) {
     if (!reduceMotion) return normal;

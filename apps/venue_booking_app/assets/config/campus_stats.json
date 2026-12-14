@@ -1,0 +1,9 @@
+{
+  "note": "Administration-approved SJBIT campus statistics shown in Help & Campus Policies (UIUX §11).",
+  "stats": [
+    { "value": 25, "suffix": "+", "label": "Years of excellence" },
+    { "value": 6000, "suffix": "+", "label": "Students on campus" },
+    { "value": 350, "suffix": "+", "label": "Faculty & staff" },
+    { "value": 11000, "suffix": "+", "label": "Alumni network" }
+  ]
+}

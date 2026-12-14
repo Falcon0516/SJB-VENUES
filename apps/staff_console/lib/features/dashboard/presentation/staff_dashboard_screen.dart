@@ -11,6 +11,7 @@ import 'package:staff_console/features/dashboard/presentation/widgets/dashboard_
     deferred as analytics_row;
 import 'package:staff_console/features/requests/presentation/requests_controller.dart';
 import 'package:staff_console/features/shell/domain/staff_console_models.dart';
+import 'package:staff_console/features/shell/presentation/staff_ui_helpers.dart';
 import 'package:video_player/video_player.dart';
 
 /// Home Dashboard (F-B1):
@@ -107,7 +108,8 @@ class _StaffDashboardScreenState extends ConsumerState<StaffDashboardScreen> {
 
   void _openBroadcastCenter(BuildContext context, AuthState auth) {
     final router = GoRouter.maybeOf(context);
-    if (router != null && auth.hasPermission(PermissionCode.notificationsEdit)) {
+    if (router != null &&
+        auth.hasPermission(PermissionCode.notificationsEdit)) {
       router.go('/notifications?section=broadcast');
       return;
     }
@@ -132,7 +134,11 @@ class _StaffDashboardScreenState extends ConsumerState<StaffDashboardScreen> {
                 ),
                 child: Row(
                   children: [
-                    AppIcon(AppIcons.send, size: 18, color: ctx.colors.brassInk),
+                    AppIcon(
+                      AppIcons.send,
+                      size: 18,
+                      color: ctx.colors.brassInk,
+                    ),
                     SizedBox(width: ctx.space.xs),
                     Expanded(
                       child: Text('Broadcast & HOD SMS', style: ctx.text.h3),
@@ -160,8 +166,8 @@ class _StaffDashboardScreenState extends ConsumerState<StaffDashboardScreen> {
     final roles = auth.staffMe?.roles ?? const <String>[];
     final isPrincipal = roles.contains(StaffRoleName.principal.wireValue);
     final isSuperAdmin = roles.contains(StaffRoleName.superAdmin.wireValue);
-    final isAdmin = roles.contains(StaffRoleName.administration.wireValue) ||
-        isSuperAdmin;
+    final isAdmin =
+        roles.contains(StaffRoleName.administration.wireValue) || isSuperAdmin;
     final canBroadcast = isPrincipal ||
         isSuperAdmin ||
         auth.hasPermission(PermissionCode.notificationsEdit);
@@ -194,7 +200,7 @@ class _StaffDashboardScreenState extends ConsumerState<StaffDashboardScreen> {
             onRefresh: () =>
                 ref.read(staffDashboardProvider.notifier).refresh(),
             child: ListView(
-              padding: EdgeInsets.all(s.lg),
+              padding: EdgeInsets.all(s.md),
               children: [
                 _DashboardHeroBanner(
                   greeting:
@@ -212,12 +218,12 @@ class _StaffDashboardScreenState extends ConsumerState<StaffDashboardScreen> {
                       dashboardAsync.valueOrNull?.executiveSummaryParagraph,
                 ),
                 if (canBroadcast) ...[
-                  SizedBox(height: s.md),
+                  SizedBox(height: s.sm),
                   _BroadcastQuickActionCard(
                     onOpen: () => _openBroadcastCenter(context, auth),
                   ),
                 ],
-                SizedBox(height: s.lg),
+                SizedBox(height: s.md),
                 dashboardAsync.when(
                   loading: () => Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -287,22 +293,8 @@ class _StaffDashboardScreenState extends ConsumerState<StaffDashboardScreen> {
           : Column(
               children: [
                 for (final req in data.pendingQueue.take(4)) ...[
-                  ApprovalCard(
-                    summarySentence: req.plainEnglishSummary,
-                    dateTimeLabel: formatDateTimeRangeIst(
-                      req.startsAtUtc,
-                      req.endsAtUtc,
-                    ),
-                    guestsLabel: formatGuests(req.attendees),
-                    amountLabel: formatInrFromPaise(req.totalPayablePaise),
-                    waitingLabel: formatRelativeTime(
-                      req.createdAtUtc,
-                      pastAsWaiting: true,
-                    ),
-                    needsPrincipal: req.needsPrincipal,
-                    escalationReason: req.escalationReasons.isNotEmpty
-                        ? req.escalationReasons.first
-                        : null,
+                  _DashboardDecisionCard(
+                    booking: req,
                     onTapCard: () => widget.onOpenRequest(req.id),
                     onApprove: () {
                       final canApproveDirectly = auth.hasPermission(
@@ -463,7 +455,17 @@ class _DashboardHeroBanner extends StatelessWidget {
         children: [
           Positioned.fill(
             child: Opacity(
-              opacity: 0.92,
+              opacity: 0.16,
+              child: Image(
+                image: AppDecorAssets.navyPlasterTile.cardImage(),
+                repeat: ImageRepeat.repeat,
+                errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+              ),
+            ),
+          ),
+          Positioned.fill(
+            child: Opacity(
+              opacity: 0.85,
               child: Image.asset(
                 bannerPath,
                 fit: BoxFit.cover,
@@ -481,16 +483,26 @@ class _DashboardHeroBanner extends StatelessWidget {
                 gradient: LinearGradient(
                   colors: [
                     c.navy950.withValues(alpha: 0.95),
-                    c.navy950.withValues(alpha: 0.90),
-                    c.navy900.withValues(alpha: 0.05),
+                    c.navy950.withValues(alpha: 0.88),
+                    c.navy900.withValues(alpha: 0.12),
                   ],
-                  stops: const [0.0, 0.42, 0.55],
+                  stops: const [0.0, 0.44, 0.65],
+                ),
+              ),
+            ),
+          ),
+          const Positioned.fill(
+            child: IgnorePointer(
+              child: Opacity(
+                opacity: 0.45,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(gradient: AppColors.gradSunrise),
                 ),
               ),
             ),
           ),
           Padding(
-            padding: EdgeInsets.all(s.xl),
+            padding: EdgeInsets.all(s.lg),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 720),
               child: Column(
@@ -527,9 +539,9 @@ class _DashboardHeroBanner extends StatelessWidget {
                   if (isPrincipal &&
                       executiveSummary != null &&
                       executiveSummary!.isNotEmpty) ...[
-                    SizedBox(height: s.md),
+                    SizedBox(height: s.sm),
                     Container(
-                      padding: EdgeInsets.all(s.md),
+                      padding: EdgeInsets.all(s.sm),
                       decoration: BoxDecoration(
                         color: c.navy950.withValues(alpha: 0.55),
                         borderRadius: r.smBorder,
@@ -717,15 +729,30 @@ class _DashboardKpiStrip extends StatelessWidget {
         child: ResponsiveGrid(
           expandedColumns: 2,
           children: [
-            for (final kpi in kpis)
+            for (var i = 0; i < kpis.length; i++)
               Container(
-                padding: EdgeInsets.all(s.md),
+                clipBehavior: Clip.antiAlias,
                 decoration: BoxDecoration(
                   color: c.surface,
                   borderRadius: r.mdBorder,
                   border: Border.all(color: c.line),
                 ),
-                child: _KpiStripCellContent(kpi: kpi),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (i == 0)
+                      Container(
+                        height: 3,
+                        decoration:
+                            const BoxDecoration(gradient: AppColors.gradKesari),
+                      ),
+                    Padding(
+                      padding: EdgeInsets.all(s.md),
+                      child: _KpiStripCellContent(kpi: kpis[i]),
+                    ),
+                  ],
+                ),
               ),
           ],
         ),
@@ -735,6 +762,7 @@ class _DashboardKpiStrip extends StatelessWidget {
     return OpenSection(
       title: 'Key metrics',
       child: Container(
+        clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(
           color: c.surface,
           borderRadius: r.mdBorder,
@@ -746,13 +774,27 @@ class _DashboardKpiStrip extends StatelessWidget {
             children: [
               for (var i = 0; i < kpis.length; i++) ...[
                 Expanded(
-                  child: Padding(
-                    padding: EdgeInsets.all(s.md),
-                    child: _KpiStripCellContent(kpi: kpis[i]),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Container(
+                        height: 3,
+                        decoration: i == 0
+                            ? const BoxDecoration(
+                                gradient: AppColors.gradKesari,
+                              )
+                            : const BoxDecoration(),
+                      ),
+                      Expanded(
+                        child: Padding(
+                          padding: EdgeInsets.all(s.md),
+                          child: _KpiStripCellContent(kpi: kpis[i]),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                if (i < kpis.length - 1)
-                  Container(width: 1, color: c.line),
+                if (i < kpis.length - 1) Container(width: 1, color: c.line),
               ],
             ],
           ),
@@ -891,10 +933,20 @@ class _CalmQueueEmptyCardState extends State<_CalmQueueEmptyCard> {
                     fit: BoxFit.cover,
                     errorBuilder: (_, __, ___) => ColoredBox(
                       color: c.ivory100,
-                      child: AppIcon(
-                        AppIcons.checkCircle,
-                        size: 28,
-                        color: c.brassInk,
+                      child: Padding(
+                        padding: EdgeInsets.all(s.sm),
+                        child: Image(
+                          image: (c.isDark
+                                  ? AppDecorAssets.diyaIllustrationDark128
+                                  : AppDecorAssets.diyaIllustrationLight128)
+                              .fullImage(),
+                          fit: BoxFit.contain,
+                          errorBuilder: (_, __, ___) => AppIcon(
+                            AppIcons.diya,
+                            size: 28,
+                            color: c.brassInk,
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -935,6 +987,187 @@ class _CalmQueueEmptyCardState extends State<_CalmQueueEmptyCard> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _DashboardDecisionCard extends StatelessWidget {
+  const _DashboardDecisionCard({
+    required this.booking,
+    required this.onTapCard,
+    required this.onApprove,
+    required this.onRequestChanges,
+    required this.onReject,
+  });
+
+  final StaffConsoleBooking booking;
+  final VoidCallback onTapCard;
+  final VoidCallback onApprove;
+  final VoidCallback onRequestChanges;
+  final VoidCallback onReject;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.text;
+    final s = context.space;
+    final r = context.radii;
+    final leftBarColor = booking.needsPrincipal ? c.saffron400 : c.warning;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: r.mdBorder,
+        border: Border.all(
+          color: booking.needsPrincipal ? c.saffron400 : c.line,
+        ),
+        boxShadow: context.elevation.e1,
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTapCard,
+        child: IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(width: 3, color: leftBarColor),
+              Expanded(
+                child: Padding(
+                  padding: EdgeInsets.all(s.lg),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: s.sm,
+                        runSpacing: s.xs,
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          if (booking.needsPrincipal)
+                            const StatusPill(
+                              label: 'Needs Principal',
+                              tone: StatusTone.brass,
+                              icon: AppIcons.shieldCheck,
+                            ),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              AppIcon(
+                                AppIcons.clock,
+                                size: 14,
+                                color: c.warningInk,
+                              ),
+                              SizedBox(width: s.xxs),
+                              Text(
+                                formatRelativeTime(
+                                  booking.createdAtUtc,
+                                  pastAsWaiting: true,
+                                ),
+                                style:
+                                    t.caption.semibold.withColor(c.warningInk),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                      SizedBox(height: s.sm),
+                      Text(
+                        booking.plainEnglishSummary,
+                        style: t.h3.copyWith(fontWeight: FontWeight.w500),
+                      ),
+                      if (booking.escalationReasons.isNotEmpty) ...[
+                        SizedBox(height: s.xs),
+                        Text(
+                          booking.escalationReasons.first,
+                          style: t.caption.withColor(c.inkMuted),
+                        ),
+                      ],
+                      SizedBox(height: s.md),
+                      Wrap(
+                        spacing: s.lg,
+                        runSpacing: s.xs,
+                        children: [
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              AppIcon(
+                                AppIcons.calendar,
+                                size: 15,
+                                color: c.inkMuted,
+                              ),
+                              SizedBox(width: s.xs),
+                              Text(
+                                formatDateTimeRangeIst(
+                                  booking.startsAtUtc,
+                                  booking.endsAtUtc,
+                                ),
+                                style: t.body,
+                              ),
+                            ],
+                          ),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              AppIcon(
+                                AppIcons.users,
+                                size: 15,
+                                color: c.inkMuted,
+                              ),
+                              SizedBox(width: s.xs),
+                              Text(
+                                formatGuests(booking.attendees),
+                                style: t.body,
+                              ),
+                            ],
+                          ),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              AppIcon(
+                                AppIcons.rupee,
+                                size: 15,
+                                color: c.inkMuted,
+                              ),
+                              SizedBox(width: s.xs),
+                              Text(
+                                formatInrFromPaise(booking.totalPayablePaise),
+                                style: t.body.semibold.tabular,
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                      SizedBox(height: s.md),
+                      Divider(color: c.line, height: 1),
+                      SizedBox(height: s.md),
+                      Wrap(
+                        spacing: s.sm,
+                        runSpacing: s.sm,
+                        children: [
+                          StaffCalmApproveButton(
+                            label: 'Approve',
+                            onPressed: onApprove,
+                          ),
+                          AppSecondaryButton(
+                            label: 'Request changes',
+                            leadingIcon: AppIcons.requestChanges,
+                            onPressed: onRequestChanges,
+                          ),
+                          AppDestructiveButton(
+                            label: 'Reject',
+                            leadingIcon: AppIcons.close,
+                            onPressed: onReject,
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

@@ -7,6 +7,76 @@ import 'package:design_system/tokens/typography.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
+/// Shared gradient decoration and style helper for primary Saffron CTA buttons.
+abstract final class AppGradientButtonStyle {
+  static Gradient gradient(
+    AppColors c, {
+    bool hovered = false,
+    bool disabled = false,
+  }) {
+    if (disabled) {
+      return LinearGradient(
+        colors: [
+          c.primaryButtonFill.withValues(alpha: AppColors.disabledOpacity),
+          c.primaryButtonFill.withValues(alpha: AppColors.disabledOpacity),
+        ],
+      );
+    }
+    if (c.isDark) {
+      final alpha = hovered ? 0.96 : 0.85;
+      return LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [
+          c.saffron400.withValues(alpha: alpha),
+          c.saffron500.withValues(alpha: alpha),
+        ],
+      );
+    }
+    if (hovered) {
+      return LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [c.saffron700, c.saffron700],
+      );
+    }
+    return AppColors.gradKesariCTA;
+  }
+
+  static BoxDecoration decoration(
+    AppColors c,
+    AppRadii r, {
+    bool hovered = false,
+    bool disabled = false,
+  }) {
+    return BoxDecoration(
+      gradient: gradient(c, hovered: hovered, disabled: disabled),
+      borderRadius: r.mdBorder,
+    );
+  }
+
+  static ButtonStyle buttonStyle(
+    AppColors c,
+    AppTypography t,
+    AppSpacing s,
+    AppRadii r,
+  ) {
+    return FilledButton.styleFrom(
+      backgroundColor: c.primaryButtonFill,
+      foregroundColor: c.primaryButtonText,
+      disabledBackgroundColor:
+          c.primaryButtonFill.withValues(alpha: AppColors.disabledOpacity),
+      disabledForegroundColor:
+          c.primaryButtonText.withValues(alpha: AppColors.disabledOpacity),
+      minimumSize: Size(s.minTouchTarget, s.buttonHeight),
+      padding: EdgeInsets.symmetric(horizontal: s.lg, vertical: s.sm),
+      shape: RoundedRectangleBorder(borderRadius: r.mdBorder),
+      textStyle: t.body.semibold,
+      elevation: 0,
+    );
+  }
+}
+
 /// Builds complete Material component themes so zero generic Material look leaks through.
 abstract final class AppComponentThemes {
   static ColorScheme colorScheme(AppColors c) {
@@ -16,9 +86,9 @@ abstract final class AppComponentThemes {
       onPrimary: c.primaryButtonText,
       primaryContainer: c.navy700,
       onPrimaryContainer: c.onNavy,
-      secondary: c.brass500,
+      secondary: c.saffron400,
       onSecondary: c.navy950,
-      secondaryContainer: c.brass100,
+      secondaryContainer: c.saffron100,
       onSecondaryContainer: c.ink,
       tertiary: c.info,
       onTertiary: c.onNavy,
@@ -40,7 +110,7 @@ abstract final class AppComponentThemes {
       scrim: c.navy950,
       inverseSurface: c.navy900,
       onInverseSurface: c.onNavy,
-      inversePrimary: c.brass500,
+      inversePrimary: c.saffron400,
     );
   }
 
@@ -51,19 +121,7 @@ abstract final class AppComponentThemes {
     AppRadii r,
   ) {
     return FilledButtonThemeData(
-      style: FilledButton.styleFrom(
-        backgroundColor: c.primaryButtonFill,
-        foregroundColor: c.primaryButtonText,
-        disabledBackgroundColor:
-            c.primaryButtonFill.withValues(alpha: AppColors.disabledOpacity),
-        disabledForegroundColor:
-            c.primaryButtonText.withValues(alpha: AppColors.disabledOpacity),
-        minimumSize: Size(s.minTouchTarget, s.buttonHeight),
-        padding: EdgeInsets.symmetric(horizontal: s.lg, vertical: s.sm),
-        shape: RoundedRectangleBorder(borderRadius: r.mdBorder),
-        textStyle: t.body.semibold,
-        elevation: 0,
-      ),
+      style: AppGradientButtonStyle.buttonStyle(c, t, s, r),
     );
   }
 
@@ -75,10 +133,11 @@ abstract final class AppComponentThemes {
   ) {
     return OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
-        foregroundColor: c.ink,
+        foregroundColor: c.saffronInk,
         disabledForegroundColor:
-            c.ink.withValues(alpha: AppColors.disabledOpacity),
-        side: BorderSide(color: c.isDark ? c.lineOnDark : c.navy900),
+            c.saffronInk.withValues(alpha: AppColors.disabledOpacity),
+        overlayColor: c.saffron100.withValues(alpha: 0.6),
+        side: BorderSide(color: c.isDark ? c.saffron400 : c.saffron600),
         minimumSize: Size(s.minTouchTarget, s.buttonHeight),
         padding: EdgeInsets.symmetric(horizontal: s.lg, vertical: s.sm),
         shape: RoundedRectangleBorder(borderRadius: r.mdBorder),
@@ -95,9 +154,9 @@ abstract final class AppComponentThemes {
   ) {
     return TextButtonThemeData(
       style: TextButton.styleFrom(
-        foregroundColor: c.isDark ? c.brass500 : c.navy900,
-        disabledForegroundColor: (c.isDark ? c.brass500 : c.navy900)
-            .withValues(alpha: AppColors.disabledOpacity),
+        foregroundColor: c.royal,
+        disabledForegroundColor:
+            c.royal.withValues(alpha: AppColors.disabledOpacity),
         minimumSize: Size(s.minTouchTarget, s.minTouchTarget),
         padding: EdgeInsets.symmetric(horizontal: s.md, vertical: s.xs),
         shape: RoundedRectangleBorder(borderRadius: r.smBorder),
@@ -186,7 +245,7 @@ abstract final class AppComponentThemes {
       unselectedLabelColor: c.inkMuted,
       labelStyle: t.body.semibold,
       unselectedLabelStyle: t.body.medium,
-      indicatorColor: c.brass500,
+      indicatorColor: c.saffron400,
       indicatorSize: TabBarIndicatorSize.label,
       dividerColor: c.line,
     );
@@ -231,7 +290,7 @@ abstract final class AppComponentThemes {
     return SnackBarThemeData(
       backgroundColor: c.navy900,
       contentTextStyle: t.body.withColor(c.onNavy),
-      actionTextColor: c.brass500,
+      actionTextColor: c.saffron400,
       behavior: SnackBarBehavior.floating,
       shape: RoundedRectangleBorder(borderRadius: r.mdBorder),
       elevation: 0,
@@ -245,29 +304,29 @@ abstract final class AppComponentThemes {
           return c.inkMuted.withValues(alpha: AppColors.disabledOpacity);
         }
         if (states.contains(WidgetState.selected)) {
-          return c.ivory50;
+          return c.isDark ? c.navy950 : c.ivory50;
         }
         return c.inkMuted;
       }),
       trackColor: WidgetStateProperty.resolveWith((states) {
         if (states.contains(WidgetState.selected)) {
-          return c.isDark ? c.brass500 : c.navy900;
+          return c.isDark ? c.saffron400 : c.saffron600;
         }
         return c.ivory100;
       }),
       trackOutlineColor: WidgetStateProperty.resolveWith((states) {
         if (states.contains(WidgetState.selected)) return Colors.transparent;
-        return c.line;
+        return c.lineStrong;
       }),
     );
   }
 
   static SliderThemeData slider(AppColors c, AppTypography t) {
     return SliderThemeData(
-      activeTrackColor: c.isDark ? c.brass500 : c.navy900,
+      activeTrackColor: c.isDark ? c.saffron400 : c.saffron600,
       inactiveTrackColor: c.line,
-      thumbColor: c.brass500,
-      overlayColor: c.brass500.withValues(alpha: 0.14),
+      thumbColor: c.saffron400,
+      overlayColor: c.saffron400.withValues(alpha: 0.14),
       valueIndicatorColor: c.navy900,
       valueIndicatorTextStyle: t.caption.tabular.withColor(c.onNavy),
       trackHeight: 4,
@@ -278,7 +337,7 @@ abstract final class AppComponentThemes {
     return CheckboxThemeData(
       fillColor: WidgetStateProperty.resolveWith((states) {
         if (states.contains(WidgetState.selected)) {
-          return c.isDark ? c.brass500 : c.navy900;
+          return c.isDark ? c.saffron400 : c.saffron600;
         }
         return Colors.transparent;
       }),
@@ -292,7 +351,7 @@ abstract final class AppComponentThemes {
     return RadioThemeData(
       fillColor: WidgetStateProperty.resolveWith((states) {
         if (states.contains(WidgetState.selected)) {
-          return c.isDark ? c.brass500 : c.navy900;
+          return c.isDark ? c.saffron400 : c.saffron600;
         }
         return c.inkMuted;
       }),
@@ -312,7 +371,9 @@ abstract final class AppComponentThemes {
       headerHeadlineStyle: t.h2.withColor(c.onNavy),
       weekdayStyle: t.caption,
       dayStyle: t.body.tabular,
-      todayBorder: BorderSide(color: c.brass500),
+      rangeSelectionBackgroundColor: c.saffron100,
+      todayBorder: BorderSide(color: c.saffron500),
+      todayForegroundColor: WidgetStatePropertyAll(c.saffronInk),
       shape: RoundedRectangleBorder(borderRadius: r.lgBorder),
     );
   }

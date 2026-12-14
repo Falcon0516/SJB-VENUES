@@ -5,7 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:staff_console/features/reports_executive/domain/reports_models.dart';
 
 /// Calm bar chart with direct value labels, subtle horizontal gridlines,
-/// and restricted navy + brass palette (prompt 14 §5 & blueprint §17).
+/// sequential Saffron (`#E8590C`), Midnight Navy (`#0F2238`), and Emerald
+/// (`c.success`) M20 draw-in fills (UIUX §7.4).
 class CalmBarChart extends StatelessWidget {
   const CalmBarChart({
     required this.bars,
@@ -32,11 +33,14 @@ class CalmBarChart extends StatelessWidget {
     final c = context.colors;
     final s = context.space;
     final t = context.text;
+    final reduce = context.motionPrefs.reduceMotion;
     final maxVal = bars.fold<double>(
       1,
       (prev, b) => math.max(prev, math.max(b.value, b.secondaryValue ?? 0)),
     );
     final hasSecondary = bars.any((b) => b.secondaryValue != null);
+    final primaryColor = c.saffron500;
+    final secondaryColor = c.isDark ? c.navy700 : c.navy900;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -47,123 +51,155 @@ class CalmBarChart extends StatelessWidget {
             children: [
               if (primaryLegend != null)
                 _LegendDot(
-                  color: c.isDark ? c.brass500 : c.navy900,
+                  color: primaryColor,
                   label: primaryLegend!,
                 ),
               if (hasSecondary && secondaryLegend != null)
-                _LegendDot(color: c.brass500, label: secondaryLegend!),
+                _LegendDot(color: secondaryColor, label: secondaryLegend!),
             ],
           ),
           SizedBox(height: s.sm),
         ],
-        SizedBox(
-          height: height,
-          child: Stack(
-            children: [
-              // Subtle horizontal hairlines
-              Column(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        TweenAnimationBuilder<double>(
+          tween: Tween<double>(begin: reduce ? 1 : 0, end: 1),
+          duration: reduce ? Duration.zero : context.motion.hero,
+          curve: context.motion.curveEmphasizedDecel,
+          builder: (context, drawProgress, _) {
+            return SizedBox(
+              height: height,
+              child: Stack(
                 children: [
-                  for (var i = 0; i < 4; i++)
-                    Divider(
-                      color: c.line.withValues(alpha: 0.55),
-                      height: 1,
-                    ),
-                ],
-              ),
-              Padding(
-                padding: EdgeInsets.only(top: s.md),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    for (final b in bars)
-                      Expanded(
-                        child: Padding(
-                          padding: EdgeInsets.symmetric(horizontal: s.xs),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.end,
-                            children: [
-                              Text(
-                                b.valueLabel,
-                                style: t.caption.semibold.tabular,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              SizedBox(height: s.xxs),
-                              Expanded(
-                                child: Align(
-                                  alignment: Alignment.bottomCenter,
-                                  child: Row(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    crossAxisAlignment: CrossAxisAlignment.end,
-                                    children: [
-                                      Flexible(
-                                        child: FractionallySizedBox(
-                                          heightFactor:
-                                              (b.value / maxVal).clamp(0.06, 1.0),
-                                          child: Container(
-                                            constraints: const BoxConstraints(
-                                              maxWidth: 28,
-                                              minWidth: 10,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: c.isDark
-                                                  ? c.brass500
-                                                  : c.navy900,
-                                              borderRadius: BorderRadius.vertical(
-                                                top: Radius.circular(
-                                                  context.radii.sm,
+                  // Subtle horizontal hairlines
+                  Column(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      for (var i = 0; i < 4; i++)
+                        Divider(
+                          color: c.line.withValues(alpha: 0.55),
+                          height: 1,
+                        ),
+                    ],
+                  ),
+                  Padding(
+                    padding: EdgeInsets.only(top: s.md),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        for (var idx = 0; idx < bars.length; idx++)
+                          Expanded(
+                            child: Padding(
+                              padding: EdgeInsets.symmetric(horizontal: s.xs),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.end,
+                                children: [
+                                  Text(
+                                    bars[idx].valueLabel,
+                                    style: t.caption.semibold.tabular,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  SizedBox(height: s.xxs),
+                                  Expanded(
+                                    child: Align(
+                                      alignment: Alignment.bottomCenter,
+                                      child: Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.end,
+                                        children: [
+                                          Flexible(
+                                            child: FractionallySizedBox(
+                                              heightFactor: ((bars[idx].value /
+                                                              maxVal)
+                                                          .clamp(0.06, 1.0) *
+                                                      drawProgress)
+                                                  .clamp(0.01, 1.0),
+                                              child: Container(
+                                                constraints:
+                                                    const BoxConstraints(
+                                                  maxWidth: 28,
+                                                  minWidth: 10,
                                                 ),
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                      if (b.secondaryValue != null) ...[
-                                        SizedBox(width: s.xxs),
-                                        Flexible(
-                                          child: FractionallySizedBox(
-                                            heightFactor:
-                                                (b.secondaryValue! / maxVal)
-                                                    .clamp(0.06, 1.0),
-                                            child: Container(
-                                              constraints: const BoxConstraints(
-                                                maxWidth: 22,
-                                                minWidth: 8,
-                                              ),
-                                              decoration: BoxDecoration(
-                                                color: c.brass500,
-                                                borderRadius:
-                                                    BorderRadius.vertical(
-                                                  top: Radius.circular(
-                                                    context.radii.sm,
+                                                decoration: BoxDecoration(
+                                                  gradient: LinearGradient(
+                                                    begin: Alignment.topCenter,
+                                                    end: Alignment.bottomCenter,
+                                                    colors: [
+                                                      c.saffron400,
+                                                      primaryColor,
+                                                      c.saffron700,
+                                                    ],
+                                                  ),
+                                                  borderRadius:
+                                                      BorderRadius.vertical(
+                                                    top: Radius.circular(
+                                                      context.radii.sm,
+                                                    ),
                                                   ),
                                                 ),
                                               ),
                                             ),
                                           ),
-                                        ),
-                                      ],
-                                    ],
+                                          if (bars[idx].secondaryValue !=
+                                              null) ...[
+                                            SizedBox(width: s.xxs),
+                                            Flexible(
+                                              child: FractionallySizedBox(
+                                                heightFactor:
+                                                    ((bars[idx].secondaryValue! /
+                                                                    maxVal)
+                                                                .clamp(
+                                                              0.06,
+                                                              1.0,
+                                                            ) *
+                                                            drawProgress)
+                                                        .clamp(0.01, 1.0),
+                                                child: Container(
+                                                  constraints:
+                                                      const BoxConstraints(
+                                                    maxWidth: 22,
+                                                    minWidth: 8,
+                                                  ),
+                                                  decoration: BoxDecoration(
+                                                    color: bars[idx]
+                                                                .secondaryValue! >
+                                                            bars[idx].value
+                                                        ? c.success
+                                                        : secondaryColor,
+                                                    borderRadius:
+                                                        BorderRadius.vertical(
+                                                      top: Radius.circular(
+                                                        context.radii.sm,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                    ),
                                   ),
-                                ),
+                                  SizedBox(height: s.xs),
+                                  Text(
+                                    bars[idx].label,
+                                    style: t.caption,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ],
                               ),
-                              SizedBox(height: s.xs),
-                              Text(
-                                b.label,
-                                style: t.caption,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ],
+                            ),
                           ),
-                        ),
-                      ),
-                  ],
-                ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
-            ],
-          ),
+            );
+          },
         ),
       ],
     );

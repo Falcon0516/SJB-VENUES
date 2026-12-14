@@ -77,14 +77,13 @@ Future<void> showPaymentRefundDialog(
               }
               setDialogState(() => saving = true);
               final auth = ref.read(authControllerProvider);
-              final res = await ref
-                  .read(staffConsoleRepositoryProvider)
-                  .refundPayment(
-                    paymentId: payment.id,
-                    amountPaise: paise,
-                    reason: reasonCtrl.text.trim(),
-                    staffMe: auth.staffMe,
-                  );
+              final res =
+                  await ref.read(staffConsoleRepositoryProvider).refundPayment(
+                        paymentId: payment.id,
+                        amountPaise: paise,
+                        reason: reasonCtrl.text.trim(),
+                        staffMe: auth.staffMe,
+                      );
               if (!ctx.mounted) return;
               res.fold(
                 ok: (_) {
@@ -176,14 +175,13 @@ Future<void> showReleaseDepositDialog(
               }
               setDialogState(() => saving = true);
               final auth = ref.read(authControllerProvider);
-              final res = await ref
-                  .read(staffConsoleRepositoryProvider)
-                  .releaseDeposit(
-                    depositId: deposit.id,
-                    deductionPaise: dedPaise,
-                    notes: notesCtrl.text.trim(),
-                    staffMe: auth.staffMe,
-                  );
+              final res =
+                  await ref.read(staffConsoleRepositoryProvider).releaseDeposit(
+                        depositId: deposit.id,
+                        deductionPaise: dedPaise,
+                        notes: notesCtrl.text.trim(),
+                        staffMe: auth.staffMe,
+                      );
               if (!ctx.mounted) return;
               res.fold(
                 ok: (_) {
@@ -252,13 +250,12 @@ Future<void> showReissueInvoiceDialog(
               }
               setDialogState(() => saving = true);
               final auth = ref.read(authControllerProvider);
-              final res = await ref
-                  .read(staffConsoleRepositoryProvider)
-                  .reissueInvoice(
-                    invoiceId: invoice.id,
-                    reason: reasonCtrl.text.trim(),
-                    staffMe: auth.staffMe,
-                  );
+              final res =
+                  await ref.read(staffConsoleRepositoryProvider).reissueInvoice(
+                        invoiceId: invoice.id,
+                        reason: reasonCtrl.text.trim(),
+                        staffMe: auth.staffMe,
+                      );
               if (!ctx.mounted) return;
               res.fold(
                 ok: (_) {
@@ -437,9 +434,8 @@ class _PaymentsOverviewScreenState
         : const AsyncValue<List<StaffInvoiceRecord>>.data(
             <StaffInvoiceRecord>[],
           );
-    final reconciliationAsync = canPaymentsView
-        ? ref.watch(paymentsReconciliationProvider)
-        : null;
+    final reconciliationAsync =
+        canPaymentsView ? ref.watch(paymentsReconciliationProvider) : null;
     final bookingsAsync = auth.hasPermission(PermissionCode.bookingsView)
         ? ref.watch(requestsQueueProvider)
         : const AsyncValue<List<StaffConsoleBooking>>.data(
@@ -487,9 +483,8 @@ class _PaymentsOverviewScreenState
                     ),
                   SizedBox(height: s.lg),
                   AppTabs(
-                    tabs: PaymentsOverviewTab.values
-                        .map((e) => e.label)
-                        .toList(),
+                    tabs:
+                        PaymentsOverviewTab.values.map((e) => e.label).toList(),
                     selectedIndex: _tab.index,
                     onSelected: (index) {
                       setState(() {
@@ -642,12 +637,28 @@ class _SummaryKpis extends StatelessWidget {
       largeColumns: 4,
       spacing: s.md,
       children: [
-        KpiTile(
-          label: 'Captured payments',
-          value: formatInrFromPaise(capturedTotal),
-          icon: AppIcons.rupee,
-          deltaLabel:
-              '${payments.where((p) => p.status == PaymentStatus.captured).length} settled',
+        Container(
+          decoration: BoxDecoration(
+            borderRadius: context.radii.mdBorder,
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                height: 3,
+                decoration: const BoxDecoration(gradient: AppColors.gradKesari),
+              ),
+              KpiTile(
+                label: 'Captured payments',
+                value: formatInrFromPaise(capturedTotal),
+                icon: AppIcons.rupee,
+                deltaLabel:
+                    '${payments.where((p) => p.status == PaymentStatus.captured).length} settled',
+              ),
+            ],
+          ),
         ),
         KpiTile(
           label: 'Pending capture',
@@ -787,7 +798,8 @@ class _TransactionsSection extends StatelessWidget {
             if (filtered.isEmpty)
               const EmptyStateView(
                 title: 'No matching transactions',
-                message: 'No payment records match the current search or filter.',
+                message:
+                    'No payment records match the current search or filter.',
                 icon: AppIcons.receipt,
               )
             else if (bp == AppBreakpoint.compact)
@@ -982,7 +994,8 @@ class _TransactionsSection extends StatelessWidget {
                   ],
                 ),
                 footer: PaginationFooter(
-                  showingLabel: 'Showing ${start + 1}–$end of ${filtered.length}',
+                  showingLabel:
+                      'Showing ${start + 1}–$end of ${filtered.length}',
                   hasPrevious: page > 0,
                   hasNext: end < filtered.length,
                   onPrevious: page > 0 ? () => onPageChanged(page - 1) : null,
@@ -998,8 +1011,7 @@ class _TransactionsSection extends StatelessWidget {
   }
 
   bool _isPendingGatewayRefund(StaffPaymentRecord row) =>
-      row.status == PaymentStatus.captured &&
-      pendingRefundIds.contains(row.id);
+      row.status == PaymentStatus.captured && pendingRefundIds.contains(row.id);
 
   StatusPill _buildRowStatusPill(StaffPaymentRecord row) {
     final pendingRefund = _isPendingGatewayRefund(row);
@@ -1007,9 +1019,7 @@ class _TransactionsSection extends StatelessWidget {
       label: pendingRefund
           ? 'Processing at gateway'
           : _paymentStatusLabel(row.status),
-      tone: pendingRefund
-          ? StatusTone.warning
-          : _paymentStatusTone(row.status),
+      tone: pendingRefund ? StatusTone.warning : _paymentStatusTone(row.status),
     );
   }
 
@@ -1146,19 +1156,19 @@ class _PendingPaymentsSection extends StatelessWidget {
             )
             .toList();
 
-    final awaitingBookings =
-        (bookingsAsync.valueOrNull ?? const <StaffConsoleBooking>[])
-            .where((b) => b.status == BookingStatus.approved)
-            .toList()
-          ..sort((a, b) {
-            final da = a.paymentDeadlineUtc ??
-                a.decidedAtUtc?.add(Duration(hours: a.paymentDeadlineHours)) ??
-                a.startsAtUtc;
-            final db = b.paymentDeadlineUtc ??
-                b.decidedAtUtc?.add(Duration(hours: b.paymentDeadlineHours)) ??
-                b.startsAtUtc;
-            return da.compareTo(db);
-          });
+    final awaitingBookings = (bookingsAsync.valueOrNull ??
+            const <StaffConsoleBooking>[])
+        .where((b) => b.status == BookingStatus.approved)
+        .toList()
+      ..sort((a, b) {
+        final da = a.paymentDeadlineUtc ??
+            a.decidedAtUtc?.add(Duration(hours: a.paymentDeadlineHours)) ??
+            a.startsAtUtc;
+        final db = b.paymentDeadlineUtc ??
+            b.decidedAtUtc?.add(Duration(hours: b.paymentDeadlineHours)) ??
+            b.startsAtUtc;
+        return da.compareTo(db);
+      });
 
     if (pendingTx.isEmpty && awaitingBookings.isEmpty) {
       return const EmptyStateView(
@@ -1391,62 +1401,65 @@ class _PendingBookingCard extends StatelessWidget {
       borderRadius: context.radii.mdBorder,
       child: LinenCard(
         child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: s.sm,
+                    runSpacing: s.xs,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        booking.referenceCode,
+                        style: t.body.semibold.tabular,
+                      ),
+                      StatusPill(
+                        label: remaining.isNegative
+                            ? 'Payment deadline passed'
+                            : 'Due in ${formatDuration(remaining)}',
+                        tone: remaining.isNegative
+                            ? StatusTone.danger
+                            : (urgent ? StatusTone.warning : StatusTone.brass),
+                        icon: AppIcons.clock,
+                      ),
+                    ],
+                  ),
+                  SizedBox(height: s.xs),
+                  Text(booking.eventName, style: t.h3),
+                  Text(
+                    '${booking.venueName} · ${booking.organisationName}',
+                    style: t.body.withColor(c.inkMuted),
+                  ),
+                  SizedBox(height: s.xxs),
+                  Text(
+                    'Deadline: ${formatDateIst(deadline, includeYear: true)} ${formatTimeIst(deadline)}',
+                    style: t.caption.withColor(c.inkMuted),
+                  ),
+                ],
+              ),
+            ),
+            SizedBox(width: s.md),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                Wrap(
-                  spacing: s.sm,
-                  runSpacing: s.xs,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Text(booking.referenceCode, style: t.body.semibold.tabular),
-                    StatusPill(
-                      label: remaining.isNegative
-                          ? 'Payment deadline passed'
-                          : 'Due in ${formatDuration(remaining)}',
-                      tone: remaining.isNegative
-                          ? StatusTone.danger
-                          : (urgent ? StatusTone.warning : StatusTone.brass),
-                      icon: AppIcons.clock,
-                    ),
-                  ],
-                ),
-                SizedBox(height: s.xs),
-                Text(booking.eventName, style: t.h3),
                 Text(
-                  '${booking.venueName} · ${booking.organisationName}',
-                  style: t.body.withColor(c.inkMuted),
+                  formatInrFromPaise(booking.totalPayablePaise),
+                  style: t.h3.tabular,
                 ),
-                SizedBox(height: s.xxs),
-                Text(
-                  'Deadline: ${formatDateIst(deadline, includeYear: true)} ${formatTimeIst(deadline)}',
-                  style: t.caption.withColor(c.inkMuted),
-                ),
+                if (onOpen != null) ...[
+                  SizedBox(height: s.xs),
+                  AppSecondaryButton(
+                    label: 'Inspect booking',
+                    onPressed: onOpen,
+                  ),
+                ],
               ],
             ),
-          ),
-          SizedBox(width: s.md),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                formatInrFromPaise(booking.totalPayablePaise),
-                style: t.h3.tabular,
-              ),
-                if (onOpen != null) ...[
-                SizedBox(height: s.xs),
-                AppSecondaryButton(
-                  label: 'Inspect booking',
-                  onPressed: onOpen,
-                ),
-              ],
-            ],
-          ),
-        ],
+          ],
+        ),
       ),
-    ),
     );
   }
 }
@@ -1515,12 +1528,14 @@ class _DepositsDueSection extends StatelessWidget {
                               ),
                             ),
                             StatusPill(
-                              label: dep.isDue && dep.status == DepositStatus.held
-                                  ? 'Due for release'
-                                  : _depositStatusLabel(dep.status),
-                              tone: dep.isDue && dep.status == DepositStatus.held
-                                  ? StatusTone.warning
-                                  : _depositStatusTone(dep.status),
+                              label:
+                                  dep.isDue && dep.status == DepositStatus.held
+                                      ? 'Due for release'
+                                      : _depositStatusLabel(dep.status),
+                              tone:
+                                  dep.isDue && dep.status == DepositStatus.held
+                                      ? StatusTone.warning
+                                      : _depositStatusTone(dep.status),
                             ),
                           ],
                         ),
@@ -1811,7 +1826,8 @@ class _InvoicesSection extends StatelessWidget {
                             AppSecondaryButton(
                               label: 'View PDF',
                               leadingIcon: AppIcons.download,
-                              onPressed: () => _openInvoicePreview(context, inv),
+                              onPressed: () =>
+                                  _openInvoicePreview(context, inv),
                             ),
                           ],
                         ),
@@ -2214,9 +2230,7 @@ class _KeyValueRow extends StatelessWidget {
             flex: 2,
             child: Text(
               label,
-              style: emphasize
-                  ? t.body.semibold
-                  : t.body.withColor(c.inkMuted),
+              style: emphasize ? t.body.semibold : t.body.withColor(c.inkMuted),
             ),
           ),
           SizedBox(width: context.space.sm),
@@ -2285,7 +2299,9 @@ StatusTone _paymentStatusTone(PaymentStatus status) => switch (status) {
       PaymentStatus.captured => StatusTone.success,
       PaymentStatus.created || PaymentStatus.authorized => StatusTone.warning,
       PaymentStatus.failed => StatusTone.danger,
-      PaymentStatus.refunded || PaymentStatus.partiallyRefunded => StatusTone.info,
+      PaymentStatus.refunded ||
+      PaymentStatus.partiallyRefunded =>
+        StatusTone.info,
     };
 
 String _depositStatusLabel(DepositStatus status) => switch (status) {

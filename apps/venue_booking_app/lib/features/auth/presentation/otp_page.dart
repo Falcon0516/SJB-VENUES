@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:venue_booking_app/features/auth/data/renter_auth_repository.dart';
 import 'package:venue_booking_app/features/auth/domain/auth_models.dart';
+import 'package:venue_booking_app/features/auth/presentation/widgets/saffron_auth_shell.dart';
 
 class OtpVerificationPage extends ConsumerStatefulWidget {
   const OtpVerificationPage({
@@ -91,80 +92,46 @@ class _OtpVerificationPageState extends ConsumerState<OtpVerificationPage> {
     final t = context.text;
     final env = ref.watch(appEnvProvider);
     final actionState = ref.watch(renterAuthControllerProvider);
-    final displayTarget = widget.identifier.isEmpty
-        ? 'your contact'
-        : widget.identifier;
+    final displayTarget =
+        widget.identifier.isEmpty ? 'your contact' : widget.identifier;
 
-    return Scaffold(
-      backgroundColor: c.surface,
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: EdgeInsets.all(s.lg),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 440),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: AppIconButton(
-                      icon: AppIcons.back,
-                      tooltip: 'Back',
-                      onPressed: () =>
-                          context.canPop() ? context.pop() : context.go('/login'),
-                    ),
-                  ),
-                  SizedBox(height: s.md),
-                  Text('Verify your code', style: t.h1),
-                  SizedBox(height: s.xs),
-                  Text(
-                    'Enter the 6-digit code sent to $displayTarget.',
-                    style: t.body.withColor(c.inkMuted),
-                  ),
-                  SizedBox(height: s.lg),
-                  LinenCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        AppOtpInput(
-                          errorText: _errorText,
-                          onChanged: (v) {
-                            _code = v;
-                            if (_errorText != null && v.length < 6) {
-                              setState(() => _errorText = null);
-                            }
-                          },
-                          onCompleted: (code) {
-                            _code = code;
-                            _verify(code);
-                          },
-                          onResend: _resend,
-                        ),
-                        if (env.useFakeApi && env.isLocal) ...[
-                          SizedBox(height: s.sm),
-                          Text(
-                            'Local dev mode: use 123456',
-                            style: t.caption.withColor(c.brassInk),
-                          ),
-                        ],
-                        SizedBox(height: s.lg),
-                        AppPrimaryButton(
-                          label: 'Verify and continue',
-                          expanded: true,
-                          isLoading: actionState.isBusy,
-                          onPressed: actionState.isBusy
-                              ? null
-                              : () => _verify(_code),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
+    return SaffronAuthShell(
+      title: 'Verify your code',
+      subtitle: 'Enter the 6-digit code sent to $displayTarget.',
+      backTooltip: 'Back',
+      onBack: () => context.canPop() ? context.pop() : context.go('/login'),
+      cardChild: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          AppOtpInput(
+            errorText: _errorText,
+            onChanged: (v) {
+              _code = v;
+              if (_errorText != null && v.length < 6) {
+                setState(() => _errorText = null);
+              }
+            },
+            onCompleted: (code) {
+              _code = code;
+              _verify(code);
+            },
+            onResend: _resend,
           ),
-        ),
+          if (env.useFakeApi && env.isLocal) ...[
+            SizedBox(height: s.sm),
+            Text(
+              'Local dev mode: use 123456',
+              style: t.caption.withColor(c.brassInk),
+            ),
+          ],
+          SizedBox(height: s.lg),
+          AppPrimaryButton(
+            label: 'Verify and continue',
+            expanded: true,
+            isLoading: actionState.isBusy,
+            onPressed: actionState.isBusy ? null : () => _verify(_code),
+          ),
+        ],
       ),
     );
   }

@@ -23,8 +23,8 @@ enum MobileCompanionTab {
   final AppIcons icon;
 }
 
-final staffNotificationsProvider =
-    AsyncNotifierProvider<StaffNotificationsNotifier, List<StaffNotificationItem>>(
+final staffNotificationsProvider = AsyncNotifierProvider<
+    StaffNotificationsNotifier, List<StaffNotificationItem>>(
   StaffNotificationsNotifier.new,
 );
 
@@ -200,6 +200,18 @@ class _MobileCompanionScreenState extends ConsumerState<MobileCompanionScreen> {
                             _tab == item
                                 ? (c.isDark ? c.brass500 : c.navy900)
                                 : c.inkMuted,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        AnimatedContainer(
+                          duration: context.motionPrefs.reduceMotion
+                              ? Duration.zero
+                              : context.motion.fast,
+                          width: _tab == item ? 4 : 0,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: c.saffron400,
+                            shape: BoxShape.circle,
                           ),
                         ),
                       ],
@@ -409,7 +421,8 @@ class _MobileApprovalsTab extends ConsumerWidget {
                       alignment: Alignment.centerLeft,
                       child: Text(
                         'Approve',
-                        style: context.text.body.semibold.withColor(c.successInk),
+                        style:
+                            context.text.body.semibold.withColor(c.successInk),
                       ),
                     ),
                     secondaryBackground: Container(
@@ -421,7 +434,8 @@ class _MobileApprovalsTab extends ConsumerWidget {
                       alignment: Alignment.centerRight,
                       child: Text(
                         'Reject',
-                        style: context.text.body.semibold.withColor(c.dangerInk),
+                        style:
+                            context.text.body.semibold.withColor(c.dangerInk),
                       ),
                     ),
                     child: Column(
@@ -580,12 +594,12 @@ class _MobileTodayTabState extends ConsumerState<_MobileTodayTab> {
                   Container(
                     padding: EdgeInsets.all(s.md),
                     decoration: BoxDecoration(
-                      color: _verifyResult!.valid
-                          ? c.successSoft
-                          : c.dangerSoft,
+                      color:
+                          _verifyResult!.valid ? c.successSoft : c.dangerSoft,
                       borderRadius: context.radii.smBorder,
                       border: Border.all(
-                        color: _verifyResult!.valid ? c.successInk : c.dangerInk,
+                        color:
+                            _verifyResult!.valid ? c.successInk : c.dangerInk,
                       ),
                     ),
                     child: Column(
@@ -687,7 +701,8 @@ class _MobileTodayTabState extends ConsumerState<_MobileTodayTab> {
                                   ),
                                   style: t.body.tabular,
                                 ),
-                                if (ev.notes != null && ev.notes!.isNotEmpty) ...[
+                                if (ev.notes != null &&
+                                    ev.notes!.isNotEmpty) ...[
                                   SizedBox(height: s.sm),
                                   Text(ev.notes!, style: t.caption),
                                 ],

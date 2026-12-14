@@ -1,4 +1,5 @@
 import 'package:design_system/components/data_gauges.dart';
+import 'package:design_system/motion/draw_rule.dart';
 import 'package:design_system/theme/app_theme.dart';
 import 'package:design_system/tokens/typography.dart';
 import 'package:flutter/material.dart';
@@ -63,18 +64,24 @@ class PageHeader extends StatelessWidget {
   }
 }
 
-/// Section header with Fraunces title and optional right-hand link/action.
+/// Section header with royal Fraunces serif heading, optional `DrawRule` accent, and right-hand link/action.
 class SectionHeader extends StatelessWidget {
   const SectionHeader({
     required this.title,
     this.subtitle,
     this.trailing,
+    this.showRule = true,
+    this.showOrnaments = false,
+    this.animateRule = true,
     super.key,
   });
 
   final String title;
   final String? subtitle;
   final Widget? trailing;
+  final bool showRule;
+  final bool showOrnaments;
+  final bool animateRule;
 
   @override
   Widget build(BuildContext context) {
@@ -82,23 +89,37 @@ class SectionHeader extends StatelessWidget {
     final t = context.text;
     final s = context.space;
 
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.baseline,
-      textBaseline: TextBaseline.alphabetic,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
       children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(title, style: t.h2),
-              if (subtitle != null) ...[
-                SizedBox(height: s.xxs),
-                Text(subtitle!, style: t.body.withColor(c.inkMuted)),
-              ],
-            ],
-          ),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: t.h2.withColor(c.royal)),
+                  if (subtitle != null) ...[
+                    SizedBox(height: s.xxs),
+                    Text(subtitle!, style: t.body.withColor(c.inkMuted)),
+                  ],
+                ],
+              ),
+            ),
+            if (trailing != null) trailing!,
+          ],
         ),
-        if (trailing != null) trailing!,
+        if (showRule) ...[
+          SizedBox(height: s.xs),
+          DrawRule(
+            width: showOrnaments ? 96 : 72,
+            showOrnaments: showOrnaments,
+            animate: animateRule,
+          ),
+        ],
       ],
     );
   }

@@ -139,6 +139,56 @@ abstract final class AppDecorAssets {
     cardPath: 'assets/decor/overlays/window_grid_light@card.webp',
   );
 
+  // Saffron Atrium backdrops, tiles, and illustrations (G01–G07)
+  static const AppDecorAsset atriumDawnLandscape = AppDecorAsset(
+    fullPath: 'assets/decor/atrium/G01_atrium_dawn_16x9.webp',
+    cardPath: 'assets/decor/atrium/G01_atrium_dawn_16x9.webp',
+  );
+  static const AppDecorAsset atriumDawnPortrait = AppDecorAsset(
+    fullPath: 'assets/decor/atrium/G02_atrium_dawn_9x16.webp',
+    cardPath: 'assets/decor/atrium/G02_atrium_dawn_9x16.webp',
+  );
+  static const AppDecorAsset jaliLightTile = AppDecorAsset(
+    fullPath: 'assets/decor/atrium/G03_jali_light_tile_1024.webp',
+    cardPath: 'assets/decor/atrium/G03_jali_light_tile_1024.webp',
+  );
+  static const AppDecorAsset navyPlasterTile = AppDecorAsset(
+    fullPath: 'assets/decor/atrium/G04_navy_plaster_tile_1024.webp',
+    cardPath: 'assets/decor/atrium/G04_navy_plaster_tile_1024.webp',
+  );
+  static const AppDecorAsset saffronSatinTile = AppDecorAsset(
+    fullPath: 'assets/decor/atrium/G05_saffron_satin_tile_1024.webp',
+    cardPath: 'assets/decor/atrium/G05_saffron_satin_tile_1024.webp',
+  );
+  static const AppDecorAsset diyaIllustrationLight128 = AppDecorAsset(
+    fullPath: 'assets/decor/atrium/G06_diya_line_128.png',
+    cardPath: 'assets/decor/atrium/G06_diya_line_128.png',
+  );
+  static const AppDecorAsset diyaIllustrationLight512 = AppDecorAsset(
+    fullPath: 'assets/decor/atrium/G06_diya_line_512.png',
+    cardPath: 'assets/decor/atrium/G06_diya_line_512.png',
+  );
+  static const AppDecorAsset diyaIllustrationDark128 = AppDecorAsset(
+    fullPath: 'assets/decor/atrium/G06_diya_line_dark_128.png',
+    cardPath: 'assets/decor/atrium/G06_diya_line_dark_128.png',
+  );
+  static const AppDecorAsset diyaIllustrationDark512 = AppDecorAsset(
+    fullPath: 'assets/decor/atrium/G06_diya_line_dark_512.png',
+    cardPath: 'assets/decor/atrium/G06_diya_line_dark_512.png',
+  );
+  static const AppDecorAsset archPlateA = AppDecorAsset(
+    fullPath: 'assets/decor/atrium/G07_arch_plate_a.webp',
+    cardPath: 'assets/decor/atrium/G07_arch_plate_a.webp',
+  );
+  static const AppDecorAsset archPlateB = AppDecorAsset(
+    fullPath: 'assets/decor/atrium/G07_arch_plate_b.webp',
+    cardPath: 'assets/decor/atrium/G07_arch_plate_b.webp',
+  );
+  static const AppDecorAsset archPlateC = AppDecorAsset(
+    fullPath: 'assets/decor/atrium/G07_arch_plate_c.webp',
+    cardPath: 'assets/decor/atrium/G07_arch_plate_c.webp',
+  );
+
   static const int defaultSplashFrameCount = 120;
 
   static String splashPortraitFramePath(

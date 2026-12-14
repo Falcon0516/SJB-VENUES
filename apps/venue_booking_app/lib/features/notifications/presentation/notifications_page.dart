@@ -121,7 +121,8 @@ class NotificationsPage extends ConsumerWidget {
               bottom: false,
               child: Center(
                 child: ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: s.renterContentMaxWidth),
+                  constraints:
+                      BoxConstraints(maxWidth: s.renterContentMaxWidth),
                   child: AppPullToRefreshIndicator(
                     onRefresh: controller.loadAll,
                     child: ListView(
@@ -205,12 +206,18 @@ class NotificationsPage extends ConsumerWidget {
                               title: entry.key,
                               showTopRule: entry.key != grouped.keys.first,
                               child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
+                                  const Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: DrawRule(width: 64),
+                                  ),
+                                  SizedBox(height: s.sm),
                                   for (final item in entry.value) ...[
                                     Material(
                                       color: item.isRead
                                           ? c.surface
-                                          : c.ivory100,
+                                          : c.saffron100,
                                       borderRadius: r.mdBorder,
                                       child: InkWell(
                                         borderRadius: r.mdBorder,
@@ -219,128 +226,171 @@ class NotificationsPage extends ConsumerWidget {
                                           final bookingId = item.bookingId;
                                           if (bookingId == null) return;
                                           if (item.event ==
-                                              NotificationEvent.approvedPayNow) {
+                                              NotificationEvent
+                                                  .approvedPayNow) {
                                             onOpenPayment(bookingId);
                                           } else {
                                             onOpenBooking(bookingId);
                                           }
                                         },
                                         child: Container(
-                                          padding: EdgeInsets.all(s.md),
                                           decoration: BoxDecoration(
                                             borderRadius: r.mdBorder,
                                             border: Border.all(
                                               color: item.isRead
                                                   ? c.line
-                                                  : c.brass500,
+                                                  : c.saffron400,
                                             ),
                                           ),
-                                          child: Row(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Container(
-                                                width: 40,
-                                                height: 40,
-                                                decoration: BoxDecoration(
-                                                  color: item.isRead
-                                                      ? c.ivory100
-                                                      : c.navy900,
-                                                  borderRadius: r.smBorder,
-                                                ),
-                                                child: Center(
-                                                  child: AppIcon(
-                                                    _iconForEvent(item.event),
-                                                    size: 18,
-                                                    color: item.isRead
-                                                        ? c.navy900
-                                                        : c.brass500,
+                                          clipBehavior: Clip.antiAlias,
+                                          child: IntrinsicHeight(
+                                            child: Row(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.stretch,
+                                              children: [
+                                                if (!item.isRead)
+                                                  Container(
+                                                    width: 3,
+                                                    color: c.saffron400,
+                                                  ),
+                                                Expanded(
+                                                  child: Padding(
+                                                    padding:
+                                                        EdgeInsets.all(s.md),
+                                                    child: Row(
+                                                      crossAxisAlignment:
+                                                          CrossAxisAlignment
+                                                              .start,
+                                                      children: [
+                                                        Container(
+                                                          width: 40,
+                                                          height: 40,
+                                                          decoration:
+                                                              BoxDecoration(
+                                                            color: item.isRead
+                                                                ? c.ivory100
+                                                                : c.navy900,
+                                                            borderRadius:
+                                                                r.smBorder,
+                                                          ),
+                                                          child: Center(
+                                                            child: AppIcon(
+                                                              _iconForEvent(
+                                                                item.event,
+                                                              ),
+                                                              size: 18,
+                                                              color: item.isRead
+                                                                  ? (c.isDark
+                                                                      ? c.saffron400
+                                                                      : c.navy900)
+                                                                  : c.saffron400,
+                                                            ),
+                                                          ),
+                                                        ),
+                                                        SizedBox(width: s.md),
+                                                        Expanded(
+                                                          child: Column(
+                                                            crossAxisAlignment:
+                                                                CrossAxisAlignment
+                                                                    .start,
+                                                            children: [
+                                                              Row(
+                                                                children: [
+                                                                  if (!item
+                                                                      .isRead) ...[
+                                                                    Container(
+                                                                      width: 7,
+                                                                      height: 7,
+                                                                      margin: EdgeInsets
+                                                                          .only(
+                                                                        right: s
+                                                                            .xs,
+                                                                      ),
+                                                                      decoration:
+                                                                          BoxDecoration(
+                                                                        color: c
+                                                                            .saffron400,
+                                                                        shape: BoxShape
+                                                                            .circle,
+                                                                      ),
+                                                                    ),
+                                                                  ],
+                                                                  Expanded(
+                                                                    child: Text(
+                                                                      item.title
+                                                                              .isNotEmpty
+                                                                          ? item
+                                                                              .title
+                                                                          : _fallbackTitleForEvent(
+                                                                              item,
+                                                                            ),
+                                                                      style: item.isRead
+                                                                          ? t.body
+                                                                              .semibold
+                                                                          : t.bodyLarge
+                                                                              .semibold,
+                                                                    ),
+                                                                  ),
+                                                                ],
+                                                              ),
+                                                              SizedBox(
+                                                                height: s.xxs,
+                                                              ),
+                                                              Text(
+                                                                item.body,
+                                                                style: t.body
+                                                                    .withColor(
+                                                                  c.inkMuted,
+                                                                ),
+                                                              ),
+                                                              SizedBox(
+                                                                height: s.xs,
+                                                              ),
+                                                              Row(
+                                                                children: [
+                                                                  Text(
+                                                                    formatRelativeTime(
+                                                                      item.createdAtUtc,
+                                                                    ),
+                                                                    style: t
+                                                                        .caption,
+                                                                  ),
+                                                                  if (item.bookingReference !=
+                                                                      null) ...[
+                                                                    SizedBox(
+                                                                      width:
+                                                                          s.sm,
+                                                                    ),
+                                                                    Text(
+                                                                      item.bookingReference!,
+                                                                      style: t
+                                                                          .caption
+                                                                          .semibold
+                                                                          .tabular
+                                                                          .withColor(
+                                                                        c.saffronInk,
+                                                                      ),
+                                                                    ),
+                                                                  ],
+                                                                ],
+                                                              ),
+                                                            ],
+                                                          ),
+                                                        ),
+                                                        if (item.bookingId !=
+                                                            null)
+                                                          AppIcon(
+                                                            AppIcons
+                                                                .chevronRight,
+                                                            size: 18,
+                                                            color: c.inkMuted,
+                                                          ),
+                                                      ],
+                                                    ),
                                                   ),
                                                 ),
-                                              ),
-                                              SizedBox(width: s.md),
-                                              Expanded(
-                                                child: Column(
-                                                  crossAxisAlignment:
-                                                      CrossAxisAlignment.start,
-                                                  children: [
-                                                    Row(
-                                                      children: [
-                                                        if (!item.isRead) ...[
-                                                          Container(
-                                                            width: 7,
-                                                            height: 7,
-                                                            margin:
-                                                                EdgeInsets.only(
-                                                              right: s.xs,
-                                                            ),
-                                                            decoration:
-                                                                BoxDecoration(
-                                                              color: c.brass500,
-                                                              shape: BoxShape
-                                                                  .circle,
-                                                            ),
-                                                          ),
-                                                        ],
-                                                        Expanded(
-                                                          child: Text(
-                                                            item.title
-                                                                    .isNotEmpty
-                                                                ? item.title
-                                                                : _fallbackTitleForEvent(
-                                                                    item,
-                                                                  ),
-                                                            style: item.isRead
-                                                                ? t.body
-                                                                    .semibold
-                                                                : t.bodyLarge
-                                                                    .semibold,
-                                                          ),
-                                                        ),
-                                                      ],
-                                                    ),
-                                                    SizedBox(height: s.xxs),
-                                                    Text(
-                                                      item.body,
-                                                      style: t.body.withColor(
-                                                        c.inkMuted,
-                                                      ),
-                                                    ),
-                                                    SizedBox(height: s.xs),
-                                                    Row(
-                                                      children: [
-                                                        Text(
-                                                          formatRelativeTime(
-                                                            item.createdAtUtc,
-                                                          ),
-                                                          style: t.caption,
-                                                        ),
-                                                        if (item
-                                                                .bookingReference !=
-                                                            null) ...[
-                                                          SizedBox(width: s.sm),
-                                                          Text(
-                                                            item.bookingReference!,
-                                                            style: t.caption
-                                                                .semibold
-                                                                .tabular
-                                                                .withColor(
-                                                                  c.brass500,
-                                                                ),
-                                                          ),
-                                                        ],
-                                                      ],
-                                                    ),
-                                                  ],
-                                                ),
-                                              ),
-                                              if (item.bookingId != null)
-                                                AppIcon(
-                                                  AppIcons.chevronRight,
-                                                  size: 18,
-                                                  color: c.inkMuted,
-                                                ),
-                                            ],
+                                              ],
+                                            ),
                                           ),
                                         ),
                                       ),

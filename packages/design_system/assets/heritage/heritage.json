@@ -1,0 +1,110 @@
+{
+  "_note": "v3. FULL variant = supplied banner artwork (banner{}). Slot order is FIXED, reading order of the artwork: heritage_1 (left column, top) -> heritage_2 (left column, bottom) -> heritage_3 (right column, top) -> college_emblem (right column, bottom). Never reorder or mirror. Compact/Mini/Heritage-sheet use the separate medallion images below.",
+  "provisional": true,
+  "provisional_scope": "medallions only. The banner artwork is owner-supplied and final. Medallions are 234-250 px crops: dev/preview only, replace with originals in final/ (same keys) before release.",
+  "order": [
+    "heritage_1",
+    "heritage_2",
+    "heritage_3",
+    "college_emblem"
+  ],
+  "banner": {
+    "status": "final",
+    "layout": "2+2 columns flanking centred text (see UIUX.md section 4.8)",
+    "surface": {
+      "light": "#FFF8F0",
+      "dark": "#0F2238"
+    },
+    "variants": {
+      "desktop": {
+        "light": {
+          "file": "banner/heritage_laptop_light.webp",
+          "master": "banner/heritage_laptop_light.png",
+          "size": [
+            2880,
+            560
+          ]
+        },
+        "dark": {
+          "file": "banner/heritage_laptop_dark.webp",
+          "master": "banner/heritage_laptop_dark.png",
+          "size": [
+            2880,
+            560
+          ]
+        }
+      },
+      "mobile": {
+        "light": {
+          "file": "banner/heritage_mobile_light.webp",
+          "master": "banner/heritage_mobile_light.png",
+          "size": [
+            1170,
+            450
+          ]
+        },
+        "dark": {
+          "file": "banner/heritage_mobile_dark.webp",
+          "master": "banner/heritage_mobile_dark.png",
+          "size": [
+            1170,
+            450
+          ]
+        }
+      }
+    },
+    "desktop_min_container_width": 720,
+    "semanticLabel": "SJB Institute of Technology, Sri Adichunchanagiri Shikshana Trust, Kengeri, Bengaluru 560 060. Jai Sri Gurudev."
+  },
+  "slots": [
+    {
+      "id": "heritage_1",
+      "file": "provisional/heritage_1.webp",
+      "final_file": "final/heritage_1.webp",
+      "position_in_banner": "left column, top",
+      "name": "TODO_CONFIRM_WITH_ADMIN",
+      "designation": "TODO",
+      "name_kn": "TODO",
+      "semanticLabel": "Portrait 1",
+      "focal": [
+        0.5,
+        0.35
+      ]
+    },
+    {
+      "id": "heritage_2",
+      "file": "provisional/heritage_2.webp",
+      "final_file": "final/heritage_2.webp",
+      "position_in_banner": "left column, bottom",
+      "name": "TODO_CONFIRM_WITH_ADMIN",
+      "designation": "TODO",
+      "name_kn": "TODO",
+      "semanticLabel": "Portrait 2",
+      "focal": [
+        0.5,
+        0.35
+      ]
+    },
+    {
+      "id": "heritage_3",
+      "file": "provisional/heritage_3.webp",
+      "final_file": "final/heritage_3.webp",
+      "position_in_banner": "right column, top",
+      "name": "TODO_CONFIRM_WITH_ADMIN",
+      "designation": "TODO",
+      "name_kn": "TODO",
+      "semanticLabel": "Portrait 3",
+      "focal": [
+        0.5,
+        0.35
+      ]
+    }
+  ],
+  "emblem": {
+    "id": "college_emblem",
+    "file": "provisional/college_emblem.webp",
+    "final_file": "final/college_emblem.svg",
+    "position_in_banner": "right column, bottom",
+    "semanticLabel": "SJB Institute of Technology emblem"
+  }
+}

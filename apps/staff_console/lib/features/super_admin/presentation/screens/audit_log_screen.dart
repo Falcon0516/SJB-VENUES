@@ -33,7 +33,8 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen> {
       isScrollControlled: true,
       builder: (_) => AppBottomSheet(
         title: item.action,
-        subtitle: '${item.actorLabel} (${item.actorRole}) · ${item.createdAtLabel}',
+        subtitle:
+            '${item.actorLabel} (${item.actorRole}) · ${item.createdAtLabel}',
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -157,39 +158,63 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen> {
             StaffAsyncView<List<AuditLogItem>>(
               value: asyncLogs,
               onRetry: () => ref.invalidate(auditLogsProvider(filter)),
-              data: (logs) => StaffDataTable<AuditLogItem>(
-                rows: logs,
-                onRowOpen: (item) => _openDiffDrawer(context, item),
-                columns: [
-                  StaffTableColumn<AuditLogItem>(
-                    label: 'When',
-                    cellBuilder: (_, r) =>
-                        Text(r.createdAtLabel, style: context.text.caption),
-                  ),
-                  StaffTableColumn<AuditLogItem>(
-                    label: 'Who',
-                    cellBuilder: (_, r) => Text(
-                      '${r.actorLabel} (${r.actorRole})',
-                      style: context.text.body.semibold,
+              data: (logs) => Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (logs.isNotEmpty) ...[
+                    SummaryCard(
+                      overline: 'Recent trail',
+                      title: 'Latest governance milestones',
+                      child: TimelineProgress(
+                        steps: [
+                          for (var i = 0; i < logs.take(4).length; i++)
+                            TimelineStepData(
+                              title: logs[i].summary,
+                              subtitle:
+                                  '${logs[i].actorLabel} (${logs[i].actorRole}) · ${logs[i].entity}',
+                              timestamp: logs[i].createdAtLabel,
+                              status: TimelineStepStatus.completed,
+                            ),
+                        ],
+                      ),
                     ),
-                  ),
-                  StaffTableColumn<AuditLogItem>(
-                    label: 'What happened',
-                    flex: 2,
-                    cellBuilder: (_, r) =>
-                        Text(r.summary, style: context.text.body),
-                  ),
-                  StaffTableColumn<AuditLogItem>(
-                    label: 'Entity',
-                    cellBuilder: (_, r) => StatusPill(
-                      label: r.entity,
-                      tone: StatusTone.neutral,
+                    SizedBox(height: s.md),
+                  ],
+                  StaffDataTable<AuditLogItem>(
+                    rows: logs,
+                    onRowOpen: (item) => _openDiffDrawer(context, item),
+                    columns: [
+                      StaffTableColumn<AuditLogItem>(
+                        label: 'When',
+                        cellBuilder: (_, r) =>
+                            Text(r.createdAtLabel, style: context.text.caption),
+                      ),
+                      StaffTableColumn<AuditLogItem>(
+                        label: 'Who',
+                        cellBuilder: (_, r) => Text(
+                          '${r.actorLabel} (${r.actorRole})',
+                          style: context.text.body.semibold,
+                        ),
+                      ),
+                      StaffTableColumn<AuditLogItem>(
+                        label: 'What happened',
+                        flex: 2,
+                        cellBuilder: (_, r) =>
+                            Text(r.summary, style: context.text.body),
+                      ),
+                      StaffTableColumn<AuditLogItem>(
+                        label: 'Entity',
+                        cellBuilder: (_, r) => StatusPill(
+                          label: r.entity,
+                          tone: StatusTone.neutral,
+                        ),
+                      ),
+                    ],
+                    footer: PaginationFooter(
+                      showingLabel: '${logs.length} entries shown',
                     ),
                   ),
                 ],
-                footer: PaginationFooter(
-                  showingLabel: '${logs.length} entries shown',
-                ),
               ),
             ),
           ],

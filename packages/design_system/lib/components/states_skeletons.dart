@@ -1,10 +1,13 @@
 import 'package:core/core.dart';
+import 'package:design_system/brand/heritage_models.dart';
 import 'package:design_system/components/buttons.dart';
 import 'package:design_system/icons/app_icons.dart';
 import 'package:design_system/motion/shimmer.dart';
 import 'package:design_system/theme/app_theme.dart';
+import 'package:design_system/tokens/assets.dart';
 import 'package:design_system/tokens/typography.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 class AppSkeletonBox extends StatelessWidget {
   const AppSkeletonBox({
@@ -166,15 +169,96 @@ class KpiTileSkeleton extends StatelessWidget {
   }
 }
 
-/// Calm empty state with line icon/still-life frame, one clear sentence, and optional action.
+const ColorFilter _monochromeFilter = ColorFilter.matrix(<double>[
+  0.2126,
+  0.7152,
+  0.0722,
+  0,
+  0,
+  0.2126,
+  0.7152,
+  0.0722,
+  0,
+  0,
+  0.2126,
+  0.7152,
+  0.0722,
+  0,
+  0,
+  0,
+  0,
+  0,
+  1,
+  0,
+]);
+
+/// Institutional college emblem ④ badge for Forbidden & Maintenance states.
+/// Strictly uses `college_emblem` only — never Heritage portraits.
+class _CollegeEmblemMark extends StatelessWidget {
+  const _CollegeEmblemMark({
+    this.monochrome = false,
+  });
+
+  static const double _size = 56;
+  final bool monochrome;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final emblem = HeritageContent.of(context).emblem;
+
+    var artwork = emblem.isSvg
+        ? SvgPicture.asset(
+            emblem.resolvedFile,
+            package: emblem.package,
+          )
+        : Image(
+            image: emblem.toImageProvider(),
+            fit: BoxFit.contain,
+            filterQuality: FilterQuality.high,
+            errorBuilder: (_, __, ___) => AppIcon(
+              AppIcons.shieldCheck,
+              size: _size * 0.5,
+              color: monochrome ? c.inkMuted : c.royal,
+            ),
+          );
+
+    if (monochrome) {
+      artwork = ColorFiltered(
+        colorFilter: _monochromeFilter,
+        child: artwork,
+      );
+    }
+
+    return Semantics(
+      image: true,
+      label: emblem.semanticLabel,
+      child: Container(
+        width: _size,
+        height: _size,
+        padding: const EdgeInsets.all(_size * 0.12),
+        decoration: BoxDecoration(
+          color: c.isDark ? c.surfaceRaised : Colors.white,
+          shape: BoxShape.circle,
+          border: Border.all(color: c.lineStrong),
+        ),
+        child: ClipOval(child: artwork),
+      ),
+    );
+  }
+}
+
+/// Calm empty state with diya line illustration or icon frame, one clear sentence, and optional action.
+/// Never displays Heritage portraits.
 class EmptyStateView extends StatefulWidget {
   const EmptyStateView({
     required this.title,
     required this.message,
-    this.icon = AppIcons.calendarCheck,
+    this.icon = AppIcons.diya,
     this.actionLabel,
     this.onAction,
     this.illustration,
+    this.showDiya = true,
     super.key,
   });
 
@@ -184,6 +268,7 @@ class EmptyStateView extends StatefulWidget {
   final String? actionLabel;
   final VoidCallback? onAction;
   final Widget? illustration;
+  final bool showDiya;
 
   @override
   State<EmptyStateView> createState() => _EmptyStateViewState();
@@ -207,13 +292,68 @@ class _EmptyStateViewState extends State<EmptyStateView> {
     final s = context.space;
     final reduce = context.motionPrefs.reduceMotion;
 
+    final Widget visual;
+    if (widget.illustration != null) {
+      visual = widget.illustration!;
+    } else if (widget.showDiya) {
+      final diyaAsset = c.isDark
+          ? AppDecorAssets.diyaIllustrationDark128
+          : AppDecorAssets.diyaIllustrationLight128;
+      visual = Container(
+        width: 76,
+        height: 88,
+        padding: EdgeInsets.all(s.xs),
+        decoration: BoxDecoration(
+          color: c.ivory100,
+          borderRadius: const BorderRadius.vertical(
+            top: Radius.circular(38),
+            bottom: Radius.circular(10),
+          ),
+          border: Border.all(color: c.line),
+        ),
+        child: Center(
+          child: Image(
+            image: diyaAsset.cardImage(),
+            width: 56,
+            height: 56,
+            fit: BoxFit.contain,
+            errorBuilder: (_, __, ___) => AppIcon(
+              widget.icon,
+              size: 28,
+              color: c.saffronInk,
+            ),
+          ),
+        ),
+      );
+    } else {
+      visual = Container(
+        width: 64,
+        height: 76,
+        decoration: BoxDecoration(
+          color: c.ivory100,
+          borderRadius: const BorderRadius.vertical(
+            top: Radius.circular(32),
+            bottom: Radius.circular(8),
+          ),
+          border: Border.all(color: c.line),
+        ),
+        child: Center(
+          child: AppIcon(
+            widget.icon,
+            size: 28,
+            color: c.saffronInk,
+          ),
+        ),
+      );
+    }
+
     return AnimatedOpacity(
-      opacity: _visible ? 1 : 0,
+      opacity: _visible || reduce ? 1 : 0,
       duration: reduce ? Duration.zero : context.motion.hero,
       child: AnimatedSlide(
         offset: _visible || reduce ? Offset.zero : const Offset(0, 0.02),
         duration: reduce ? Duration.zero : context.motion.hero,
-        curve: context.motion.curveDecelerate,
+        curve: context.motion.curveEmphasizedDecel,
         child: Padding(
           padding: EdgeInsets.all(s.xl),
           child: ConstrainedBox(
@@ -222,28 +362,7 @@ class _EmptyStateViewState extends State<EmptyStateView> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (widget.illustration != null)
-                  widget.illustration!
-                else
-                  Container(
-                    width: 64,
-                    height: 76,
-                    decoration: BoxDecoration(
-                      color: c.ivory100,
-                      borderRadius: const BorderRadius.vertical(
-                        top: Radius.circular(32),
-                        bottom: Radius.circular(8),
-                      ),
-                      border: Border.all(color: c.line),
-                    ),
-                    child: Center(
-                      child: AppIcon(
-                        widget.icon,
-                        size: 28,
-                        color: c.brassInk,
-                      ),
-                    ),
-                  ),
+                visual,
                 SizedBox(height: s.lg),
                 Text(widget.title, style: t.h2),
                 SizedBox(height: s.xs),
@@ -267,7 +386,8 @@ class _EmptyStateViewState extends State<EmptyStateView> {
   }
 }
 
-/// Error state mapped cleanly from [AppFailure] or custom message with retry button.
+/// Calm warm error card mapped cleanly from [AppFailure] or custom message with retry button.
+/// Never displays Heritage portraits.
 class ErrorStateView extends StatelessWidget {
   const ErrorStateView({
     this.failure,
@@ -286,20 +406,78 @@ class ErrorStateView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.text;
+    final s = context.space;
+    final r = context.radii;
+
+    final isOffline = failure is OfflineFailure;
+    final effectiveTitle =
+        failure is ForbiddenFailure ? 'Access restricted' : title;
     final effectiveMessage = message ??
         failure?.message ??
         'Please check your connection and try again.';
-    return EmptyStateView(
-      icon: failure is OfflineFailure ? AppIcons.offline : AppIcons.alert,
-      title: failure is ForbiddenFailure ? 'Access restricted' : title,
-      message: effectiveMessage,
-      actionLabel: onRetry == null ? null : retryLabel,
-      onAction: onRetry,
+
+    return Padding(
+      padding: EdgeInsets.all(s.xl),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 440),
+        child: Container(
+          padding: EdgeInsets.all(s.lg),
+          decoration: BoxDecoration(
+            color: c.surface,
+            borderRadius: r.mdBorder,
+            border: Border.all(color: c.line),
+            boxShadow: context.elevation.e1,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: isOffline ? c.warningSoft : c.dangerSoft,
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: (isOffline ? c.warning : c.danger)
+                        .withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Center(
+                  child: AppIcon(
+                    isOffline ? AppIcons.offline : AppIcons.alert,
+                    size: 22,
+                    color: isOffline ? c.warningInk : c.dangerInk,
+                  ),
+                ),
+              ),
+              SizedBox(height: s.md),
+              Text(effectiveTitle, style: t.h2),
+              SizedBox(height: s.xs),
+              Text(
+                effectiveMessage,
+                style: t.body.withColor(c.inkMuted),
+              ),
+              if (onRetry != null) ...[
+                SizedBox(height: s.lg),
+                AppPrimaryButton(
+                  label: retryLabel,
+                  leadingIcon: AppIcons.refresh,
+                  onPressed: onRetry,
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
 
-/// Forbidden / permission-denied state (required for every screen).
+/// Forbidden / permission-denied state (UIUX §12.2).
+/// Displays monochrome `college_emblem` (56 px) + clear role explanation; never displays portraits.
 class ForbiddenStateView extends StatelessWidget {
   const ForbiddenStateView({
     this.message =
@@ -313,20 +491,131 @@ class ForbiddenStateView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.text;
+    final s = context.space;
+
+    return Padding(
+      padding: EdgeInsets.all(s.xl),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const _CollegeEmblemMark(monochrome: true),
+            SizedBox(height: s.lg),
+            Text('Permission required', style: t.h2),
+            SizedBox(height: s.xs),
+            Text(
+              message,
+              style: t.body.withColor(c.inkMuted),
+            ),
+            if (onBack != null) ...[
+              SizedBox(height: s.lg),
+              AppSecondaryButton(
+                label: 'Return home',
+                leadingIcon: AppIcons.back,
+                onPressed: onBack,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Scheduled maintenance state (UIUX §12.2).
+/// Displays `college_emblem` + calm downtime explanation; never displays portraits.
+class MaintenanceStateView extends StatelessWidget {
+  const MaintenanceStateView({
+    this.title = 'Scheduled maintenance',
+    this.message =
+        'Campus venue services are undergoing brief maintenance. Please check back shortly.',
+    this.actionLabel = 'Back home',
+    this.onBack,
+    super.key,
+  });
+
+  final String title;
+  final String message;
+  final String actionLabel;
+  final VoidCallback? onBack;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.text;
+    final s = context.space;
+
+    return Padding(
+      padding: EdgeInsets.all(s.xl),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const _CollegeEmblemMark(),
+            SizedBox(height: s.lg),
+            Text(title, style: t.h2),
+            SizedBox(height: s.xs),
+            Text(
+              message,
+              style: t.body.withColor(c.inkMuted),
+            ),
+            if (onBack != null) ...[
+              SizedBox(height: s.lg),
+              AppSecondaryButton(
+                label: actionLabel,
+                leadingIcon: AppIcons.home,
+                onPressed: onBack,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 404 / Not found state (UIUX §12.2).
+/// Displays calm `diya` icon frame (or optional `college_emblem`) + action; never displays portraits.
+class NotFoundStateView extends StatelessWidget {
+  const NotFoundStateView({
+    this.title = 'Page not found',
+    this.message =
+        'The requested page or booking could not be found. Return home to continue.',
+    this.actionLabel = 'Back home',
+    this.onBack,
+    this.showEmblem = false,
+    super.key,
+  });
+
+  final String title;
+  final String message;
+  final String actionLabel;
+  final VoidCallback? onBack;
+  final bool showEmblem;
+
+  @override
+  Widget build(BuildContext context) {
     return EmptyStateView(
-      icon: AppIcons.lock,
-      title: 'Permission required',
+      title: title,
       message: message,
-      actionLabel: onBack == null ? null : 'Return home',
+      showDiya: !showEmblem,
+      illustration: showEmblem ? const _CollegeEmblemMark() : null,
+      actionLabel: onBack == null ? null : actionLabel,
       onAction: onBack,
     );
   }
 }
 
-/// Quiet offline status banner shown above content when connectivity drops.
+/// Warm gold/amber offline warning banner shown above content when connectivity drops.
 class OfflineBanner extends StatelessWidget {
   const OfflineBanner({
-    this.message = 'You are offline. Saved passes and schedules remain available.',
+    this.message = "You're offline. Showing saved details.",
     this.onRetry,
     super.key,
   });
@@ -344,17 +633,17 @@ class OfflineBanner extends StatelessWidget {
       width: double.infinity,
       padding: EdgeInsets.symmetric(horizontal: s.md, vertical: s.sm),
       decoration: BoxDecoration(
-        color: c.navy900,
-        border: Border(bottom: BorderSide(color: c.brass500)),
+        color: c.warningSoft,
+        border: Border(bottom: BorderSide(color: c.warning)),
       ),
       child: Row(
         children: [
-          AppIcon(AppIcons.offline, size: 16, color: c.brass500),
+          AppIcon(AppIcons.offline, size: 16, color: c.warningInk),
           SizedBox(width: s.sm),
           Expanded(
             child: Text(
               message,
-              style: t.caption.withColor(c.onNavy),
+              style: t.caption.semibold.withColor(c.warningInk),
             ),
           ),
           if (onRetry != null)
@@ -362,7 +651,7 @@ class OfflineBanner extends StatelessWidget {
               onPressed: onRetry,
               child: Text(
                 'Retry',
-                style: t.caption.semibold.withColor(c.brass500),
+                style: t.caption.semibold.withColor(c.warningInk),
               ),
             ),
         ],

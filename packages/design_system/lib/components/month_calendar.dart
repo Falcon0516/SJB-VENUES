@@ -204,15 +204,22 @@ class _MonthCalendarState extends State<MonthCalendar> {
                           constraints.biggest.shortestSide,
                         );
                         return Center(
-                          child: Container(
+                          child: AnimatedContainer(
+                            duration: context.motionPrefs.reduceMotion
+                                ? Duration.zero
+                                : context.motion.fast,
+                            curve: context.motion.curveEmphasizedDecel,
                             width: diameter,
                             height: diameter,
                             padding: const EdgeInsets.all(2),
                             decoration: BoxDecoration(
                               color: selected ? c.navy900 : Colors.transparent,
                               shape: BoxShape.circle,
-                              border: selected && c.isDark
-                                  ? Border.all(color: c.brass500, width: 1.5)
+                              border: selected
+                                  ? Border.all(
+                                      color: c.saffron400,
+                                      width: 1.5,
+                                    )
                                   : null,
                             ),
                             child: FittedBox(

@@ -129,8 +129,7 @@ class _StaffDataTableState<T> extends State<StaffDataTable<T>> {
             ),
 
             // Rows
-            for (var i = 0; i < widget.rows.length; i++)
-              _buildRow(context, i),
+            for (var i = 0; i < widget.rows.length; i++) _buildRow(context, i),
 
             if (widget.footer != null) widget.footer!,
           ],
@@ -148,8 +147,8 @@ class _StaffDataTableState<T> extends State<StaffDataTable<T>> {
     final isFocused = _focusedIndex == index;
 
     final bgColor = isSelected
-        ? c.brass100
-        : (isHovered ? c.hoverOverlay : c.surface);
+        ? c.saffron100
+        : (isHovered ? c.saffron100.withValues(alpha: 0.5) : c.surface);
 
     return MouseRegion(
       onEnter: (_) => setState(() => _hoveredIndex = index),
@@ -166,7 +165,7 @@ class _StaffDataTableState<T> extends State<StaffDataTable<T>> {
             color: bgColor,
             border: Border(
               left: BorderSide(
-                color: isFocused ? c.brass500 : Colors.transparent,
+                color: isFocused ? c.saffron400 : Colors.transparent,
                 width: 2.5,
               ),
               bottom: BorderSide(color: c.line),
@@ -548,7 +547,10 @@ class MediaTile extends StatelessWidget {
       decoration: BoxDecoration(
         color: c.ivory100,
         borderRadius: r.mdBorder,
-        border: Border.all(color: isCover ? c.brass500 : c.line, width: isCover ? 1.5 : 1),
+        border: Border.all(
+          color: isCover ? c.brass500 : c.line,
+          width: isCover ? 1.5 : 1,
+        ),
       ),
       clipBehavior: Clip.antiAlias,
       child: Stack(
@@ -588,7 +590,8 @@ class MediaTile extends StatelessWidget {
                           onPressed: onRetry,
                           child: Text(
                             'Retry',
-                            style: context.text.caption.semibold.withColor(c.brass100),
+                            style: context.text.caption.semibold
+                                .withColor(c.brass100),
                           ),
                         ),
                       ],

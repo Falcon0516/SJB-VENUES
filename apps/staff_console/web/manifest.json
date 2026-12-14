@@ -1,6 +1,7 @@
 {
   "name": "SJB Staff Console",
   "short_name": "SJB Staff",
+  "lang": "en",
   "start_url": ".",
   "display": "standalone",
   "background_color": "#0F2238",

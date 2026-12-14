@@ -17,22 +17,24 @@ class StaffConsoleApp extends ConsumerWidget {
     final motionPrefs = ref.watch(staffMotionPreferencesProvider);
     final isDesktop = context.isExpanded;
 
-    return MotionPreferencesScope(
-      preferences: motionPrefs,
-      child: MaterialApp.router(
-        title: 'SJB Venue Hub — Staff Console',
-        debugShowCheckedModeBanner: false,
-        theme: AppTheme.light(isDesktop: isDesktop),
-        darkTheme: AppTheme.dark(isDesktop: isDesktop),
-        themeMode: themeMode,
-        routerConfig: router,
-        localizationsDelegates: const [
-          AppLocalizations.delegate,
-          GlobalMaterialLocalizations.delegate,
-          GlobalWidgetsLocalizations.delegate,
-          GlobalCupertinoLocalizations.delegate,
-        ],
-        supportedLocales: AppLocalizations.supportedLocales,
+    return HeritageProvider(
+      child: MotionPreferencesScope(
+        preferences: motionPrefs,
+        child: MaterialApp.router(
+          title: 'SJB Venue Hub — Staff Console',
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.light(isDesktop: isDesktop),
+          darkTheme: AppTheme.dark(isDesktop: isDesktop),
+          themeMode: themeMode,
+          routerConfig: router,
+          localizationsDelegates: const [
+            AppLocalizations.delegate,
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          supportedLocales: AppLocalizations.supportedLocales,
+        ),
       ),
     );
   }

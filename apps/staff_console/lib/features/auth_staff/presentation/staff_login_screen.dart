@@ -63,11 +63,12 @@ class _StaffLoginScreenState extends ConsumerState<StaffLoginScreen> {
   ];
 
   static const List<
-      ({String label, String subtitle, String email, String password})>
+          ({String label, String subtitle, String email, String password})>
       _demoLoginOptions = [
     (
       label: 'Principal login',
-      subtitle: 'principal@sjbit.edu.in · Venues, bookings, approvals & reports',
+      subtitle:
+          'principal@sjbit.edu.in · Venues, bookings, approvals & reports',
       email: 'principal@sjbit.edu.in',
       password: 'SjbPrincipal@2026!',
     ),
@@ -382,16 +383,29 @@ class _StaffLoginScreenState extends ConsumerState<StaffLoginScreen> {
     final formWidget = ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 440),
       child: Container(
-        padding: EdgeInsets.all(s.xl),
         decoration: BoxDecoration(
           color: c.surface,
           borderRadius: context.radii.lgBorder,
           border: Border.all(color: c.line),
           boxShadow: context.elevation.e1,
         ),
-        child: auth.status == AuthStatus.twoFactorPending
-            ? _buildTwoFactorStep(context, auth, showDevHelpers)
-            : _buildCredentialsStep(context, auth, showDevHelpers),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              height: 3,
+              decoration: const BoxDecoration(gradient: AppColors.gradKesari),
+            ),
+            Padding(
+              padding: EdgeInsets.all(s.lg),
+              child: auth.status == AuthStatus.twoFactorPending
+                  ? _buildTwoFactorStep(context, auth, showDevHelpers)
+                  : _buildCredentialsStep(context, auth, showDevHelpers),
+            ),
+          ],
+        ),
       ),
     );
 
@@ -403,8 +417,9 @@ class _StaffLoginScreenState extends ConsumerState<StaffLoginScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                const HeritageBannerArtwork(),
                 SizedBox(
-                  height: isMedium ? 210 : 136,
+                  height: isMedium ? 210 : 148,
                   child: const _StaffLoginArchitecturalPanel(bannerMode: true),
                 ),
                 Center(
@@ -422,19 +437,33 @@ class _StaffLoginScreenState extends ConsumerState<StaffLoginScreen> {
 
     return Scaffold(
       backgroundColor: c.ivory50,
-      body: Row(
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Expanded(
-            flex: 5,
-            child: _StaffLoginArchitecturalPanel(),
+          const HeritageBannerArtwork(
+            maxWidth: 680,
+            padding: EdgeInsets.symmetric(horizontal: 24, vertical: 8),
           ),
           Expanded(
-            flex: 6,
-            child: Center(
-              child: SingleChildScrollView(
-                padding: EdgeInsets.all(s.xl),
-                child: formWidget,
-              ),
+            child: Row(
+              children: [
+                const Expanded(
+                  flex: 5,
+                  child: _StaffLoginArchitecturalPanel(),
+                ),
+                Expanded(
+                  flex: 6,
+                  child: Center(
+                    child: SingleChildScrollView(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: s.xl,
+                        vertical: s.md,
+                      ),
+                      child: formWidget,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ],
@@ -631,8 +660,7 @@ class _StaffLoginScreenState extends ConsumerState<StaffLoginScreen> {
             label: 'Verify recovery code',
             expanded: true,
             isLoading: auth.isBusy,
-            onPressed: () =>
-                _submitTwoFactorCode(_recoveryController.text),
+            onPressed: () => _submitTwoFactorCode(_recoveryController.text),
           ),
         ] else ...[
           AppOtpInput(
@@ -730,15 +758,19 @@ class _StaffLoginArchitecturalPanelState
     final s = context.space;
     final reduceMotion = context.motionPrefs.reduceMotion;
 
-    return ColoredBox(
-      color: c.navy900,
+    final backdropAsset = widget.bannerMode
+        ? AppDecorAssets.atriumDawnPortrait.fullImage()
+        : AppDecorAssets.atriumDawnLandscape.fullImage();
+
+    return DecoratedBox(
+      decoration: const BoxDecoration(gradient: AppColors.gradIndigoNight),
       child: Stack(
         fit: StackFit.expand,
         children: [
           Opacity(
-            opacity: 0.42,
-            child: Image.asset(
-              'assets/decor/banners/staff_home_stone.webp',
+            opacity: 0.48,
+            child: Image(
+              image: backdropAsset,
               fit: BoxFit.cover,
               errorBuilder: (_, __, ___) => Image(
                 image: AppDecorAssets.stoneWallNavy.cardImage(),
@@ -749,7 +781,7 @@ class _StaffLoginArchitecturalPanelState
           if (_videoReady && !reduceMotion && _controller != null)
             IgnorePointer(
               child: Opacity(
-                opacity: 0.45,
+                opacity: 0.35,
                 child: FittedBox(
                   fit: BoxFit.cover,
                   child: SizedBox(
@@ -764,21 +796,12 @@ class _StaffLoginArchitecturalPanelState
                 ),
               ),
             ),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.bottomLeft,
-                end: Alignment.topRight,
-                colors: [
-                  c.navy950.withValues(alpha: 0.88),
-                  c.navy900.withValues(alpha: 0.42),
-                ],
-              ),
-            ),
+          const DecoratedBox(
+            decoration: BoxDecoration(gradient: AppColors.gradScrimWarmDark),
           ),
           CustomPaint(
             painter: _HairlineTimeGridPainter(
-              lineColor: c.lineOnDark.withValues(alpha: 0.4),
+              lineColor: c.lineOnDark.withValues(alpha: 0.32),
             ),
           ),
           Padding(
@@ -793,6 +816,11 @@ class _StaffLoginArchitecturalPanelState
                 ),
                 const Spacer(),
                 if (!widget.bannerMode) ...[
+                  Text(
+                    '“Light of the Sacred Self”',
+                    style: t.brandInvocation.withColor(c.saffron300),
+                  ),
+                  SizedBox(height: s.sm),
                   const DrawRule(),
                   SizedBox(height: s.md),
                 ],

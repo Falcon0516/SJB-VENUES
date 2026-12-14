@@ -75,11 +75,53 @@ class _HeatmapSection extends StatefulWidget {
   State<_HeatmapSection> createState() => _HeatmapSectionState();
 }
 
-class _HeatmapSectionState extends State<_HeatmapSection> {
+class _HeatmapSectionState extends State<_HeatmapSection>
+    with SingleTickerProviderStateMixin {
   HeatmapCellData? _selectedCell;
+  late final AnimationController _waveController;
 
   static const _weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   static const _hours = [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19];
+
+  @override
+  void initState() {
+    super.initState();
+    _waveController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 680),
+    )..forward();
+  }
+
+  @override
+  void dispose() {
+    _waveController.dispose();
+    super.dispose();
+  }
+
+  /// Luminance-stepped saffron ramp (UIUX §7.2): colour-blind-safe via
+  /// monotonic luminance contrast steps rather than hue differences.
+  Color _saffronRampColor(AppColors c, double intensity) {
+    if (intensity <= 0.01) return c.canvasRecessed;
+    final steps = c.isDark
+        ? <Color>[
+            c.canvasRecessed,
+            c.saffron700.withValues(alpha: 0.45),
+            c.saffron600.withValues(alpha: 0.72),
+            c.saffron500,
+            c.saffron300,
+          ]
+        : <Color>[
+            c.canvasRecessed,
+            c.saffron300.withValues(alpha: 0.55),
+            c.saffron400,
+            c.saffron500,
+            c.saffron700,
+          ];
+    if (intensity <= 0.25) return steps[1];
+    if (intensity <= 0.50) return steps[2];
+    if (intensity <= 0.75) return steps[3];
+    return steps[4];
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -87,6 +129,7 @@ class _HeatmapSectionState extends State<_HeatmapSection> {
     final t = context.text;
     final s = context.space;
     final r = context.radii;
+    final reduce = context.motionPrefs.reduceMotion;
 
     HeatmapCellData cellFor(int d, int h) {
       for (final cell in widget.cells) {
@@ -126,59 +169,113 @@ class _HeatmapSectionState extends State<_HeatmapSection> {
               ],
             ),
             SizedBox(height: s.xs),
-            for (var d = 0; d < 7; d++)
-              Padding(
-                padding: EdgeInsets.only(bottom: s.xxs),
-                child: Row(
-                  children: [
-                    SizedBox(
-                      width: 40,
-                      child: Text(_weekdays[d], style: t.caption.semibold),
-                    ),
-                    for (final h in _hours)
-                      Expanded(
-                        child: Builder(
-                          builder: (context) {
-                            final cell = cellFor(d, h);
-                            final fillColor = cell.intensity <= 0
-                                ? c.ivory100
-                                : Color.lerp(
-                                    c.brass100,
-                                    c.isDark ? c.brass500 : c.navy900,
-                                    cell.intensity,
-                                  )!;
-                            final isSelected = _selectedCell?.weekday == d &&
-                                _selectedCell?.hour == h;
-                            return Tooltip(
-                              message:
-                                  '${_weekdays[d]} ${h.toString().padLeft(2, '0')}:00 IST · ${formatPlural(cell.bookingCount, 'booking')}',
-                              child: InkWell(
-                                onTap: () =>
-                                    setState(() => _selectedCell = cell),
-                                child: Container(
-                                  height: 22,
-                                  margin: const EdgeInsets.symmetric(
-                                    horizontal: 1.5,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: fillColor,
-                                    borderRadius: r.smBorder,
-                                    border: Border.all(
-                                      color: isSelected
-                                          ? c.brass500
-                                          : c.line.withValues(alpha: 0.5),
-                                      width: isSelected ? 1.5 : 0.75,
-                                    ),
-                                  ),
+            RepaintBoundary(
+              child: AnimatedBuilder(
+                animation: _waveController,
+                builder: (context, _) {
+                  return Column(
+                    children: [
+                      for (var d = 0; d < 7; d++)
+                        Padding(
+                          padding: EdgeInsets.only(bottom: s.xxs),
+                          child: Row(
+                            children: [
+                              SizedBox(
+                                width: 40,
+                                child: Text(
+                                  _weekdays[d],
+                                  style: t.caption.semibold,
                                 ),
                               ),
-                            );
-                          },
+                              for (var hIdx = 0; hIdx < _hours.length; hIdx++)
+                                Expanded(
+                                  child: Builder(
+                                    builder: (context) {
+                                      final h = _hours[hIdx];
+                                      final cell = cellFor(d, h);
+                                      final fillColor =
+                                          _saffronRampColor(c, cell.intensity);
+                                      final isSelected =
+                                          _selectedCell?.weekday == d &&
+                                              _selectedCell?.hour == h;
+                                      final waveStart =
+                                          ((d + hIdx) / 18.0) * 0.55;
+                                      final cellT = reduce
+                                          ? 1.0
+                                          : ((_waveController.value -
+                                                      waveStart) /
+                                                  0.45)
+                                              .clamp(0.0, 1.0);
+                                      final eased = context
+                                          .motion.curveEmphasizedDecel
+                                          .transform(cellT);
+                                      return Tooltip(
+                                        message:
+                                            '${_weekdays[d]} ${h.toString().padLeft(2, '0')}:00 IST · ${formatPlural(cell.bookingCount, 'booking')}',
+                                        child: InkWell(
+                                          onTap: () => setState(
+                                            () => _selectedCell = cell,
+                                          ),
+                                          child: Transform.scale(
+                                            scale: 0.85 + 0.15 * eased,
+                                            child: Opacity(
+                                              opacity: eased,
+                                              child: Container(
+                                                height: 22,
+                                                margin:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 1.5,
+                                                ),
+                                                decoration: BoxDecoration(
+                                                  color: fillColor,
+                                                  borderRadius: r.smBorder,
+                                                  border: Border.all(
+                                                    color: isSelected
+                                                        ? c.navy900
+                                                        : c.line.withValues(
+                                                            alpha: 0.5,
+                                                          ),
+                                                    width:
+                                                        isSelected ? 1.5 : 0.75,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                ),
+                            ],
+                          ),
                         ),
-                      ),
-                  ],
-                ),
+                    ],
+                  );
+                },
               ),
+            ),
+            SizedBox(height: s.xs),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                Text('Quiet', style: t.caption.withColor(c.inkMuted)),
+                SizedBox(width: s.xs),
+                for (final step in const [0.0, 0.2, 0.45, 0.7, 1.0])
+                  Container(
+                    width: 14,
+                    height: 10,
+                    margin: const EdgeInsets.symmetric(horizontal: 1.5),
+                    decoration: BoxDecoration(
+                      color: _saffronRampColor(c, step),
+                      borderRadius: BorderRadius.circular(2),
+                      border: Border.all(color: c.line.withValues(alpha: 0.5)),
+                    ),
+                  ),
+                SizedBox(width: s.xs),
+                Text('Peak', style: t.caption.withColor(c.inkMuted)),
+              ],
+            ),
           ],
         ),
       ),
@@ -221,9 +318,10 @@ class _RevenueChartSectionState extends State<_RevenueChartSection>
     final s = context.space;
     final reduce = context.motionPrefs.reduceMotion;
 
-    final activePoint = _hoveredIdx != null && _hoveredIdx! < widget.series.length
-        ? widget.series[_hoveredIdx!]
-        : (widget.series.isNotEmpty ? widget.series.last : null);
+    final activePoint =
+        _hoveredIdx != null && _hoveredIdx! < widget.series.length
+            ? widget.series[_hoveredIdx!]
+            : (widget.series.isNotEmpty ? widget.series.last : null);
 
     return OpenSection(
       title: 'Monthly revenue trend',
@@ -262,8 +360,8 @@ class _RevenueChartSectionState extends State<_RevenueChartSection>
                               painter: _RevenueLinePainter(
                                 series: widget.series,
                                 progress: progress,
-                                lineColor: c.isDark ? c.brass500 : c.navy900,
-                                secondaryColor: c.brass500,
+                                lineColor: c.saffron500,
+                                secondaryColor: c.royal,
                                 gridColor: c.line,
                                 surfaceColor: c.surface,
                                 selectedIndex: _hoveredIdx,
@@ -371,12 +469,34 @@ class _RevenueLinePainter extends CustomPainter {
     }
 
     final netPath = Path();
+    final grossPath = Path();
     for (var i = 0; i < series.length; i++) {
       final pt = pointFor(i, series[i].netPaise);
+      final grossPt = pointFor(i, series[i].grossPaise);
       if (i == 0) {
         netPath.moveTo(pt.dx, pt.dy);
+        grossPath.moveTo(grossPt.dx, grossPt.dy);
       } else {
         netPath.lineTo(pt.dx, pt.dy);
+        grossPath.lineTo(grossPt.dx, grossPt.dy);
+      }
+    }
+
+    // Dashed Midnight Navy / Royal reference line for gross receipts (UIUX §7.2)
+    final refPaint = Paint()
+      ..color = secondaryColor.withValues(alpha: 0.55)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5
+      ..strokeCap = StrokeCap.round;
+    for (final metric in grossPath.computeMetrics()) {
+      final totalLen = metric.length * progress;
+      const dashLen = 5.0;
+      const gapLen = 4.0;
+      var distance = 0.0;
+      while (distance < totalLen) {
+        final end = math.min(distance + dashLen, totalLen);
+        canvas.drawPath(metric.extractPath(distance, end), refPaint);
+        distance += dashLen + gapLen;
       }
     }
 

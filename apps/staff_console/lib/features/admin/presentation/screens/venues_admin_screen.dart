@@ -167,9 +167,8 @@ class _VenuesAdminBodyState extends ConsumerState<_VenuesAdminBody> {
   void didUpdateWidget(covariant _VenuesAdminBody oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (_selectedVenueId != null) {
-      final refreshed = widget.venues
-          .where((v) => v.id == _selectedVenueId)
-          .firstOrNull;
+      final refreshed =
+          widget.venues.where((v) => v.id == _selectedVenueId).firstOrNull;
       if (refreshed != null && refreshed != _publishedSnapshot) {
         _publishedSnapshot = refreshed;
         if (!_hasUnsavedLocalEdits && !_isSavingDraft) {
@@ -404,7 +403,8 @@ class _VenuesAdminBodyState extends ConsumerState<_VenuesAdminBody> {
         externalUrl: link.url,
         kind: link.kind,
         caption: link.caption,
-        altText: '${created.name} ${link.kind == MediaKind.tour360 ? '360° tour' : 'video'}',
+        altText:
+            '${created.name} ${link.kind == MediaKind.tour360 ? '360° tour' : 'video'}',
         sortOrder: _stagedPhotos.length + i + 1,
       );
       if (!mounted) return;
@@ -525,8 +525,11 @@ class _VenuesAdminBodyState extends ConsumerState<_VenuesAdminBody> {
       diffs.add(
         DiffEntry(
           field: 'Department code',
-          before: (base.departmentCode ?? '').isEmpty ? '—' : base.departmentCode!,
-          after: (draft.departmentCode ?? '').isEmpty ? '—' : draft.departmentCode!,
+          before:
+              (base.departmentCode ?? '').isEmpty ? '—' : base.departmentCode!,
+          after: (draft.departmentCode ?? '').isEmpty
+              ? '—'
+              : draft.departmentCode!,
         ),
       );
     }
@@ -717,7 +720,11 @@ class _VenuesAdminBodyState extends ConsumerState<_VenuesAdminBody> {
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        AppIcon(AppIcons.venueAdmin, size: 18, color: c.brassInk),
+                        AppIcon(
+                          AppIcons.venueAdmin,
+                          size: 18,
+                          color: c.brassInk,
+                        ),
                         SizedBox(width: s.xs),
                         Flexible(
                           child: Text(
@@ -947,13 +954,12 @@ class _VenuesAdminBodyState extends ConsumerState<_VenuesAdminBody> {
                   );
                   if (!ok || !context.mounted) return;
                   _autosaveDebouncer.cancel();
-                  final res = await ref
-                      .read(adminRepositoryProvider)
-                      .publishVenue(
-                        venue.id,
-                        changeNote: 'Admin update',
-                        draft: _draftVenue,
-                      );
+                  final res =
+                      await ref.read(adminRepositoryProvider).publishVenue(
+                            venue.id,
+                            changeNote: 'Admin update',
+                            draft: _draftVenue,
+                          );
                   if (!context.mounted) return;
                   res.fold(
                     ok: (published) {
@@ -1209,10 +1215,10 @@ class _VenueListCard extends StatelessWidget {
       child: Container(
         padding: EdgeInsets.all(s.sm),
         decoration: BoxDecoration(
-          color: selected ? c.brass100.withValues(alpha: 0.5) : c.surface,
+          color: selected ? c.saffron100 : c.surface,
           borderRadius: context.radii.mdBorder,
           border: Border.all(
-            color: selected ? c.brass500 : c.line,
+            color: selected ? c.saffron600 : c.line,
             width: selected ? 1.5 : 1,
           ),
         ),
@@ -1350,8 +1356,12 @@ class _BasicsTabState extends State<_BasicsTab> {
       _disposeControllers();
       _slugManuallyEdited = false;
       _initControllers();
-    } else if (oldWidget.venue.publishedVersion != widget.venue.publishedVersion) {
-      _syncControllerIfChanged(_deptCodeCtrl, widget.venue.departmentCode ?? '');
+    } else if (oldWidget.venue.publishedVersion !=
+        widget.venue.publishedVersion) {
+      _syncControllerIfChanged(
+        _deptCodeCtrl,
+        widget.venue.departmentCode ?? '',
+      );
       _syncControllerIfChanged(_hodNameCtrl, widget.venue.hodName ?? '');
       _syncControllerIfChanged(_hodPhoneCtrl, widget.venue.hodPhone ?? '');
       _syncControllerIfChanged(_hodEmailCtrl, widget.venue.hodEmail ?? '');
@@ -1409,7 +1419,8 @@ class _BasicsTabState extends State<_BasicsTab> {
                   AppTextField(
                     controller: _nameCtrl,
                     label: 'Venue name',
-                    hintText: widget.isNewVenue ? 'e.g. ECE Department Venue' : null,
+                    hintText:
+                        widget.isNewVenue ? 'e.g. ECE Department Venue' : null,
                     enabled: widget.canEdit,
                     requiredField: true,
                     onChanged: (val) {
@@ -1455,7 +1466,9 @@ class _BasicsTabState extends State<_BasicsTab> {
                       VenueStatus.maintenance => 'Under maintenance',
                     },
                     onChanged: (val) {
-                      if (val != null) widget.onChanged(v.copyWith(status: val));
+                      if (val != null) {
+                        widget.onChanged(v.copyWith(status: val));
+                      }
                     },
                   ),
                   AppTextField(
@@ -1801,9 +1814,8 @@ class _HoursRulesTabState extends State<_HoursRulesTab> {
                 Padding(
                   padding: EdgeInsets.only(bottom: s.xs),
                   child: InkWell(
-                    onTap: !canEdit
-                        ? null
-                        : () => _editOperatingDay(context, i),
+                    onTap:
+                        !canEdit ? null : () => _editOperatingDay(context, i),
                     borderRadius: context.radii.smBorder,
                     child: Container(
                       padding: EdgeInsets.symmetric(
@@ -1891,23 +1903,26 @@ class _HoursRulesTabState extends State<_HoursRulesTab> {
         controllers: [openCtrl, closeCtrl],
         builder: (_) => StatefulBuilder(
           builder: (ctx, setModal) => Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ToggleWithDescription(
-              title: 'Open for external events',
-              description: 'Disable to mark ${day.dayLabel} closed.',
-              value: isOpen,
-              onChanged: (v) => setModal(() => isOpen = v),
-            ),
-            if (isOpen) ...[
-              SizedBox(height: ctx.space.sm),
-              AppTextField(controller: openCtrl, label: 'Opening time (IST)'),
-              SizedBox(height: ctx.space.sm),
-              AppTextField(controller: closeCtrl, label: 'Closing time (IST)'),
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ToggleWithDescription(
+                title: 'Open for external events',
+                description: 'Disable to mark ${day.dayLabel} closed.',
+                value: isOpen,
+                onChanged: (v) => setModal(() => isOpen = v),
+              ),
+              if (isOpen) ...[
+                SizedBox(height: ctx.space.sm),
+                AppTextField(controller: openCtrl, label: 'Opening time (IST)'),
+                SizedBox(height: ctx.space.sm),
+                AppTextField(
+                  controller: closeCtrl,
+                  label: 'Closing time (IST)',
+                ),
+              ],
             ],
-          ],
+          ),
         ),
-      ),
       ),
       actions: [
         AppSecondaryButton(
@@ -2026,7 +2041,9 @@ class _VenueAddonsTab extends StatelessWidget {
                 SizedBox(
                   width: 170,
                   child: AppCurrencyField(
-                    key: ValueKey('addon-override-${venue.id}-${offers[i].addonId}'),
+                    key: ValueKey(
+                      'addon-override-${venue.id}-${offers[i].addonId}',
+                    ),
                     label: 'Venue override',
                     initialPaise: offers[i].overridePricePaise,
                     enabled: canEdit && offers[i].enabled,
@@ -2047,7 +2064,6 @@ class _VenueAddonsTab extends StatelessWidget {
     );
   }
 }
-
 
 class _NewVenueMediaTab extends StatefulWidget {
   const _NewVenueMediaTab({
@@ -2294,10 +2310,10 @@ class _NewVenueMediaTabState extends State<_NewVenueMediaTab> {
                                       tone: StatusTone.brass,
                                     ),
                                   StatusPill(
-                                    label:
-                                        widget.photos[i].kind == MediaKind.floorplan
-                                            ? 'Floor plan'
-                                            : 'Photo',
+                                    label: widget.photos[i].kind ==
+                                            MediaKind.floorplan
+                                        ? 'Floor plan'
+                                        : 'Photo',
                                     tone: StatusTone.info,
                                   ),
                                 ],
@@ -2341,7 +2357,9 @@ class _NewVenueMediaTabState extends State<_NewVenueMediaTab> {
                           icon: AppIcons.trash,
                           tooltip: 'Remove link',
                           onPressed: () => widget.onExternalLinksChanged([
-                            for (var k = 0; k < widget.externalLinks.length; k++)
+                            for (var k = 0;
+                                k < widget.externalLinks.length;
+                                k++)
                               if (k != j) widget.externalLinks[k],
                           ]),
                         ),

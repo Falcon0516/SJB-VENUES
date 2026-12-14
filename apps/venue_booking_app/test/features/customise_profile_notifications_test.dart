@@ -221,6 +221,19 @@ void main() {
     final container = ProviderScope.containerOf(ctx);
     expect(container.read(themeModeProvider), ThemeMode.dark);
 
+    await tester.ensureVisible(find.text('ಕನ್ನಡ'));
+    await _pumpSafe(tester);
+    await tester.tap(find.text('ಕನ್ನಡ'));
+    await _pumpSafe(tester);
+    expect(container.read(kannadaEnabledProvider), isTrue);
+    expect(prefs.getBool(KannadaEnabledNotifier.storageKey), isTrue);
+    expect(
+      find.text(
+        'ಎಸ್.ಜೆ.ಬಿ. ತಾಂತ್ರಿಕ ಮಹಾವಿದ್ಯಾಲಯ · ಶ್ರೀ ಆದಿಚುಂಚನಗಿರಿ ಶಿಕ್ಷಣ ಟ್ರಸ್ಟ್ ®',
+      ),
+      findsOneWidget,
+    );
+
     await tester.ensureVisible(find.text('Reduce motion'));
     await _pumpSafe(tester);
     await tester.tap(find.text('Reduce motion'));
@@ -268,6 +281,14 @@ void main() {
     );
     await _pumpSafe(tester);
     expect(find.text('Help & campus policies'), findsOneWidget);
+    expect(find.byType(HeritageBannerArtwork), findsOneWidget);
+    expect(find.byType(SjbStatsStrip), findsOneWidget);
+    expect(
+      find.text(
+        'ಎಸ್.ಜೆ.ಬಿ. ತಾಂತ್ರಿಕ ಮಹಾವಿದ್ಯಾಲಯ · ಶ್ರೀ ಆದಿಚುಂಚನಗಿರಿ ಶಿಕ್ಷಣ ಟ್ರಸ್ಟ್ ®',
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets(
