@@ -256,11 +256,15 @@ void main() {
       final text = utf8.decode(bytes);
       expect(text, contains('BEGIN:VCALENDAR'));
       expect(text, contains('UID:VH-2026-991@venues.sjbit.edu.in'));
-      expect(text, contains('SUMMARY:AI Conclave — Main Auditorium (VH-2026-991)'));
+      expect(
+        text,
+        contains('SUMMARY:AI Conclave — Main Auditorium (VH-2026-991)'),
+      );
       expect(text, contains('END:VCALENDAR'));
     });
 
-    test('fetchInvoiceBundle parses nested invoice schema and normalizes URL against live origin',
+    test(
+        'fetchInvoiceBundle parses nested invoice schema and normalizes URL against live origin',
         () async {
       final prefs = await initMockPrefs();
       final dio = Dio(BaseOptions(baseUrl: 'http://100.88.12.5:8000/api/v1'))
@@ -293,8 +297,9 @@ void main() {
       );
       addTearDown(container.dispose);
 
-      final res =
-          await container.read(renterBookingsServiceProvider).fetchInvoiceBundle(detail);
+      final res = await container
+          .read(renterBookingsServiceProvider)
+          .fetchInvoiceBundle(detail);
       expect(res.isOk, isTrue);
       final bundle = res.getOrNull!;
       expect(bundle.invoiceNumber, 'SJB/26-27/00777');
@@ -302,13 +307,17 @@ void main() {
       expect(bundle.gstPaise, 180000);
       expect(bundle.depositPaise, 500000);
       expect(bundle.totalPaise, 1680000);
-      expect(bundle.downloadUrl, 'http://100.88.12.5:8000/api/v1/bookings/bk-live-1/invoice/pdf');
+      expect(
+        bundle.downloadUrl,
+        'http://100.88.12.5:8000/api/v1/bookings/bk-live-1/invoice/pdf',
+      );
       expect(bundle.verificationUrl, 'http://100.88.12.5:8000/verify/VH-777');
       expect(bundle.downloadUrl, isNot(contains('localhost')));
       expect(bundle.creditNotes.single.invoiceNumber, 'SJB/CN/00777');
     });
 
-    test('ProfileController uploads avatar bytes and BookingDraftController passes docIds & organiserNotes into createBooking',
+    test(
+        'ProfileController uploads avatar bytes and BookingDraftController passes docIds & organiserNotes into createBooking',
         () async {
       final prefs = await initMockPrefs();
       final spyApi = _SpyFakeApi();
@@ -336,7 +345,10 @@ void main() {
       );
       expect(spyApi.lastUploadedAvatarPurpose, 'profile_photo');
       expect(spyApi.lastUpdatedPhotoUrl, contains('avatar.jpg'));
-      expect(container.read(profileControllerProvider).avatarPreviewBytes, isNotNull);
+      expect(
+        container.read(profileControllerProvider).avatarPreviewBytes,
+        isNotNull,
+      );
 
       final draftCtrl = container.read(bookingDraftControllerProvider.notifier);
       await draftCtrl.initializeForSlug('main-auditorium');
@@ -351,7 +363,8 @@ void main() {
         ..updateDetails(
           eventName: 'Annual Engineering Summit',
           eventType: BookingEventKind.conference,
-          purpose: 'Full-day engineering keynote and industry panel discussion.',
+          purpose:
+              'Full-day engineering keynote and industry panel discussion.',
           organiserNotes: 'Stage ramp required by 8:30 am.',
           billingName: 'Rotary Club of Kengeri',
           billingStateCode: '33',
@@ -372,7 +385,7 @@ void main() {
 
   group('Wave 2A widget tests', () {
     testWidgets(
-        'SplashPage renders FrameSequencePlayer (120 frames) and IntroPage renders 3-plate ArchFrame',
+        'SplashPage renders procedural SplashSequence and IntroPage renders 3 archival plates',
         (tester) async {
       final prefs = await initMockPrefs();
       await tester.pumpWidget(
@@ -383,10 +396,11 @@ void main() {
         ),
       );
       await tester.pump();
-      final player = tester.widget<FrameSequencePlayer>(
-        find.byType(FrameSequencePlayer),
-      );
-      expect(player.framePaths.length, 120);
+      expect(find.byType(SplashSequence), findsOneWidget);
+      expect(find.byType(HeritageBannerArtwork), findsOneWidget);
+      // SplashSequence reveals the Skip button after 450 ms on first launch.
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text('Skip'), findsOneWidget);
 
       await tester.pumpWidget(
         buildTestMaterialWidget(
@@ -403,7 +417,8 @@ void main() {
       expect(find.text('Customise'), findsWidgets);
     });
 
-    testWidgets('LoginPage and OtpVerificationPage hide dev demo helpers when !useFakeApi',
+    testWidgets(
+        'LoginPage and OtpVerificationPage hide dev demo helpers when !useFakeApi',
         (tester) async {
       final prefs = await initMockPrefs();
       const liveEnv = AppEnv(
@@ -468,10 +483,14 @@ void main() {
         of: stickyFinder,
         matching: find.byType(FilledButton),
       );
-      expect(tester.getRect(ctaFinder).width, lessThanOrEqualTo(stickyBox.width * 0.42 + 1));
+      expect(
+        tester.getRect(ctaFinder).width,
+        lessThanOrEqualTo(stickyBox.width * 0.42 + 1),
+      );
 
       // Initial total before chairs
-      final initialTotal = tester.widget<VenueStickyPriceBar>(stickyFinder).totalPaise;
+      final initialTotal =
+          tester.widget<VenueStickyPriceBar>(stickyFinder).totalPaise;
 
       // Tap Add-ons tab, center Extra banquet chairs row -> AddonDetailSheet opens
       await tester.ensureVisible(find.text('Add-ons'));
@@ -515,7 +534,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(AddonDetailSheet), findsNothing);
-      final updatedTotal = tester.widget<VenueStickyPriceBar>(stickyFinder).totalPaise;
+      final updatedTotal =
+          tester.widget<VenueStickyPriceBar>(stickyFinder).totalPaise;
       expect(updatedTotal, greaterThan(initialTotal));
       expect(find.text('150'), findsWidgets);
     });
@@ -639,7 +659,8 @@ void main() {
                   bookingId: detail.summary.id,
                   invoiceNumber: 'SJB/25-26/00413',
                 ),
-                onAddToCalendar: () => BookingFileActions.saveAndExportBookingIcs(
+                onAddToCalendar: () =>
+                    BookingFileActions.saveAndExportBookingIcs(
                   context,
                   ref,
                   referenceCode: detail.summary.referenceCode,
