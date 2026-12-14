@@ -158,10 +158,10 @@ class Venue360Viewer extends StatefulWidget {
 
 class _Venue360ViewerState extends State<Venue360Viewer>
     with SingleTickerProviderStateMixin {
-  static const int _anchorStride = 3;
-  static const int _coarseWaveStride = 15;
-  static const int _maxDetailCacheFrames = 36;
-  static const int _maxConcurrentDetailDecodes = 3;
+  static const int _anchorStride = 2;
+  static const int _coarseWaveStride = 12;
+  static const int _maxDetailCacheFrames = 90;
+  static const int _maxConcurrentDetailDecodes = 4;
 
   late final ValueNotifier<double> _framePos;
   late final ValueNotifier<int> _cacheRevision;
@@ -249,7 +249,7 @@ class _Venue360ViewerState extends State<Venue360Viewer>
   }
 
   Future<void> _warmAnchors() async {
-    final anchorWidth = widget.isFullscreen ? 640 : 420;
+    final anchorWidth = widget.isFullscreen ? 960 : 640;
     final n = _totalFrames;
 
     // Prioritize initial frame immediately, then 15° stride (24 frames),
@@ -319,6 +319,8 @@ class _Venue360ViewerState extends State<Venue360Viewer>
       centerFrame,
       ((centerFrame - 1 + _lastDirection) % n + n) % n + 1,
       ((centerFrame - 1 + 2 * _lastDirection) % n + n) % n + 1,
+      ((centerFrame - 1 + 3 * _lastDirection) % n + n) % n + 1,
+      ((centerFrame - 1 + 4 * _lastDirection) % n + n) % n + 1,
       ((centerFrame - 1 - _lastDirection) % n + n) % n + 1,
     ];
 
@@ -347,7 +349,7 @@ class _Venue360ViewerState extends State<Venue360Viewer>
 
   void _pumpDetailDecodes() {
     if (_disposed) return;
-    final detailWidth = widget.isFullscreen ? 1280 : 720;
+    final detailWidth = widget.isFullscreen ? 1920 : 1080;
     while (_activeDetailDecodes < _maxConcurrentDetailDecodes &&
         _detailQueue.isNotEmpty) {
       final center = _currentOneBased;
