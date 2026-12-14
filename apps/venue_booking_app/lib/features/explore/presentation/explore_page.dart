@@ -194,14 +194,12 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
     final viewportWidth = MediaQuery.sizeOf(context).width;
     final isMobileStacked = viewportWidth <= 640;
     final bp = context.breakpoint;
-    final headerBodyHeight = isMobileStacked
-        ? 196.0
-        : switch (bp) {
-            AppBreakpoint.compact => 136.0,
-            AppBreakpoint.medium => 136.0,
-            AppBreakpoint.expanded => 150.0,
-            AppBreakpoint.large => 150.0,
-          };
+    final headerBodyHeight = switch (bp) {
+      AppBreakpoint.compact => 136.0,
+      AppBreakpoint.medium => 136.0,
+      AppBreakpoint.expanded => 150.0,
+      AppBreakpoint.large => 150.0,
+    };
     return DecoratedBox(
       decoration: BoxDecoration(
         gradient: c.isDark ? AppColors.gradDawnDark : AppColors.gradDawn,
@@ -799,44 +797,31 @@ class _ExploreAtriumHeaderDelegate extends SliverPersistentHeaderDelegate {
                       child: LayoutBuilder(
                         builder: (context, constraints) {
                           if (isMobileStacked) {
-                            if (constraints.maxHeight < 76) {
+                            if (constraints.maxHeight < 28) {
                               return const SizedBox.shrink();
                             }
-                            final topRowHeight =
-                                math.min<double>(constraints.maxHeight * 0.44, 52);
                             return Opacity(
                               opacity: brandOpacity,
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                              child: Row(
                                 children: [
-                                  SizedBox(
-                                    height: topRowHeight,
-                                    child: Row(
-                                      children: [
-                                        Expanded(
-                                          child: Align(
-                                            alignment: Alignment.centerLeft,
-                                            child: FittedBox(
-                                              fit: BoxFit.scaleDown,
-                                              alignment: Alignment.centerLeft,
-                                              child: VenueHubHeritageLogos(
-                                                logoSize: topRowHeight,
-                                                focusNodes: heritageFocusNodes,
-                                              ),
-                                            ),
+                                  Expanded(
+                                    child: Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        alignment: Alignment.centerLeft,
+                                        child: VenueHubHeritageLogos(
+                                          logoSize: math.min<double>(
+                                            constraints.maxHeight,
+                                            56,
                                           ),
+                                          focusNodes: heritageFocusNodes,
                                         ),
-                                        SizedBox(width: s.sm),
-                                        ...rightActions,
-                                      ],
+                                      ),
                                     ),
                                   ),
-                                  SizedBox(height: s.xxs),
-                                  const Expanded(
-                                    child: VenueHubHeaderTitleLockup(
-                                      allowMobileTwoLineTitle: true,
-                                    ),
-                                  ),
+                                  SizedBox(width: s.sm),
+                                  ...rightActions,
                                 ],
                               ),
                             );
