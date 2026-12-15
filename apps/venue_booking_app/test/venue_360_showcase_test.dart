@@ -21,8 +21,8 @@ void main() {
     expect(aud!.id, 'auditorium-360');
     expect(aud.framePathPrefix, 'assets/auditorium_360/frames/frame_');
     expect(aud.assetForFrame(1), 'assets/auditorium_360/frames/frame_001.webp');
-    expect(aud.assetForFrame(361), 'assets/auditorium_360/frames/frame_001.webp');
-    expect(aud.assetForFrame(0), 'assets/auditorium_360/frames/frame_360.webp');
+    expect(aud.assetForFrame(181), 'assets/auditorium_360/frames/frame_001.webp');
+    expect(aud.assetForFrame(0), 'assets/auditorium_360/frames/frame_180.webp');
 
     final gal = resolveVenue360Spec(
       slug: 'sjbit-gallery',
@@ -31,9 +31,9 @@ void main() {
     expect(gal, isNotNull);
     expect(gal!.id, 'sjb-gallery-360');
     expect(gal.framePathPrefix, 'assets/sjb_gallery_360/frames/frame_');
-    expect(gal.frameExtension, '.jpg');
-    expect(gal.assetForFrame(1), 'assets/sjb_gallery_360/frames/frame_001.jpg');
-    expect(gal.assetForFrame(0), 'assets/sjb_gallery_360/frames/frame_360.jpg');
+    expect(gal.frameExtension, '.webp');
+    expect(gal.assetForFrame(1), 'assets/sjb_gallery_360/frames/frame_001.webp');
+    expect(gal.assetForFrame(0), 'assets/sjb_gallery_360/frames/frame_180.webp');
 
     final sem = resolveVenue360Spec(
       slug: 'csc-seminar-hall',
@@ -54,7 +54,7 @@ void main() {
     expect(out?.framePathPrefix, 'assets/open_ground_360/frames/frame_');
     expect(out?.frameExtension, '.webp');
     expect(out?.assetForFrame(1), 'assets/open_ground_360/frames/frame_001.webp');
-    expect(out?.assetForFrame(0), 'assets/open_ground_360/frames/frame_360.webp');
+    expect(out?.assetForFrame(0), 'assets/open_ground_360/frames/frame_180.webp');
 
     final ind = resolveVenue360Spec(
       slug: 'indoor-stadium',

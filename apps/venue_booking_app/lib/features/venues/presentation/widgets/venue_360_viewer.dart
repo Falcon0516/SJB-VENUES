@@ -17,7 +17,7 @@ class Venue360Spec {
     required this.title,
     required this.framePathPrefix,
     this.frameExtension = '.webp',
-    this.totalFrames = 360,
+    this.totalFrames = 180,
     this.framePadWidth = 3,
   });
 
@@ -57,7 +57,6 @@ Venue360Spec? resolveVenue360Spec({
       id: 'sjb-gallery-360',
       title: '$name — 360° View',
       framePathPrefix: 'assets/sjb_gallery_360/frames/frame_',
-      frameExtension: '.jpg',
     );
   }
   if (normSlug == 'csc-seminar-hall' ||
@@ -92,7 +91,7 @@ Venue360Spec? resolveVenue360Spec({
       title: '$name — 360° View',
       framePathPrefix:
           'assets/ise_seminar_360/SJBIT_CSEISE_block10_full360/frames/frame_',
-      totalFrames: 350,
+      totalFrames: 175,
     );
   }
   if (normSlug == 'indoor-stadium' ||
@@ -104,7 +103,7 @@ Venue360Spec? resolveVenue360Spec({
       title: '$name — 360° View',
       framePathPrefix:
           'assets/indoor_stadium_360/sjbit_indoor_badminton_complete_360_flutter/frames/frame_',
-      totalFrames: 350,
+      totalFrames: 175,
     );
   }
   return null;

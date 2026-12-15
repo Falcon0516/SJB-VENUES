@@ -6,8 +6,8 @@ import 'package:venue_booking_app/features/venues/presentation/widgets/venue_360
 class SjbGallery360Embed extends StatelessWidget {
   const SjbGallery360Embed({
     this.framePrefix = 'assets/sjb_gallery_360/frames/frame_',
-    this.frameExtension = '.jpg',
-    this.totalFrames = 360,
+    this.frameExtension = '.webp',
+    this.totalFrames = 180,
     this.title = 'SJB Gallery — 360° View',
     super.key,
   });
@@ -21,7 +21,6 @@ class SjbGallery360Embed extends StatelessWidget {
     id: 'sjb-gallery-360',
     title: 'SJB Gallery — 360° View',
     framePathPrefix: 'assets/sjb_gallery_360/frames/frame_',
-    frameExtension: '.jpg',
   );
 
   @override

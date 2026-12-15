@@ -39,13 +39,10 @@ flutter:
   generate: true
   uses-material-design: false
   assets:
-    - assets/auditorium_360/
     - assets/auditorium_360/frames/
-    - assets/sjb_gallery_360/
     - assets/sjb_gallery_360/frames/
     - assets/csc_seminar_360/sjbit_seminar_hall_full360/frames/
     - assets/ise_seminar_360/SJBIT_CSEISE_block10_full360/frames/
-    - assets/open_ground_360/
     - assets/open_ground_360/frames/
     - assets/indoor_stadium_360/sjbit_indoor_badminton_complete_360_flutter/frames/
     - assets/hero/
