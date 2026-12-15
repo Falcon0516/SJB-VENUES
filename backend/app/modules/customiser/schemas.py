@@ -151,6 +151,15 @@ class CustomiserAskRequest(BaseModel):
         max_length=2000,
         description="Natural-language question or venue requirement for the AI concierge.",
     )
+    history: list[dict[str, str]] = Field(
+        default_factory=list,
+        description="Prior chat turns as [{role, content}] for multi-turn clarification.",
+    )
+    confirmed_intent: str | None = Field(
+        default=None,
+        max_length=120,
+        description="Optional selected clarification intent (e.g. 'sports_indoor_stadium', 'seminar_hall').",
+    )
 
 
 class VenueRedirectTarget(BaseModel):
@@ -177,3 +186,6 @@ class CustomiserAskResponse(BaseModel):
     source: Literal["llm", "rules"]
     matches: list[CustomiserAskMatch] = Field(default_factory=list)
     example_prompts: list[str] = Field(default_factory=list)
+    needs_clarification: bool = False
+    clarifying_questions: list[dict[str, Any]] = Field(default_factory=list)
+    blocks: list[dict[str, Any]] = Field(default_factory=list)

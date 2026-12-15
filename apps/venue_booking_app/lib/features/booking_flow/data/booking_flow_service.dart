@@ -387,7 +387,8 @@ class BookingFlowService {
             'ends_at': draft.endsAtUtc.toIso8601String(),
             'attendees': draft.attendees,
             'event_details': {
-              'event_name': draft.eventName,
+              'title': draft.eventName.trim(),
+              'event_name': draft.eventName.trim(),
               'event_type': draft.eventType.wireValue,
               'purpose': draft.purpose,
               'layout': draft.layout.wireValue,

@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 
 from fastapi import status
 from redis.asyncio import Redis
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.registry import AdapterRegistry
@@ -16,6 +17,7 @@ from app.core.enums import (
     NotificationEvent,
 )
 from app.core.errors import AppError
+from app.core.logging import get_logger
 from app.core.models.auth import User
 from app.core.models.bookings import BookingEvent
 from app.core.models.payments import Deposit
@@ -28,6 +30,8 @@ from app.modules.payments import repository
 from app.modules.payments.refunds import RefundService
 from app.modules.payments.schemas import DepositDeductionItem, DepositRead
 from app.modules.settings import service as settings_service
+
+logger = get_logger("app.modules.payments.deposits")
 
 
 def _to_deposit_read(
@@ -272,6 +276,29 @@ class DepositService:
                 "deductions_summary": deductions_summary,
             },
         )
+        if venue is not None:
+            try:
+                payer = (
+                    await db.execute(select(User).where(User.id == booking.user_id))
+                ).scalar_one_or_none()
+                await notification_service.dispatch_role_routed_sms_alerts(
+                    db,
+                    adapters,
+                    redis,
+                    settings,
+                    booking=booking,
+                    venue=venue,
+                    renter=payer,
+                    event=NotificationEvent.DEPOSIT_RELEASED,
+                    status_label="Deposit Released" if release_amount > 0 else "Deposit Forfeited",
+                    amount_paise=release_amount,
+                )
+            except Exception:
+                logger.warning(
+                    "deposit_released_staff_sms_failed",
+                    booking_id=str(booking.id),
+                    deposit_id=str(deposit.id),
+                )
 
         await db.commit()
         await db.refresh(deposit)
@@ -363,6 +390,29 @@ class DepositService:
                 "deductions_summary": f"Full forfeiture: {reason}",
             },
         )
+        if venue is not None:
+            try:
+                payer = (
+                    await db.execute(select(User).where(User.id == booking.user_id))
+                ).scalar_one_or_none()
+                await notification_service.dispatch_role_routed_sms_alerts(
+                    db,
+                    adapters,
+                    redis,
+                    None,
+                    booking=booking,
+                    venue=venue,
+                    renter=payer,
+                    event=NotificationEvent.DEPOSIT_RELEASED,
+                    status_label="Deposit Forfeited",
+                    amount_paise=deposit.amount_paise,
+                )
+            except Exception:
+                logger.warning(
+                    "deposit_forfeited_staff_sms_failed",
+                    booking_id=str(booking.id),
+                    deposit_id=str(deposit.id),
+                )
 
         await db.commit()
         await db.refresh(deposit)

@@ -253,6 +253,15 @@ class _CustomisePageState extends ConsumerState<CustomisePage> {
                           SizedBox(height: s.xl),
                           CustomiseAskResultsView(
                             response: state.response!,
+                            isAsking: state.isAsking,
+                            activeQueryContext:
+                                (state.confirmedIntent != null ||
+                                        state.history.length > 2)
+                                    ? state.query
+                                    : null,
+                            onClarificationSelected:
+                                controller.answerClarification,
+                            onFollowUpSubmitted: controller.submitFollowUp,
                             onOpenVenueDetail: _openVenueDetail,
                             onBookVenue: widget.onOpenVenueBooking,
                           ),

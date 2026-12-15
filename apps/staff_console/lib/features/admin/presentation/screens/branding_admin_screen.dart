@@ -500,45 +500,54 @@ class _HeritageBrandingPreviewCard extends StatelessWidget {
               runSpacing: s.xs,
               children: [
                 for (var i = 0; i < slots.length; i++)
-                  Container(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: s.sm,
-                      vertical: s.xs,
-                    ),
-                    decoration: BoxDecoration(
-                      color: c.surface,
-                      borderRadius: r.smBorder,
-                      border: Border.all(color: c.line),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        HeritageMedallion(
-                          image: slots[i].toImageProvider(),
-                          semanticLabel: slots[i].displayName,
-                          size: 30,
-                          isEmblem: slots[i].isEmblem,
-                          svgAssetPath:
-                              slots[i].isSvg ? slots[i].resolvedFile : null,
-                          package: slots[i].package,
-                          idleRotate: false,
-                        ),
-                        SizedBox(width: s.xs),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              '${i + 1}. ${slots[i].displayName}',
-                              style: t.caption.semibold,
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 420),
+                    child: Container(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: s.sm,
+                        vertical: s.xs,
+                      ),
+                      decoration: BoxDecoration(
+                        color: c.surface,
+                        borderRadius: r.smBorder,
+                        border: Border.all(color: c.line),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          HeritageMedallion(
+                            image: slots[i].toImageProvider(),
+                            semanticLabel: slots[i].displayName,
+                            size: 30,
+                            isEmblem: slots[i].isEmblem,
+                            svgAssetPath:
+                                slots[i].isSvg ? slots[i].resolvedFile : null,
+                            package: slots[i].package,
+                            idleRotate: false,
+                          ),
+                          SizedBox(width: s.xs),
+                          Flexible(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  '${i + 1}. ${slots[i].displayName}',
+                                  style: t.caption.semibold,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                Text(
+                                  slots[i].isProvisional
+                                      ? 'Provisional'
+                                      : 'Final',
+                                  style: t.overline.withColor(c.inkMuted),
+                                ),
+                              ],
                             ),
-                            Text(
-                              slots[i].isProvisional ? 'Provisional' : 'Final',
-                              style: t.overline.withColor(c.inkMuted),
-                            ),
-                          ],
-                        ),
-                      ],
+                          ),
+                        ],
+                      ),
                     ),
                   ),
               ],

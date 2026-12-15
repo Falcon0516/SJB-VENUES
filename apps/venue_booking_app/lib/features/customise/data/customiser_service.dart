@@ -13,8 +13,14 @@ class CustomiserService {
   final Ref _ref;
 
   Future<Result<CustomiserAskResponseDto, AppFailure>> askConcierge(
-    String query,
-  ) {
-    return _ref.read(customiserRepositoryProvider).askConcierge(query);
+    String query, {
+    List<Map<String, String>> history = const <Map<String, String>>[],
+    String? confirmedIntent,
+  }) {
+    return _ref.read(customiserRepositoryProvider).askConcierge(
+          query,
+          history: history,
+          confirmedIntent: confirmedIntent,
+        );
   }
 }

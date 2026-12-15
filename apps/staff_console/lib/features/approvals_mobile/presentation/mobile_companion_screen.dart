@@ -443,6 +443,12 @@ class _MobileApprovalsTab extends ConsumerWidget {
                       children: [
                         ApprovalCard(
                           summarySentence: b.plainEnglishSummary,
+                          venueName: b.venueName,
+                          venueIcon: b.venueIcon,
+                          eventTitle: b.eventName,
+                          organiserLabel: b.organiserSubtitle,
+                          aiKeyword: b.effectiveAiKeyword,
+                          aiSummary: b.effectiveAiSummary,
                           dateTimeLabel: formatDateTimeRangeIst(
                             b.startsAtUtc,
                             b.endsAtUtc,

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:staff_console/features/admin/presentation/widgets/broadcast_sms_panel.dart';
+import 'package:staff_console/features/ai_assistant/principal_ai_panel.dart';
 import 'package:staff_console/features/dashboard/presentation/dashboard_controller.dart';
 import 'package:staff_console/features/dashboard/presentation/widgets/dashboard_analytics_row.dart'
     deferred as analytics_row;
@@ -216,6 +217,17 @@ class _StaffDashboardScreenState extends ConsumerState<StaffDashboardScreen> {
                       : 'Campus schedule and approval desk',
                   executiveSummary:
                       dashboardAsync.valueOrNull?.executiveSummaryParagraph,
+                  onAskAi: auth.hasPermission(PermissionCode.bookingsView)
+                      ? () => PrincipalAiDialog.show(context)
+                      : null,
+                  onSummarizeTodayAi:
+                      auth.hasPermission(PermissionCode.bookingsView)
+                          ? () => PrincipalAiDialog.show(
+                                context,
+                                initialScope: 'day',
+                                date: DateTime.now().toUtc(),
+                              )
+                          : null,
                 ),
                 if (canBroadcast) ...[
                   SizedBox(height: s.sm),
@@ -422,6 +434,8 @@ class _DashboardHeroBanner extends StatelessWidget {
     required this.isAdmin,
     required this.subtitle,
     this.executiveSummary,
+    this.onAskAi,
+    this.onSummarizeTodayAi,
   });
 
   final String greeting;
@@ -430,6 +444,8 @@ class _DashboardHeroBanner extends StatelessWidget {
   final bool isAdmin;
   final String subtitle;
   final String? executiveSummary;
+  final VoidCallback? onAskAi;
+  final VoidCallback? onSummarizeTodayAi;
 
   @override
   Widget build(BuildContext context) {
@@ -553,6 +569,46 @@ class _DashboardHeroBanner extends StatelessWidget {
                         executiveSummary!,
                         style: t.body.withColor(c.onNavy),
                       ),
+                    ),
+                  ],
+                  if (onAskAi != null || onSummarizeTodayAi != null) ...[
+                    SizedBox(height: s.md),
+                    Wrap(
+                      spacing: s.sm,
+                      runSpacing: s.xs,
+                      children: [
+                        if (onAskAi != null)
+                          AppPrimaryButton(
+                            label: 'Ask AI Advisor',
+                            leadingIcon: AppIcons.customise,
+                            inverted: true,
+                            onPressed: onAskAi,
+                          ),
+                        if (onSummarizeTodayAi != null)
+                          OutlinedButton.icon(
+                            onPressed: onSummarizeTodayAi,
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: c.onNavy,
+                              side: BorderSide(color: c.brass500),
+                              minimumSize: Size(
+                                s.minTouchTarget,
+                                s.buttonHeight,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: r.mdBorder,
+                              ),
+                            ),
+                            icon: AppIcon(
+                              AppIcons.calendar,
+                              size: 18,
+                              color: c.brass500,
+                            ),
+                            label: Text(
+                              'Summarize Today (AI)',
+                              style: t.body.semibold.withColor(c.onNavy),
+                            ),
+                          ),
+                      ],
                     ),
                   ],
                 ],
@@ -1044,6 +1100,41 @@ class _DashboardDecisionCard extends StatelessWidget {
                         alignment: WrapAlignment.spaceBetween,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
+                          Container(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: s.sm,
+                              vertical: s.xxs,
+                            ),
+                            decoration: BoxDecoration(
+                              color: c.ivory100,
+                              borderRadius: r.smBorder,
+                              border: Border.all(color: c.line),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                AppIcon(
+                                  booking.venueIcon,
+                                  size: 14,
+                                  color: c.saffronInk,
+                                ),
+                                SizedBox(width: s.xxs),
+                                Flexible(
+                                  child: Text(
+                                    booking.venueName,
+                                    style: t.caption.semibold.withColor(c.ink),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (booking.effectiveAiKeyword.isNotEmpty)
+                            StatusPill(
+                              label: booking.effectiveAiKeyword,
+                              tone: StatusTone.brass,
+                              icon: AppIcons.customise,
+                            ),
                           if (booking.needsPrincipal)
                             const StatusPill(
                               label: 'Needs Principal',
@@ -1059,13 +1150,16 @@ class _DashboardDecisionCard extends StatelessWidget {
                                 color: c.warningInk,
                               ),
                               SizedBox(width: s.xxs),
-                              Text(
-                                formatRelativeTime(
-                                  booking.createdAtUtc,
-                                  pastAsWaiting: true,
+                              Flexible(
+                                child: Text(
+                                  formatRelativeTime(
+                                    booking.createdAtUtc,
+                                    pastAsWaiting: true,
+                                  ),
+                                  style: t.caption.semibold
+                                      .withColor(c.warningInk),
+                                  overflow: TextOverflow.ellipsis,
                                 ),
-                                style:
-                                    t.caption.semibold.withColor(c.warningInk),
                               ),
                             ],
                           ),
@@ -1073,8 +1167,18 @@ class _DashboardDecisionCard extends StatelessWidget {
                       ),
                       SizedBox(height: s.sm),
                       Text(
-                        booking.plainEnglishSummary,
-                        style: t.h3.copyWith(fontWeight: FontWeight.w500),
+                        booking.eventName,
+                        style: t.h3.withColor(c.ink),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        booking.organiserSubtitle,
+                        style: t.caption.semibold.withColor(c.saffronInk),
+                      ),
+                      SizedBox(height: s.xs),
+                      Text(
+                        booking.effectiveAiSummary,
+                        style: t.body.withColor(c.inkMuted),
                       ),
                       if (booking.escalationReasons.isNotEmpty) ...[
                         SizedBox(height: s.xs),
@@ -1097,12 +1201,14 @@ class _DashboardDecisionCard extends StatelessWidget {
                                 color: c.inkMuted,
                               ),
                               SizedBox(width: s.xs),
-                              Text(
-                                formatDateTimeRangeIst(
-                                  booking.startsAtUtc,
-                                  booking.endsAtUtc,
+                              Flexible(
+                                child: Text(
+                                  formatDateTimeRangeIst(
+                                    booking.startsAtUtc,
+                                    booking.endsAtUtc,
+                                  ),
+                                  style: t.body,
                                 ),
-                                style: t.body,
                               ),
                             ],
                           ),
@@ -1115,9 +1221,11 @@ class _DashboardDecisionCard extends StatelessWidget {
                                 color: c.inkMuted,
                               ),
                               SizedBox(width: s.xs),
-                              Text(
-                                formatGuests(booking.attendees),
-                                style: t.body,
+                              Flexible(
+                                child: Text(
+                                  formatGuests(booking.attendees),
+                                  style: t.body,
+                                ),
                               ),
                             ],
                           ),
@@ -1130,9 +1238,11 @@ class _DashboardDecisionCard extends StatelessWidget {
                                 color: c.inkMuted,
                               ),
                               SizedBox(width: s.xs),
-                              Text(
-                                formatInrFromPaise(booking.totalPayablePaise),
-                                style: t.body.semibold.tabular,
+                              Flexible(
+                                child: Text(
+                                  formatInrFromPaise(booking.totalPayablePaise),
+                                  style: t.body.semibold.tabular,
+                                ),
                               ),
                             ],
                           ),

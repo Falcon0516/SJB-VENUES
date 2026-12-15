@@ -1,9 +1,11 @@
 """Pricing calculation, add-on stock locking, payment/refund bridge, and notification dispatch."""
 
+import asyncio
 import hashlib
 import importlib
 import json
 import math
+import re
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -15,6 +17,7 @@ from redis.asyncio import Redis
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.adapters.llm import NoneLLMAdapter
 from app.adapters.registry import AdapterRegistry
 from app.core.config import get_settings
 from app.core.enums import (
@@ -925,6 +928,231 @@ async def _build_booking_notification_context(
     return ctx, venue_id
 
 
+_WS_RE = re.compile(r"\s+")
+_FENCE_RE = re.compile(r"```(?:json)?\s*([\s\S]*?)```", re.IGNORECASE)
+_KEYWORD_PATTERNS: tuple[tuple[str, str], ...] = (
+    (r"\brobot(?:ics|s)?\b", "Robotics"),
+    (r"\b(?:cloud|kubernetes|k8s|devops|docker)\b", "Cloud Workshop"),
+    (r"\bbadminton\b", "Badminton"),
+    (r"\bhackathon\b", "Hackathon"),
+    (r"\b(?:handloom|craft)\b", "Handloom"),
+    (r"\bphotography\b", "Photography"),
+    (r"\brotary\b", "Board Review"),
+    (r"\b(?:healthcare|ai|ml|machine learning|llm)\b", "AI Seminar"),
+    (r"\bembedded\b", "Embedded"),
+    (r"\b(?:architectur|design showcase|showcase)\b", "Showcase"),
+    (r"\b(?:concert|music|cultural)\b", "Cultural"),
+    (r"\b(?:conclave|leadership|summit)\b", "Conclave"),
+    (r"\b(?:advisory|strategy|board)\b", "Advisory"),
+    (r"\bieee\b", "IEEE Event"),
+    (r"\bconvocation\b", "Convocation"),
+)
+_EVENT_TYPE_KEYWORDS: dict[str, str] = {
+    "sports": "Sports",
+    "exhibition": "Showcase",
+    "conference": "Conference",
+    "cultural": "Cultural",
+    "meeting": "Meeting",
+    "seminar": "Seminar",
+    "workshop": "Workshop",
+}
+_KEYWORD_STOPWORDS: frozenset[str] = frozenset(
+    {"the", "and", "for", "of", "at", "in", "on", "to", "a", "an", "by", "with", "annual", "south", "india"}
+)
+
+
+def _clean_single_line(raw: str | None) -> str:
+    return _WS_RE.sub(" ", str(raw or "")).strip()
+
+
+def _truncate_word_safe(text: str, max_len: int) -> str:
+    cleaned = _clean_single_line(text)
+    if len(cleaned) <= max_len:
+        return cleaned
+    if max_len <= 3:
+        return cleaned[:max_len]
+    cutoff = max_len - 3
+    head = cleaned[:cutoff].rstrip(" ,;:-")
+    if " " in head:
+        word_head = head.rsplit(" ", 1)[0].rstrip(" ,;:-")
+        if len(word_head) >= max(8, cutoff // 2):
+            head = word_head
+    return f"{head}..."
+
+
+def derive_booking_ai_summary_and_keyword(
+    event_details: dict[str, Any] | None,
+    *,
+    venue_name: str | None = None,
+    attendees: int = 0,
+    organisation: str | None = None,
+    reference: str | None = None,
+) -> tuple[str, str]:
+    """Deterministically derive concise (ai_summary <=110 chars, 1-2 word ai_keyword)."""
+    ed = event_details or {}
+    existing_summary = _clean_single_line(str(ed.get("ai_summary") or ""))
+    existing_keyword = _clean_single_line(str(ed.get("ai_keyword") or ""))
+
+    title = _clean_single_line(str(ed.get("title") or ed.get("event_name") or ""))
+    purpose_raw = _clean_single_line(str(ed.get("purpose") or ed.get("description") or ""))
+    event_type = _clean_single_line(str(ed.get("event_type") or ed.get("category") or ""))
+    org = (
+        _clean_single_line(str(ed.get("billing_name") or ed.get("organisation") or ""))
+        or _clean_single_line(organisation)
+    )
+
+    if existing_keyword:
+        keyword = " ".join(existing_keyword.split()[:2])[:24].strip()
+    else:
+        haystack = f"{title} {purpose_raw} {event_type}".lower()
+        keyword = ""
+        for pat, label in _KEYWORD_PATTERNS:
+            if re.search(pat, haystack):
+                keyword = label
+                break
+        if not keyword and event_type:
+            keyword = _EVENT_TYPE_KEYWORDS.get(event_type.lower(), "")
+        if not keyword and title:
+            words = [
+                w.strip("()[].,:-")
+                for w in title.split()
+                if w.strip("()[].,:-").lower() not in _KEYWORD_STOPWORDS and len(w.strip("()[].,:-")) >= 2
+            ]
+            if words:
+                keyword = " ".join(words[:2])[:24].strip()
+        if not keyword:
+            keyword = "Campus Event"
+
+    if existing_summary:
+        summary = _truncate_word_safe(existing_summary, 110)
+        return summary, keyword
+
+    # Ignore boilerplate purpose that just repeats the title verbatim
+    title_low = title.lower()
+    purpose_clean = purpose_raw
+    if purpose_clean and (
+        purpose_clean.lower() == title_low
+        or (title_low and purpose_clean.lower() == f"institutional community event: {title_low}")
+    ):
+        purpose_clean = ""
+
+    subject = purpose_clean or title or _clean_single_line(reference) or "Campus event"
+    short_subject = title or subject
+
+    candidates: list[str] = []
+    if attendees > 0 and org:
+        candidates.append(f"{attendees} guests · {subject} by {org}")
+        if short_subject != subject:
+            candidates.append(f"{attendees} guests · {short_subject} by {org}")
+    if attendees > 0 and venue_name:
+        candidates.append(f"{attendees} guests · {short_subject} at {venue_name}")
+    if org:
+        candidates.append(f"{subject} by {org}")
+        if short_subject != subject:
+            candidates.append(f"{short_subject} by {org}")
+    if attendees > 0:
+        candidates.append(f"{attendees} guests · {short_subject}")
+    candidates.append(subject)
+
+    chosen = next((c for c in candidates if len(c) <= 110), "")
+    summary = chosen or _truncate_word_safe(candidates[0], 110)
+    return summary, keyword
+
+
+async def enrich_event_details_with_ai_summary(
+    db: AsyncSession,
+    redis: Redis | None,
+    adapters: AdapterRegistry | None,
+    *,
+    event_details: dict[str, Any] | None,
+    venue_name: str | None = None,
+    attendees: int = 0,
+    organisation: str | None = None,
+    user_id: uuid.UUID | None = None,
+    reference: str | None = None,
+) -> dict[str, Any]:
+    """Populate `ai_summary` (<=110 chars) and `ai_keyword` via Groq (<=2.5s) or instant fallback."""
+    ed = dict(event_details or {})
+    if _clean_single_line(str(ed.get("ai_summary") or "")) and _clean_single_line(
+        str(ed.get("ai_keyword") or "")
+    ):
+        return ed
+
+    org = (
+        _clean_single_line(str(ed.get("billing_name") or ed.get("organisation") or ""))
+        or _clean_single_line(organisation)
+    )
+    if not org and user_id is not None:
+        prof_org = (
+            await db.execute(select(Profile.organisation).where(Profile.user_id == user_id))
+        ).scalar_one_or_none()
+        org = _clean_single_line(prof_org)
+
+    ai_enabled = True
+    if redis is not None:
+        try:
+            ai_enabled = bool(await settings_service.get_setting_value(db, redis, "ai.enabled"))
+        except Exception:
+            ai_enabled = True
+
+    llm_adapter = getattr(adapters, "llm", None) if adapters is not None else None
+    if ai_enabled and llm_adapter is not None and not isinstance(llm_adapter, NoneLLMAdapter):
+        from app.modules.customiser.redaction import sanitize_for_llm
+
+        safe_payload = {
+            "title": sanitize_for_llm(str(ed.get("title") or ed.get("event_name") or "")),
+            "event_type": sanitize_for_llm(str(ed.get("event_type") or "")),
+            "purpose": sanitize_for_llm(str(ed.get("purpose") or ed.get("description") or "")),
+            "organisation": sanitize_for_llm(org),
+            "venue": sanitize_for_llm(venue_name or ""),
+            "attendees": int(attendees or 0),
+        }
+        sys_prompt = (
+            "Generate a strict JSON object with exactly two string keys: "
+            '{"keyword": "<1-2 word topic tag max 20 chars>", '
+            '"summary": "<concise single-line executive summary max 110 chars>"} '
+            "for a college Principal reviewing a campus venue booking request. "
+            "Use ONLY provided facts. No markdown, no emojis, no newlines."
+        )
+        try:
+            resp = await asyncio.wait_for(
+                llm_adapter.complete(
+                    system_prompt=sys_prompt,
+                    user_prompt=json.dumps(safe_payload, ensure_ascii=True),
+                    max_tokens=90,
+                ),
+                timeout=2.2,
+            )
+            if resp is not None and resp.text:
+                raw_txt = resp.text.strip()
+                m = _FENCE_RE.search(raw_txt)
+                if m:
+                    raw_txt = m.group(1).strip()
+                parsed = json.loads(raw_txt)
+                if isinstance(parsed, dict):
+                    kw = _clean_single_line(str(parsed.get("keyword") or ""))
+                    sm = _clean_single_line(str(parsed.get("summary") or ""))
+                    if kw and not _clean_single_line(str(ed.get("ai_keyword") or "")):
+                        ed["ai_keyword"] = " ".join(kw.split()[:2])[:24].strip()
+                    if sm and not _clean_single_line(str(ed.get("ai_summary") or "")):
+                        ed["ai_summary"] = _truncate_word_safe(sm, 110)
+        except Exception as exc:
+            logger.warning("booking_ai_summary_fallback", error=str(exc)[:200])
+
+    det_summary, det_keyword = derive_booking_ai_summary_and_keyword(
+        ed,
+        venue_name=venue_name,
+        attendees=attendees,
+        organisation=org,
+        reference=reference,
+    )
+    if not _clean_single_line(str(ed.get("ai_summary") or "")):
+        ed["ai_summary"] = det_summary
+    if not _clean_single_line(str(ed.get("ai_keyword") or "")):
+        ed["ai_keyword"] = det_keyword
+    return ed
+
+
 async def dispatch_hod_alert_for_booking(
     db: AsyncSession,
     adapters: AdapterRegistry,
@@ -935,10 +1163,30 @@ async def dispatch_hod_alert_for_booking(
     renter: User | None,
     event: NotificationEvent | str,
     status_label: str,
+    amount_paise: int | None = None,
+    payer_org: str | None = None,
 ) -> NotificationLog | None:
-    """Best-effort HOD SMS alert dispatch without breaking booking transactions."""
+    """Best-effort role-routed SMS alert dispatch without breaking booking transactions."""
     try:
         notif_mod = importlib.import_module("app.modules.notifications.service")
+        routed_fn = getattr(notif_mod, "dispatch_role_routed_sms_alerts", None)
+        if routed_fn is not None:
+            res = await routed_fn(
+                db,
+                adapters,
+                redis,
+                get_settings(),
+                booking=booking,
+                venue=venue,
+                renter=renter,
+                event=event,
+                status_label=status_label,
+                amount_paise=amount_paise,
+                payer_org=payer_org,
+            )
+            if isinstance(res, list):
+                return res[0] if res and isinstance(res[0], NotificationLog) else None
+            return res if isinstance(res, NotificationLog) else None
         fn = getattr(notif_mod, "dispatch_hod_sms_alert", None)
         if fn is None:
             return None

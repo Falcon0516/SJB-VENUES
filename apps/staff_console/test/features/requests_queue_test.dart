@@ -81,6 +81,12 @@ void main() {
     expect(find.text('Requests'), findsWidgets);
     expect(find.text('Kengeri Civic Leadership Conclave'), findsWidgets);
     expect(find.text('Bengaluru Rust & Systems Workshop'), findsWidgets);
+    expect(find.text('Civic Conclave'), findsWidgets);
+    expect(find.text('Systems Workshop'), findsWidgets);
+    expect(
+      find.textContaining('SJBIT IEEE Student Branch'),
+      findsWidgets,
+    );
 
     // Filter to Needs Principal
     await tester.tap(find.textContaining('Needs Principal').first);
@@ -180,5 +186,8 @@ void main() {
 
     expect(find.byType(Dismissible), findsWidgets);
     expect(find.byType(ApprovalCard), findsWidgets);
+    expect(find.text('Kengeri Civic Leadership Conclave'), findsWidgets);
+    expect(find.text('Civic Conclave'), findsWidgets);
+    expect(find.text('Main Auditorium'), findsWidgets);
   });
 }

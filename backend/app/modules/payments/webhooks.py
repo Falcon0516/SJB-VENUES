@@ -7,6 +7,7 @@ from typing import Any
 
 from fastapi import status
 from redis.asyncio import Redis
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.registry import AdapterRegistry
@@ -24,6 +25,7 @@ from app.core.enums import (
 from app.core.errors import AppError
 from app.core.events import DomainEvent, event_bus
 from app.core.logging import get_logger
+from app.core.models.auth import User
 from app.core.models.bookings import Booking, BookingEvent
 from app.core.models.payments import Deposit, Payment
 from app.core.money import format_inr
@@ -421,6 +423,29 @@ class WebhookService:
                     context=notif_ctx,
                     attachments=[(f"{invoice.number.replace('/', '_')}.pdf", pdf_bytes, "application/pdf")],
                 )
+                if venue is not None:
+                    try:
+                        payer = (
+                            await db.execute(select(User).where(User.id == booking.user_id))
+                        ).scalar_one_or_none()
+                        await notification_service.dispatch_role_routed_sms_alerts(
+                            db,
+                            adapters,
+                            redis,
+                            settings,
+                            booking=booking,
+                            venue=venue,
+                            renter=payer,
+                            event=NotificationEvent.PAYMENT_RECEIVED,
+                            status_label="Payment Received",
+                            amount_paise=payment.amount_paise,
+                        )
+                    except Exception:
+                        logger.warning(
+                            "payment_captured_staff_sms_failed",
+                            booking_id=str(booking.id),
+                            payment_id=str(payment.id),
+                        )
 
                 await db.commit()
 
@@ -484,6 +509,29 @@ class WebhookService:
                 invoice = await invoice_service.issue_for_payment(
                     db, redis, settings, adapters, booking=booking, payment=payment
                 )
+                if venue is not None:
+                    try:
+                        payer = (
+                            await db.execute(select(User).where(User.id == booking.user_id))
+                        ).scalar_one_or_none()
+                        await notification_service.dispatch_role_routed_sms_alerts(
+                            db,
+                            adapters,
+                            redis,
+                            settings,
+                            booking=booking,
+                            venue=venue,
+                            renter=payer,
+                            event=NotificationEvent.PAYMENT_RECEIVED,
+                            status_label="Balance Payment Received",
+                            amount_paise=payment.amount_paise,
+                        )
+                    except Exception:
+                        logger.warning(
+                            "balance_payment_staff_sms_failed",
+                            booking_id=str(booking.id),
+                            payment_id=str(payment.id),
+                        )
                 await db.commit()
                 await event_bus.publish(
                     _payment_captured_event(
@@ -587,6 +635,29 @@ class WebhookService:
                                 "reason": reason,
                             },
                         )
+                        if venue is not None:
+                            try:
+                                payer = (
+                                    await db.execute(select(User).where(User.id == booking.user_id))
+                                ).scalar_one_or_none()
+                                await notification_service.dispatch_role_routed_sms_alerts(
+                                    db,
+                                    adapters,
+                                    redis,
+                                    settings,
+                                    booking=booking,
+                                    venue=venue,
+                                    renter=payer,
+                                    event=NotificationEvent.PAYMENT_FAILED,
+                                    status_label="Payment Failed",
+                                    amount_paise=payment.amount_paise,
+                                )
+                            except Exception:
+                                logger.warning(
+                                    "payment_failed_staff_sms_failed",
+                                    booking_id=str(booking.id),
+                                    payment_id=str(payment.id),
+                                )
                     await audit_service.log(
                         db,
                         None,

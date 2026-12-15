@@ -1,15 +1,16 @@
-"""Venue HOD phone resolution, E.164 normalization, and staff escalation phone helpers."""
+"""Venue/department HOD phone resolution, E.164 normalization, and role-based SMS target routing."""
 
 import json
 import re
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 from redis.asyncio import Redis
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
+from app.core.enums import NotificationEvent
 from app.core.models.venues import Venue
 from app.modules.settings import repository as settings_repository
 from app.modules.settings import service as settings_service
@@ -19,6 +20,49 @@ _INDIAN_10_RE = re.compile(r"^[6-9]\d{9}$")
 _INDIAN_12_RE = re.compile(r"^91[6-9]\d{9}$")
 _INDIAN_11_ZERO_RE = re.compile(r"^0[6-9]\d{9}$")
 _E164_DIGITS_RE = re.compile(r"^\+[1-9]\d{7,14}$")
+
+_CSC_TOKEN_RE = re.compile(r"(?:^|[^a-z])(csc|cse)(?:[^a-z]|$)")
+_ISE_TOKEN_RE = re.compile(r"(?:^|[^a-z])ise(?:[^a-z]|$)")
+
+_CAMPUS_WIDE_TOKENS: tuple[str, ...] = (
+    "auditorium",
+    "gallery",
+    "open-ground",
+    "open ground",
+    "stadium",
+    "board-room",
+    "board room",
+    "boardroom",
+)
+_CAMPUS_WIDE_DEPT_CODES: frozenset[str] = frozenset(
+    {
+        "AUDITORIUM",
+        "AUD",
+        "GALLERY",
+        "STADIUM",
+        "BOARD_ROOM",
+        "OPEN_GROUND",
+        "CAMPUS",
+        "GENERAL",
+    }
+)
+
+PAYMENT_SMS_EVENTS: frozenset[str] = frozenset(
+    {
+        NotificationEvent.PAYMENT_RECEIVED.value,
+        NotificationEvent.PAYMENT_FAILED.value,
+        NotificationEvent.REFUND_ISSUED.value,
+        NotificationEvent.DEPOSIT_RELEASED.value,
+    }
+)
+
+CANONICAL_DEPARTMENT_HODS: tuple[tuple[str, str], ...] = (
+    ("CSE", "CSE / CSC Department HOD"),
+    ("ISE", "ISE Department HOD"),
+    ("DEPT_SEMINAR", "Department Seminar Hall HOD"),
+    ("ECE", "ECE Department HOD"),
+    ("MECH", "Mechanical Department HOD"),
+)
 
 _SLUG_TO_SETTING_ATTR: dict[str, tuple[str, str]] = {
     "csc-seminar-hall": ("hod_phone_cse", "CSE HOD"),
@@ -31,6 +75,7 @@ _SLUG_TO_SETTING_ATTR: dict[str, tuple[str, str]] = {
 
 _DEPT_TO_SETTING_ATTR: dict[str, tuple[str, str]] = {
     "CSE": ("hod_phone_cse", "CSE HOD"),
+    "CSC": ("hod_phone_cse", "CSE HOD"),
     "AUDITORIUM": ("hod_phone_auditorium", "Auditorium HOD"),
     "GALLERY": ("hod_phone_gallery", "Gallery HOD"),
     "DEPT_SEMINAR": ("hod_phone_dept_seminar", "Dept Seminar HOD"),
@@ -47,6 +92,28 @@ class HODTarget:
     phone: str
     email: str | None = None
     label: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class VenueSmsClassification:
+    """Role-routing classification for a campus venue."""
+
+    is_campus_wide: bool
+    is_csc: bool
+    is_ise: bool
+    is_dept_seminar: bool
+    department_codes: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class SmsRecipientTarget:
+    """Role-tagged SMS recipient resolved for a venue/event."""
+
+    role: Literal["principal", "management", "hod"]
+    phone: str
+    label: str
+    name: str
+    email: str | None = None
 
 
 def normalize_e164_phone(raw: str | None) -> str | None:
@@ -229,12 +296,97 @@ async def list_all_hod_targets(db: AsyncSession, settings: Settings) -> list[HOD
     return targets
 
 
-async def _read_setting_phone_str(db: AsyncSession, redis: Redis | None, key: str) -> str:
-    if redis is not None:
-        val = await settings_service.get_setting_value(db, redis, key)
-        return str(val or "")
+async def _read_setting_raw(
+    db: AsyncSession, redis: Redis | None, key: str, default: Any = None
+) -> Any:
     row = await settings_repository.get_setting_row(db, key)
-    return str(row.value or "") if row is not None else ""
+    if row is not None:
+        return row.value
+    if redis is not None:
+        try:
+            return await settings_service.get_setting_value(db, redis, key)
+        except Exception:
+            pass
+    return default
+
+
+async def _read_setting_phone_str(db: AsyncSession, redis: Redis | None, key: str) -> str:
+    val = await _read_setting_raw(db, redis, key, "")
+    return str(val or "")
+
+
+def _normalize_phone_list(raw: Any) -> list[str]:
+    items: list[str] = []
+    if isinstance(raw, (list, tuple)):
+        candidates = [str(item) for item in raw]
+    elif isinstance(raw, str):
+        candidates = [part for part in re.split(r"[,;\n]+", raw) if part.strip()]
+    else:
+        candidates = []
+
+    for candidate in candidates:
+        norm = normalize_e164_phone(candidate)
+        if norm and norm not in items:
+            items.append(norm)
+    return items
+
+
+def classify_venue_sms_scope(venue: Venue) -> VenueSmsClassification:
+    """Classify venue as campus-wide vs department seminar hall (CSC/CSE, ISE, Dept Seminar, etc.)."""
+    slug = (venue.slug or "").strip().lower()
+    name = (venue.name or "").strip().lower()
+    category = (venue.category or "").strip().lower()
+    dept = (venue.department_code or "").strip().upper()
+    combined = f"{slug} {name}"
+
+    is_csc = bool(_CSC_TOKEN_RE.search(combined)) or dept in {"CSC", "CSE"}
+    is_ise = bool(_ISE_TOKEN_RE.search(combined)) or dept == "ISE"
+    has_campus_wide_hint = any(
+        tok in combined or tok in category for tok in _CAMPUS_WIDE_TOKENS
+    )
+    is_campus_wide = (
+        has_campus_wide_hint or dept in _CAMPUS_WIDE_DEPT_CODES
+    ) and not (is_csc or is_ise)
+
+    is_dept_seminar = (not is_campus_wide) and (
+        is_csc
+        or is_ise
+        or "dept-seminar" in slug
+        or "department-seminar" in slug
+        or "dept seminar" in name
+        or "department seminar" in name
+        or category == "seminar_hall"
+        or "seminar" in combined
+        or (bool(dept) and dept not in _CAMPUS_WIDE_DEPT_CODES)
+    )
+
+    codes: list[str] = []
+    if is_dept_seminar:
+        if dept and dept not in _CAMPUS_WIDE_DEPT_CODES:
+            codes.append(dept)
+        if is_csc:
+            for c in ("CSE", "CSC"):
+                if c not in codes:
+                    codes.append(c)
+        if is_ise and "ISE" not in codes:
+            codes.append("ISE")
+        if (
+            "dept-seminar" in slug
+            or "department-seminar" in slug
+            or "dept seminar" in name
+            or "department seminar" in name
+        ) and "DEPT_SEMINAR" not in codes:
+            codes.append("DEPT_SEMINAR")
+        if not codes:
+            codes.append("DEPT_SEMINAR")
+
+    return VenueSmsClassification(
+        is_campus_wide=is_campus_wide,
+        is_csc=is_csc,
+        is_ise=is_ise,
+        is_dept_seminar=is_dept_seminar,
+        department_codes=tuple(codes),
+    )
 
 
 def resolve_staff_escalation_phones(
@@ -257,21 +409,80 @@ def resolve_staff_escalation_phones(
     return phones
 
 
+async def resolve_principal_phones_from_db(
+    db: AsyncSession,
+    redis: Redis | None,
+    settings: Settings,
+) -> list[str]:
+    """Resolve deduplicated E.164 Principal phones from DB settings with .env fallback."""
+    list_raw = await _read_setting_raw(db, redis, "notifications.principal_phones", [])
+    phones = _normalize_phone_list(list_raw)
+    if not phones:
+        single_raw = await _read_setting_phone_str(db, redis, "notifications.principal_phone")
+        phones = _normalize_phone_list(single_raw)
+    if not phones:
+        phones = _normalize_phone_list(getattr(settings, "principal_phone", ""))
+    return phones
+
+
+async def resolve_management_phones_from_db(
+    db: AsyncSession,
+    redis: Redis | None,
+    settings: Settings,
+) -> list[str]:
+    """Resolve deduplicated E.164 College Management phones from DB settings with .env fallback."""
+    list_raw = await _read_setting_raw(db, redis, "notifications.management_phones", [])
+    phones = _normalize_phone_list(list_raw)
+    if not phones:
+        single_raw = await _read_setting_phone_str(db, redis, "notifications.admin_office_phone")
+        phones = _normalize_phone_list(single_raw)
+    if not phones:
+        phones = _normalize_phone_list(getattr(settings, "admin_office_phone", ""))
+    return phones
+
+
+async def resolve_department_hods_from_db(
+    db: AsyncSession,
+    redis: Redis | None,
+    settings: Settings,
+) -> dict[str, dict[str, str]]:
+    """Resolve department HOD contact directory keyed by uppercase department code."""
+    _ = settings
+    raw = await _read_setting_raw(db, redis, "notifications.department_hods", {})
+    if not isinstance(raw, dict):
+        return {}
+    out: dict[str, dict[str, str]] = {}
+    for raw_code, entry in raw.items():
+        if not isinstance(entry, dict):
+            continue
+        code = str(raw_code or entry.get("department_code") or "").strip().upper()
+        if not code:
+            continue
+        norm_phone = normalize_e164_phone(
+            str(entry.get("hod_phone") or entry.get("phone") or "")
+        )
+        out[code] = {
+            "department_code": code,
+            "label": str(entry.get("label") or f"{code} HOD").strip(),
+            "name": str(entry.get("hod_name") or entry.get("name") or f"{code} HOD").strip(),
+            "phone": norm_phone or "",
+            "email": str(entry.get("hod_email") or entry.get("email") or "").strip(),
+        }
+    return out
+
+
 async def resolve_escalation_phone_pair_from_db(
     db: AsyncSession,
     redis: Redis | None,
     settings: Settings,
 ) -> tuple[str | None, str | None]:
     """Resolve normalized (principal_phone, admin_office_phone) from DB settings with .env fallback."""
-    db_principal = await _read_setting_phone_str(db, redis, "notifications.principal_phone")
-    db_admin = await _read_setting_phone_str(db, redis, "notifications.admin_office_phone")
-    principal = normalize_e164_phone(db_principal) or normalize_e164_phone(
-        getattr(settings, "principal_phone", "")
+    principals = await resolve_principal_phones_from_db(db, redis, settings)
+    managements = await resolve_management_phones_from_db(db, redis, settings)
+    return (
+        principals[0] if principals else None,
+        managements[0] if managements else None,
     )
-    admin = normalize_e164_phone(db_admin) or normalize_e164_phone(
-        getattr(settings, "admin_office_phone", "")
-    )
-    return principal, admin
 
 
 async def resolve_staff_escalation_phones_from_db(
@@ -280,9 +491,104 @@ async def resolve_staff_escalation_phones_from_db(
     settings: Settings,
 ) -> list[str]:
     """Return deduplicated normalized escalation phones reading DB overrides first, then .env."""
-    principal, admin = await resolve_escalation_phone_pair_from_db(db, redis, settings)
+    principals = await resolve_principal_phones_from_db(db, redis, settings)
+    managements = await resolve_management_phones_from_db(db, redis, settings)
     phones: list[str] = []
-    for norm in (principal, admin):
+    for norm in (*principals, *managements):
         if norm and norm not in phones:
             phones.append(norm)
     return phones
+
+
+async def resolve_venue_sms_targets(
+    venue: Venue,
+    db: AsyncSession,
+    settings: Settings,
+    *,
+    event_type: str | NotificationEvent,
+    redis: Redis | None = None,
+) -> list[SmsRecipientTarget]:
+    """Resolve deduplicated role-tagged SMS recipients for a venue and lifecycle event.
+
+    Rules:
+    - Payment events (`payment_received`, `payment_failed`, `refund_issued`, `deposit_released`):
+      Principal + College Management ONLY (strictly excludes HODs).
+    - Venue booking/approval/cancellation/reschedule events:
+      Principal + College Management ALWAYS on every venue, PLUS matching Department HOD
+      for department seminar halls (`CSC Seminar Hall`, `ISE Seminar Hall`, `Department Seminar Hall`, etc.).
+      Campus-wide venues (`Main Auditorium`, `SJBIT Gallery`, `Open Ground`, `Indoor Stadium`, `Board Room`)
+      notify Principal + College Management ONLY.
+    """
+    principals = await resolve_principal_phones_from_db(db, redis, settings)
+    managements = await resolve_management_phones_from_db(db, redis, settings)
+
+    targets: list[SmsRecipientTarget] = []
+    seen_phones: set[str] = set()
+
+    for phone in principals:
+        if phone not in seen_phones:
+            seen_phones.add(phone)
+            targets.append(
+                SmsRecipientTarget(
+                    role="principal",
+                    phone=phone,
+                    label="Principal",
+                    name="Principal",
+                )
+            )
+
+    for phone in managements:
+        if phone not in seen_phones:
+            seen_phones.add(phone)
+            targets.append(
+                SmsRecipientTarget(
+                    role="management",
+                    phone=phone,
+                    label="College Management",
+                    name="College Management",
+                )
+            )
+
+    ev_norm = str(event_type or "").strip().lower()
+    if ev_norm in PAYMENT_SMS_EVENTS:
+        return targets
+
+    classification = classify_venue_sms_scope(venue)
+    if not classification.is_dept_seminar:
+        return targets
+
+    dept_hods = await resolve_department_hods_from_db(db, redis, settings)
+    hod_found = False
+    for code in classification.department_codes:
+        entry = dept_hods.get(code)
+        if entry and entry.get("phone"):
+            hod_phone = entry["phone"]
+            hod_found = True
+            if hod_phone not in seen_phones:
+                seen_phones.add(hod_phone)
+                targets.append(
+                    SmsRecipientTarget(
+                        role="hod",
+                        phone=hod_phone,
+                        label=entry.get("label") or f"{code} HOD",
+                        name=entry.get("name") or f"{code} HOD",
+                        email=entry.get("email") or None,
+                    )
+                )
+            break
+
+    if not hod_found:
+        fallback_hod = resolve_venue_hod_target(venue, settings)
+        if fallback_hod is not None and fallback_hod.phone not in seen_phones:
+            seen_phones.add(fallback_hod.phone)
+            targets.append(
+                SmsRecipientTarget(
+                    role="hod",
+                    phone=fallback_hod.phone,
+                    label=fallback_hod.label or venue.name,
+                    name=fallback_hod.name,
+                    email=fallback_hod.email,
+                )
+            )
+
+    return targets

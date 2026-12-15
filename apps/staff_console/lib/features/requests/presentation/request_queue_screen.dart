@@ -896,23 +896,69 @@ class _RequestQueueScreenState extends ConsumerState<RequestQueueScreen> {
                                 ),
                                 StaffTableColumn<StaffConsoleBooking>(
                                   label: 'Venue & Event',
-                                  flex: 3,
+                                  flex: 4,
                                   cellBuilder: (context, row) => Column(
                                     mainAxisAlignment: MainAxisAlignment.center,
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
-                                      Text(
-                                        row.venueName,
-                                        style: context.text.body.semibold,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
+                                      Row(
+                                        children: [
+                                          Container(
+                                            padding: const EdgeInsets.all(2),
+                                            decoration: BoxDecoration(
+                                              color: c.ivory100,
+                                              borderRadius:
+                                                  context.radii.smBorder,
+                                              border: Border.all(color: c.line),
+                                            ),
+                                            child: AppIcon(
+                                              row.venueIcon,
+                                              size: 12,
+                                              color: c.saffronInk,
+                                            ),
+                                          ),
+                                          SizedBox(width: s.xs),
+                                          Expanded(
+                                            child: Text(
+                                              row.eventName,
+                                              style: context.text.body.semibold,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                        ],
                                       ),
-                                      Text(
-                                        row.eventName,
-                                        style: context.text.caption,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
+                                      Row(
+                                        children: [
+                                          Flexible(
+                                            child: Text(
+                                              row.venueName,
+                                              style: context
+                                                  .text.caption.semibold
+                                                  .withColor(c.saffronInk),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                          if (row
+                                              .effectiveAiSummary.isNotEmpty) ...[
+                                            Text(
+                                              ' · ',
+                                              style: context.text.caption
+                                                  .withColor(c.inkMuted),
+                                            ),
+                                            Expanded(
+                                              child: Text(
+                                                row.effectiveAiSummary,
+                                                style: context.text.caption
+                                                    .withColor(c.inkMuted),
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ),
+                                          ],
+                                        ],
                                       ),
                                     ],
                                   ),
@@ -955,6 +1001,12 @@ class _RequestQueueScreenState extends ConsumerState<RequestQueueScreen> {
                                       runSpacing: 2,
                                       children: [
                                         BookingStatusPill(status: row.status),
+                                        if (row.effectiveAiKeyword.isNotEmpty)
+                                          StatusPill(
+                                            label: row.effectiveAiKeyword,
+                                            tone: StatusTone.brass,
+                                            icon: AppIcons.customise,
+                                          ),
                                         if (row.isNewRealtime)
                                           const StatusPill(
                                             label: 'New',
@@ -1086,6 +1138,12 @@ class _CompactSwipeRequestCard extends StatelessWidget {
 
     final card = ApprovalCard(
       summarySentence: booking.plainEnglishSummary,
+      venueName: booking.venueName,
+      venueIcon: booking.venueIcon,
+      eventTitle: booking.eventName,
+      organiserLabel: booking.organiserSubtitle,
+      aiKeyword: booking.effectiveAiKeyword,
+      aiSummary: booking.effectiveAiSummary,
       dateTimeLabel: formatDateTimeRangeIst(
         booking.startsAtUtc,
         booking.endsAtUtc,

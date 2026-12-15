@@ -418,12 +418,18 @@ void main() {
     });
 
     testWidgets(
-        'LoginPage and OtpVerificationPage hide dev demo helpers when !useFakeApi',
+        'LoginPage and OtpVerificationPage show dev demo helpers in local dev and hide them in production',
         (tester) async {
       final prefs = await initMockPrefs();
-      const liveEnv = AppEnv(
+      const liveLocalEnv = AppEnv(
         apiBaseUrl: 'http://100.88.12.5:8000/api/v1',
         environment: AppEnvMode.local,
+        authMode: AuthMode.dev,
+        useFakeApi: false,
+      );
+      const prodEnv = AppEnv(
+        apiBaseUrl: 'https://sjb.example.edu/api/v1',
+        environment: AppEnvMode.production,
         authMode: AuthMode.dev,
         useFakeApi: false,
       );
@@ -431,7 +437,30 @@ void main() {
       await tester.pumpWidget(
         buildTestMaterialWidget(
           prefs: prefs,
-          env: liveEnv,
+          env: liveLocalEnv,
+          child: const LoginPage(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Use demo account'), findsOneWidget);
+
+      await tester.pumpWidget(
+        buildTestMaterialWidget(
+          prefs: prefs,
+          env: liveLocalEnv,
+          child: const OtpVerificationPage(
+            identifier: '+919900112233',
+            channel: OtpChannel.phone,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Local dev mode: use 123456'), findsOneWidget);
+
+      await tester.pumpWidget(
+        buildTestMaterialWidget(
+          prefs: prefs,
+          env: prodEnv,
           child: const LoginPage(),
         ),
       );
@@ -441,7 +470,7 @@ void main() {
       await tester.pumpWidget(
         buildTestMaterialWidget(
           prefs: prefs,
-          env: liveEnv,
+          env: prodEnv,
           child: const OtpVerificationPage(
             identifier: '+919900112233',
             channel: OtpChannel.phone,

@@ -643,6 +643,12 @@ class ApprovalCard extends StatelessWidget {
     required this.onReject,
     this.needsPrincipal = false,
     this.escalationReason,
+    this.venueName,
+    this.venueIcon,
+    this.eventTitle,
+    this.organiserLabel,
+    this.aiKeyword,
+    this.aiSummary,
     this.onTapCard,
     this.onMoreActions,
     super.key,
@@ -658,6 +664,12 @@ class ApprovalCard extends StatelessWidget {
   final VoidCallback onReject;
   final bool needsPrincipal;
   final String? escalationReason;
+  final String? venueName;
+  final AppIcons? venueIcon;
+  final String? eventTitle;
+  final String? organiserLabel;
+  final String? aiKeyword;
+  final String? aiSummary;
   final VoidCallback? onTapCard;
   final VoidCallback? onMoreActions;
 
@@ -689,6 +701,42 @@ class ApprovalCard extends StatelessWidget {
                 crossAxisAlignment: WrapCrossAlignment.center,
                 alignment: WrapAlignment.spaceBetween,
                 children: [
+                  if (venueName != null && venueName!.trim().isNotEmpty)
+                    Container(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: s.sm,
+                        vertical: s.xxs,
+                      ),
+                      decoration: BoxDecoration(
+                        color: c.ivory100,
+                        borderRadius: r.smBorder,
+                        border: Border.all(color: c.line),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          AppIcon(
+                            venueIcon ?? AppIcons.venueAdmin,
+                            size: 14,
+                            color: c.saffronInk,
+                          ),
+                          SizedBox(width: s.xxs),
+                          Flexible(
+                            child: Text(
+                              venueName!,
+                              style: t.caption.semibold.withColor(c.ink),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  if (aiKeyword != null && aiKeyword!.trim().isNotEmpty)
+                    StatusPill(
+                      label: aiKeyword!,
+                      tone: StatusTone.brass,
+                      icon: AppIcons.customise,
+                    ),
                   if (needsPrincipal)
                     Container(
                       padding: EdgeInsets.symmetric(
@@ -743,10 +791,31 @@ class ApprovalCard extends StatelessWidget {
                 ],
               ),
               SizedBox(height: s.sm),
-              Text(
-                summarySentence,
-                style: t.h3.copyWith(fontWeight: FontWeight.w500),
-              ),
+              if (eventTitle != null && eventTitle!.trim().isNotEmpty) ...[
+                Text(
+                  eventTitle!,
+                  style: t.h3.withColor(c.ink),
+                ),
+                if (organiserLabel != null &&
+                    organiserLabel!.trim().isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    organiserLabel!,
+                    style: t.caption.semibold.withColor(c.saffronInk),
+                  ),
+                ],
+                SizedBox(height: s.xs),
+                Text(
+                  (aiSummary != null && aiSummary!.trim().isNotEmpty)
+                      ? aiSummary!
+                      : summarySentence,
+                  style: t.body.withColor(c.inkMuted),
+                ),
+              ] else
+                Text(
+                  summarySentence,
+                  style: t.h3.copyWith(fontWeight: FontWeight.w500),
+                ),
               if (escalationReason != null && escalationReason!.isNotEmpty) ...[
                 SizedBox(height: s.xs),
                 Text(

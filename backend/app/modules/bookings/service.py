@@ -484,7 +484,15 @@ async def create_booking(
             submitted_at = None
             event_details_payload = dict(payload.event_details)
         else:
-            event_details_payload = {**payload.event_details, "stock_committed": True}
+            event_details_payload = await pricing_bridge.enrich_event_details_with_ai_summary(
+                db,
+                redis,
+                adapters,
+                event_details={**payload.event_details, "stock_committed": True},
+                venue_name=venue.name,
+                attendees=payload.attendees,
+                user_id=user.id,
+            )
             target_status = (
                 BookingStatus.PAYMENT_PENDING if is_instant else BookingStatus.REQUESTED
             )
@@ -651,6 +659,7 @@ async def create_booking(
                     recipient_email="principal@sjbit.edu.in",
                     subject=f"New booking request {booking.reference} ({venue.name})",
                     body=f"{user.name} requested {venue.name} ({booking.reference}).",
+                    context={"skip_escalation_sms": True},
                 )
             await pricing_bridge.dispatch_hod_alert_for_booking(
                 db,
@@ -1033,7 +1042,16 @@ async def submit_booking(
     booking.version += 1
 
     if from_status == BookingStatus.DRAFT:
-        booking.event_details = {**(booking.event_details or {}), "stock_committed": True}
+        booking.event_details = await pricing_bridge.enrich_event_details_with_ai_summary(
+            db,
+            redis,
+            adapters,
+            event_details={**(booking.event_details or {}), "stock_committed": True},
+            venue_name=venue.name,
+            attendees=booking.attendees,
+            user_id=user.id,
+            reference=booking.reference,
+        )
         hold_minutes = int(
             await settings_service.get_setting_value(db, redis, "booking.hold_minutes")
         )
@@ -1067,6 +1085,16 @@ async def submit_booking(
             )
     else:
         # Resubmission keeps prior approvals history and creates a fresh review round
+        booking.event_details = await pricing_bridge.enrich_event_details_with_ai_summary(
+            db,
+            redis,
+            adapters,
+            event_details=booking.event_details,
+            venue_name=venue.name,
+            attendees=booking.attendees,
+            user_id=user.id,
+            reference=booking.reference,
+        )
         booking.submitted_at = now
         snap = dict(booking.approval_policy_snapshot or {})
         needs_principal, escalation_matches, policy_snapshot = await _resolve_policy_and_escalation(
@@ -1162,6 +1190,7 @@ async def submit_booking(
             recipient_email="principal@sjbit.edu.in",
             subject=f"Booking request {booking.reference} submitted ({venue.name})",
             body=f"{user.name} submitted {venue.name} ({booking.reference}).",
+            context={"skip_escalation_sms": True},
         )
     await pricing_bridge.dispatch_hod_alert_for_booking(
         db,
@@ -2055,6 +2084,14 @@ async def create_internal_booking(
     ends_utc = ensure_utc(payload.ends_at)
     details = dict(payload.event_details)
     details.setdefault("title", payload.title.strip())
+    ai_summary, ai_keyword = pricing_bridge.derive_booking_ai_summary_and_keyword(
+        details,
+        venue_name=venue.name,
+        attendees=payload.attendees,
+        organisation="SJB Institute of Technology",
+    )
+    details.setdefault("ai_summary", ai_summary)
+    details.setdefault("ai_keyword", ai_keyword)
 
     now = utc_now()
     booking = Booking(
@@ -2131,6 +2168,7 @@ async def create_internal_booking(
         recipient_email="principal@sjbit.edu.in",
         subject=f"Internal booking created: {booking.reference} ({venue.name})",
         body=f"{staff.user.name} booked internal event '{payload.title}' at {venue.name}.",
+        context={"skip_escalation_sms": True},
     )
     await pricing_bridge.dispatch_hod_alert_for_booking(
         db,
@@ -2139,7 +2177,7 @@ async def create_internal_booking(
         booking=booking,
         venue=venue,
         renter=staff.user,
-        event=NotificationEvent.PAYMENT_RECEIVED,
+        event=NotificationEvent.BOOKING_REQUESTED,
         status_label="Internal Event Confirmed",
     )
     await db.commit()
@@ -2522,7 +2560,7 @@ async def override_booking(
         recipient_email="principal@sjbit.edu.in",
         subject=f"Principal override ({ov_label}): {booking.reference}",
         body=f"Principal applied {ov_label} to {booking.reference} ({venue.name}): {reason_text}",
-        context={"reason": reason_text},
+        context={"reason": reason_text, "skip_escalation_sms": True},
     )
     await pricing_bridge.dispatch_hod_alert_for_booking(
         db,

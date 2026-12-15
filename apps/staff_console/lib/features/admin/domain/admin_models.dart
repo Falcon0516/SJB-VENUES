@@ -1838,7 +1838,7 @@ class AdminBrandingConfig {
 
 enum BroadcastAudience {
   allRenters('all_renters', 'All Renters'),
-  allHods('all_hods', 'All Department HODs'),
+  allHods('hods', 'All Department HODs'),
   specificVenueHod('venue_hod', 'Specific Venue HOD'),
   customPhones('custom_phones', 'Custom Phone Numbers'),
   allStaff('all_staff', 'All Staff');
@@ -1847,10 +1847,13 @@ enum BroadcastAudience {
   final String wireValue;
   final String label;
 
-  static BroadcastAudience fromWire(String value) => values.firstWhere(
-        (e) => e.wireValue == value,
-        orElse: () => BroadcastAudience.allHods,
-      );
+  static BroadcastAudience fromWire(String value) {
+    if (value == 'all_hods') return BroadcastAudience.allHods;
+    return values.firstWhere(
+      (e) => e.wireValue == value,
+      orElse: () => BroadcastAudience.allHods,
+    );
+  }
 }
 
 @immutable
@@ -1910,7 +1913,7 @@ class BroadcastRecord {
   });
 
   factory BroadcastRecord.fromJson(Map<String, dynamic> json) {
-    final audience = (json['audience'] ?? 'all_hods').toString();
+    final audience = (json['audience'] ?? 'hods').toString();
     final inApp = (json['in_app_sent_count'] as num?)?.toInt() ??
         (json['in_app_count'] as num?)?.toInt() ??
         (json['sent_in_app'] as num?)?.toInt() ??
@@ -2199,46 +2202,270 @@ class HodVenueEntryDto {
 }
 
 @immutable
+class DepartmentHodContactDto {
+  const DepartmentHodContactDto({
+    required this.departmentCode,
+    required this.label,
+    this.hodName,
+    this.hodPhone,
+    this.hodEmail,
+  });
+
+  factory DepartmentHodContactDto.fromJson(Map<String, dynamic> json) {
+    final code = (json['department_code'] ?? json['code'] ?? '').toString();
+    return DepartmentHodContactDto(
+      departmentCode: code,
+      label: (json['label'] ?? json['department_label'] ?? code).toString(),
+      hodName: json['hod_name']?.toString(),
+      hodPhone: json['hod_phone']?.toString(),
+      hodEmail: json['hod_email']?.toString(),
+    );
+  }
+
+  final String departmentCode;
+  final String label;
+  final String? hodName;
+  final String? hodPhone;
+  final String? hodEmail;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'department_code': departmentCode,
+        'label': label,
+        'hod_name': HodVenueEntryDto._cleanNullable(hodName),
+        'hod_phone': HodVenueEntryDto._cleanNullable(hodPhone),
+        'hod_email': HodVenueEntryDto._cleanNullable(hodEmail),
+      };
+
+  DepartmentHodContactDto copyWith({
+    String? departmentCode,
+    String? label,
+    String? hodName,
+    String? hodPhone,
+    String? hodEmail,
+  }) {
+    return DepartmentHodContactDto(
+      departmentCode: departmentCode ?? this.departmentCode,
+      label: label ?? this.label,
+      hodName: hodName ?? this.hodName,
+      hodPhone: hodPhone ?? this.hodPhone,
+      hodEmail: hodEmail ?? this.hodEmail,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DepartmentHodContactDto &&
+          departmentCode == other.departmentCode &&
+          label == other.label &&
+          hodName == other.hodName &&
+          hodPhone == other.hodPhone &&
+          hodEmail == other.hodEmail;
+
+  @override
+  int get hashCode =>
+      Object.hash(departmentCode, label, hodName, hodPhone, hodEmail);
+}
+
+@immutable
+class SmsRoutingSummaryDto {
+  const SmsRoutingSummaryDto({
+    required this.ruleKey,
+    required this.scopeLabel,
+    required this.recipientsLabel,
+    this.includesHod = false,
+    this.includesPrincipal = true,
+    this.includesManagement = true,
+    this.excludesHodReason,
+  });
+
+  factory SmsRoutingSummaryDto.fromJson(Map<String, dynamic> json) {
+    return SmsRoutingSummaryDto(
+      ruleKey: (json['rule_key'] ?? json['key'] ?? '').toString(),
+      scopeLabel: (json['scope_label'] ?? json['scope'] ?? '').toString(),
+      recipientsLabel:
+          (json['recipients_label'] ?? json['recipients'] ?? '').toString(),
+      includesHod: json['includes_hod'] == true,
+      includesPrincipal: json['includes_principal'] != false,
+      includesManagement: json['includes_management'] != false,
+      excludesHodReason: json['excludes_hod_reason']?.toString(),
+    );
+  }
+
+  final String ruleKey;
+  final String scopeLabel;
+  final String recipientsLabel;
+  final bool includesHod;
+  final bool includesPrincipal;
+  final bool includesManagement;
+  final String? excludesHodReason;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'rule_key': ruleKey,
+        'scope_label': scopeLabel,
+        'recipients_label': recipientsLabel,
+        'includes_hod': includesHod,
+        'includes_principal': includesPrincipal,
+        'includes_management': includesManagement,
+        if (excludesHodReason != null) 'excludes_hod_reason': excludesHodReason,
+      };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SmsRoutingSummaryDto &&
+          ruleKey == other.ruleKey &&
+          scopeLabel == other.scopeLabel &&
+          recipientsLabel == other.recipientsLabel &&
+          includesHod == other.includesHod &&
+          includesPrincipal == other.includesPrincipal &&
+          includesManagement == other.includesManagement &&
+          excludesHodReason == other.excludesHodReason;
+
+  @override
+  int get hashCode => Object.hash(
+        ruleKey,
+        scopeLabel,
+        recipientsLabel,
+        includesHod,
+        includesPrincipal,
+        includesManagement,
+        excludesHodReason,
+      );
+}
+
+@immutable
 class HodDirectoryDto {
   const HodDirectoryDto({
     required this.venues,
     this.principalPhone,
     this.adminOfficePhone,
+    this.principalPhones = const <String>[],
+    this.managementPhones = const <String>[],
+    this.departmentHods = const <DepartmentHodContactDto>[],
+    this.routingSummary = const <SmsRoutingSummaryDto>[],
   });
 
   factory HodDirectoryDto.fromJson(Map<String, dynamic> json) {
     final rawVenues =
         (json['venues'] as List?) ?? (json['items'] as List?) ?? const [];
+    final singlePrincipal = json['principal_phone']?.toString();
+    final singleAdmin = json['admin_office_phone']?.toString();
+    final parsedPrincipalPhones = _parseStringList(json['principal_phones']);
+    if (parsedPrincipalPhones.isEmpty &&
+        singlePrincipal != null &&
+        singlePrincipal.trim().isNotEmpty) {
+      parsedPrincipalPhones.add(singlePrincipal.trim());
+    }
+    final parsedManagementPhones = _parseStringList(
+      json['management_phones'] ?? json['admin_office_phones'],
+    );
+    if (parsedManagementPhones.isEmpty &&
+        singleAdmin != null &&
+        singleAdmin.trim().isNotEmpty) {
+      parsedManagementPhones.add(singleAdmin.trim());
+    }
+    final rawDepts = (json['department_hods'] as List?) ?? const [];
+    final rawRouting = (json['routing_summary'] as List?) ??
+        (json['sms_routing_summary'] as List?) ??
+        (json['routing_matrix'] as List?) ??
+        const [];
+
     return HodDirectoryDto(
       venues: [
         for (final row in rawVenues)
           if (row is Map)
             HodVenueEntryDto.fromJson(row.cast<String, dynamic>()),
       ],
-      principalPhone: json['principal_phone']?.toString(),
-      adminOfficePhone: json['admin_office_phone']?.toString(),
+      principalPhone: singlePrincipal ??
+          (parsedPrincipalPhones.isNotEmpty
+              ? parsedPrincipalPhones.first
+              : null),
+      adminOfficePhone: singleAdmin ??
+          (parsedManagementPhones.isNotEmpty
+              ? parsedManagementPhones.first
+              : null),
+      principalPhones: parsedPrincipalPhones,
+      managementPhones: parsedManagementPhones,
+      departmentHods: [
+        for (final row in rawDepts)
+          if (row is Map)
+            DepartmentHodContactDto.fromJson(row.cast<String, dynamic>()),
+      ],
+      routingSummary: [
+        for (final row in rawRouting)
+          if (row is Map)
+            SmsRoutingSummaryDto.fromJson(row.cast<String, dynamic>()),
+      ],
     );
+  }
+
+  static List<String> _parseStringList(Object? raw) {
+    if (raw is! List) return <String>[];
+    return raw
+        .map((e) => e?.toString().trim() ?? '')
+        .where((s) => s.isNotEmpty)
+        .toList();
   }
 
   final List<HodVenueEntryDto> venues;
   final String? principalPhone;
   final String? adminOfficePhone;
+  final List<String> principalPhones;
+  final List<String> managementPhones;
+  final List<DepartmentHodContactDto> departmentHods;
+  final List<SmsRoutingSummaryDto> routingSummary;
 
-  Map<String, dynamic> toJson() => <String, dynamic>{
-        'venues': [for (final v in venues) v.toJson()],
-        'principal_phone': HodVenueEntryDto._cleanNullable(principalPhone),
-        'admin_office_phone': HodVenueEntryDto._cleanNullable(adminOfficePhone),
-      };
+  List<String> get effectivePrincipalPhones {
+    if (principalPhones.isNotEmpty) return principalPhones;
+    final single = principalPhone?.trim();
+    if (single != null && single.isNotEmpty) return [single];
+    return const <String>[];
+  }
+
+  List<String> get effectiveManagementPhones {
+    if (managementPhones.isNotEmpty) return managementPhones;
+    final single = adminOfficePhone?.trim();
+    if (single != null && single.isNotEmpty) return [single];
+    return const <String>[];
+  }
+
+  Map<String, dynamic> toJson() {
+    final pPhones = effectivePrincipalPhones;
+    final mPhones = effectiveManagementPhones;
+    return <String, dynamic>{
+      'venues': [for (final v in venues) v.toJson()],
+      'principal_phone': pPhones.isNotEmpty
+          ? pPhones.first
+          : HodVenueEntryDto._cleanNullable(principalPhone),
+      'admin_office_phone': mPhones.isNotEmpty
+          ? mPhones.first
+          : HodVenueEntryDto._cleanNullable(adminOfficePhone),
+      'principal_phones': pPhones,
+      'management_phones': mPhones,
+      'department_hods': [for (final d in departmentHods) d.toJson()],
+      if (routingSummary.isNotEmpty)
+        'routing_summary': [for (final r in routingSummary) r.toJson()],
+    };
+  }
 
   HodDirectoryDto copyWith({
     List<HodVenueEntryDto>? venues,
     String? principalPhone,
     String? adminOfficePhone,
+    List<String>? principalPhones,
+    List<String>? managementPhones,
+    List<DepartmentHodContactDto>? departmentHods,
+    List<SmsRoutingSummaryDto>? routingSummary,
   }) {
     return HodDirectoryDto(
       venues: venues ?? this.venues,
       principalPhone: principalPhone ?? this.principalPhone,
       adminOfficePhone: adminOfficePhone ?? this.adminOfficePhone,
+      principalPhones: principalPhones ?? this.principalPhones,
+      managementPhones: managementPhones ?? this.managementPhones,
+      departmentHods: departmentHods ?? this.departmentHods,
+      routingSummary: routingSummary ?? this.routingSummary,
     );
   }
 
@@ -2248,12 +2475,20 @@ class HodDirectoryDto {
       other is HodDirectoryDto &&
           listEquals(venues, other.venues) &&
           principalPhone == other.principalPhone &&
-          adminOfficePhone == other.adminOfficePhone;
+          adminOfficePhone == other.adminOfficePhone &&
+          listEquals(principalPhones, other.principalPhones) &&
+          listEquals(managementPhones, other.managementPhones) &&
+          listEquals(departmentHods, other.departmentHods) &&
+          listEquals(routingSummary, other.routingSummary);
 
   @override
   int get hashCode => Object.hash(
         Object.hashAll(venues),
         principalPhone,
         adminOfficePhone,
+        Object.hashAll(principalPhones),
+        Object.hashAll(managementPhones),
+        Object.hashAll(departmentHods),
+        Object.hashAll(routingSummary),
       );
 }

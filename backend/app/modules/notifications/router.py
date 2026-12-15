@@ -269,7 +269,7 @@ async def get_staff_hod_directory(
     redis: Redis = Depends(get_redis),
     settings: Settings = Depends(get_settings),
 ) -> HodDirectoryResponse:
-    """Fetch venue HOD contact routing and Principal/Admin escalation phones (Super Admin only)."""
+    """Fetch venue/department HOD contact routing and Principal/Management escalation phones."""
     return await service.get_hod_directory(db, redis, settings)
 
 
@@ -282,7 +282,7 @@ async def update_staff_hod_directory(
     redis: Redis = Depends(get_redis),
     settings: Settings = Depends(get_settings),
 ) -> HodDirectoryResponse:
-    """Update venue HOD contact routing and Principal/Admin escalation phones (Super Admin only)."""
+    """Update venue/department HOD contact routing and Principal/Management escalation phones."""
     return await service.update_hod_directory(
         db,
         redis,

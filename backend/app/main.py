@@ -81,6 +81,7 @@ from app.modules.realtime.router import router as realtime_router
 from app.modules.reports.router import router as reports_router
 from app.modules.settings.router import admin_router as settings_admin_router
 from app.modules.settings.router import public_router as settings_public_router
+from app.modules.staff_ai.router import router as staff_ai_router
 from app.modules.venues.router import admin_router as venues_admin_router
 from app.modules.venues.router import public_router as venues_public_router
 
@@ -356,8 +357,9 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
     app.include_router(notifications_assets_router, prefix=prefix)
     app.include_router(notifications_sms_gateway_router, prefix=prefix)
 
-    # A05 customiser, reports, realtime
+    # A05 customiser, staff_ai, reports, realtime
     app.include_router(customiser_router, prefix=prefix)
+    app.include_router(staff_ai_router, prefix=prefix)
     app.include_router(reports_router, prefix=prefix)
     app.include_router(realtime_router, prefix=prefix)
 

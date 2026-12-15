@@ -28,7 +28,7 @@ from app.core.enums import (
 )
 from app.core.errors import AppError
 from app.core.logging import get_logger
-from app.core.models.auth import User
+from app.core.models.auth import Profile, User
 from app.core.models.bookings import Booking
 from app.core.models.content import NotificationLog, NotificationTemplate
 from app.core.models.venues import Venue
@@ -48,10 +48,16 @@ from app.modules.notifications.defaults import (
     URGENT_NOTIFICATION_EVENTS,
 )
 from app.modules.notifications.hod_resolver import (
+    CANONICAL_DEPARTMENT_HODS,
+    PAYMENT_SMS_EVENTS,
+    classify_venue_sms_scope,
     list_all_hod_targets,
     normalize_e164_phone,
-    resolve_escalation_phone_pair_from_db,
+    resolve_department_hods_from_db,
+    resolve_management_phones_from_db,
+    resolve_principal_phones_from_db,
     resolve_venue_hod_target,
+    resolve_venue_sms_targets,
 )
 from app.modules.notifications.schemas import (
     BroadcastCreateRequest,
@@ -61,6 +67,7 @@ from app.modules.notifications.schemas import (
     BroadcastSmsPreviewRequest,
     BroadcastSmsPreviewResponse,
     BroadcastTargetRead,
+    DepartmentHodContactRead,
     DeviceRead,
     DeviceRegisterRequest,
     HodDirectoryResponse,
@@ -76,6 +83,7 @@ from app.modules.notifications.schemas import (
     NotificationTemplateUpdateRequest,
     NotificationTestSendResponse,
     NotificationVariableRead,
+    SmsRoutingSummaryRead,
 )
 from app.modules.notifications.sms_formatter import format_sms_message
 from app.modules.realtime import service as realtime_service
@@ -475,19 +483,27 @@ async def dispatch_event(
             recipients.append((u, prof.extra if prof else {}))
 
     is_staff_event = event_val in STAFF_NOTIFICATION_EVENTS or bool(target_roles)
-    escalation_targets: list[tuple[str, str]] = []
-    if is_staff_event and user_id is None:
-        esc_principal, esc_admin = await resolve_escalation_phone_pair_from_db(db, redis, cfg)
+    skip_escalation_sms = str((context or {}).get("skip_escalation_sms") or "").lower() in {
+        "1",
+        "true",
+        "yes",
+    }
+    escalation_targets: list[tuple[str, str, str]] = []
+    if is_staff_event and user_id is None and not skip_escalation_sms:
+        esc_principals = await resolve_principal_phones_from_db(db, redis, cfg)
+        esc_managements = await resolve_management_phones_from_db(db, redis, cfg)
         if target_roles:
-            if StaffRoleName.PRINCIPAL.value in target_roles and esc_principal:
-                escalation_targets.append(("Principal", esc_principal))
-            if StaffRoleName.ADMINISTRATION.value in target_roles and esc_admin:
-                escalation_targets.append(("Admin Office", esc_admin))
+            if StaffRoleName.PRINCIPAL.value in target_roles:
+                for p in esc_principals:
+                    escalation_targets.append(("Principal", p, "principal"))
+            if StaffRoleName.ADMINISTRATION.value in target_roles:
+                for p in esc_managements:
+                    escalation_targets.append(("College Management", p, "management"))
         else:
-            if esc_principal:
-                escalation_targets.append(("Principal", esc_principal))
-            if esc_admin:
-                escalation_targets.append(("Admin Office", esc_admin))
+            for p in esc_principals:
+                escalation_targets.append(("Principal", p, "principal"))
+            for p in esc_managements:
+                escalation_targets.append(("College Management", p, "management"))
 
     if not recipients and not escalation_targets:
         return []
@@ -633,16 +649,17 @@ async def dispatch_event(
             logs.append(log_row)
 
     if escalation_targets:
-        esc_sms_body: str | None = None
-        for esc_label, esc_phone in escalation_targets:
+        esc_sms_by_role: dict[str, str] = {}
+        for esc_label, esc_phone, esc_role in escalation_targets:
             if not esc_phone or esc_phone in seen_staff_sms_phones:
                 continue
             seen_staff_sms_phones.add(esc_phone)
+            esc_sms_body = esc_sms_by_role.get(esc_role)
             if esc_sms_body is None:
                 esc_sms_res = await format_sms_message(
                     adapters,
                     cfg,
-                    recipient_role="staff",
+                    recipient_role=esc_role,
                     event=event_val,
                     facts={
                         **ctx,
@@ -653,6 +670,7 @@ async def dispatch_event(
                     },
                 )
                 esc_sms_body = esc_sms_res.text
+                esc_sms_by_role[esc_role] = esc_sms_body
 
             esc_log = NotificationLog(
                 user_id=None,
@@ -686,6 +704,129 @@ async def dispatch_event(
     return logs
 
 
+async def dispatch_role_routed_sms_alerts(
+    db: AsyncSession,
+    adapters: AdapterRegistry,
+    redis: Redis | None,
+    settings: Settings | None = None,
+    *,
+    booking: Booking,
+    venue: Venue,
+    renter: User | None,
+    event: NotificationEvent | str,
+    status_label: str,
+    amount_paise: int | None = None,
+    payer_org: str | None = None,
+) -> list[NotificationLog]:
+    """Resolve role-routed SMS targets (Principal, Management, Dept HOD) and queue <=160-char alerts."""
+    cfg = settings or get_settings()
+    targets = await resolve_venue_sms_targets(
+        venue,
+        db,
+        cfg,
+        event_type=event,
+        redis=redis,
+    )
+    if not targets:
+        return []
+
+    starts_ist = to_ist(booking.starts_at)
+    ends_ist = to_ist(booking.ends_at)
+    date_ist = f"{starts_ist.strftime('%d %b %H:%M')}-{ends_ist.strftime('%H:%M')}"
+    ed = booking.event_details or {}
+    event_title = str(ed.get("title") or ed.get("event_name") or "").strip()
+
+    org_from_ed = str(ed.get("billing_name") or ed.get("organisation") or "").strip()
+    prof_org = ""
+    if not payer_org and not org_from_ed and renter is not None:
+        prof_org_val = (
+            await db.execute(select(Profile.organisation).where(Profile.user_id == renter.id))
+        ).scalar_one_or_none()
+        prof_org = str(prof_org_val or "").strip()
+
+    effective_org = (payer_org or org_from_ed or prof_org).strip()
+    renter_name = renter.name if renter is not None else "Guest"
+    if effective_org and effective_org.lower() != renter_name.lower():
+        renter_or_org = f"{renter_name} ({effective_org})"
+    else:
+        renter_or_org = effective_org or renter_name
+
+    ev_norm = str(event or "").strip().lower()
+    effective_amount = int(amount_paise) if amount_paise is not None else int(booking.total_paise or 0)
+    amount_str = (
+        format_inr(effective_amount)
+        if (effective_amount > 0 or ev_norm in PAYMENT_SMS_EVENTS)
+        else ""
+    )
+
+    facts: dict[str, Any] = {
+        "venue_short": venue.name,
+        "venue": venue.name,
+        "status_label": status_label,
+        "event_title": event_title,
+        "renter_or_org": renter_or_org,
+        "date_ist": date_ist,
+        "booking_ref": booking.reference,
+        "amount": amount_str,
+    }
+
+    formatted_by_role: dict[str, str] = {}
+    logs: list[NotificationLog] = []
+    sms_queued_any = False
+    now = utc_now()
+
+    for target in targets:
+        sms_text = formatted_by_role.get(target.role)
+        if sms_text is None:
+            formatted = await format_sms_message(
+                adapters,
+                cfg,
+                recipient_role=target.role,
+                event=str(event),
+                facts=facts,
+            )
+            sms_text = formatted.text
+            formatted_by_role[target.role] = sms_text
+
+        subj_prefix = {
+            "principal": "Principal Alert",
+            "management": "Management Alert",
+            "hod": "HOD Alert",
+        }.get(target.role, "Staff Alert")
+
+        log_row = NotificationLog(
+            user_id=None,
+            booking_id=booking.id,
+            event=str(event),
+            channel=NotificationChannel.SMS.value,
+            recipient=target.phone,
+            subject=f"{subj_prefix}: {venue.name} ({booking.reference})",
+            body=sms_text,
+            status=NotificationDeliveryStatus.QUEUED.value,
+            created_at=now,
+        )
+        db.add(log_row)
+        await db.flush()
+
+        if redis is not None:
+            await enqueue_sms_delivery(
+                redis,
+                log_id=log_row.id,
+                phone=target.phone,
+                message=sms_text,
+                recipient_label=target.name,
+            )
+            sms_queued_any = True
+        else:
+            await deliver_log_entry(db, adapters, log_row)
+        logs.append(log_row)
+
+    if sms_queued_any:
+        await trigger_sms_drain(cfg)
+
+    return logs
+
+
 async def dispatch_hod_sms_alert(
     db: AsyncSession,
     adapters: AdapterRegistry,
@@ -698,62 +839,19 @@ async def dispatch_hod_sms_alert(
     event: NotificationEvent | str,
     status_label: str,
 ) -> NotificationLog | None:
-    """Resolve venue HOD phone, format <=160-char SMS, log queued entry, and enqueue FIFO delivery."""
-    cfg = settings or get_settings()
-    hod = resolve_venue_hod_target(venue, cfg)
-    if hod is None:
-        return None
-
-    starts_ist = to_ist(booking.starts_at)
-    ends_ist = to_ist(booking.ends_at)
-    date_ist = f"{starts_ist.strftime('%d %b %H:%M')}-{ends_ist.strftime('%H:%M')}"
-    event_title = str((booking.event_details or {}).get("title") or "").strip()
-    renter_label = renter.name if renter is not None else "Guest"
-
-    formatted = await format_sms_message(
+    """Resolve role-routed SMS targets, format <=160-char SMS, log queued entries, and enqueue FIFO delivery."""
+    logs = await dispatch_role_routed_sms_alerts(
+        db,
         adapters,
-        cfg,
-        recipient_role="hod",
-        event=str(event),
-        facts={
-            "venue_short": venue.name,
-            "venue": venue.name,
-            "status_label": status_label,
-            "event_title": event_title,
-            "renter_or_org": renter_label,
-            "date_ist": date_ist,
-            "booking_ref": booking.reference,
-            "amount": format_inr(booking.total_paise),
-        },
+        redis,
+        settings,
+        booking=booking,
+        venue=venue,
+        renter=renter,
+        event=event,
+        status_label=status_label,
     )
-
-    log_row = NotificationLog(
-        user_id=None,
-        booking_id=booking.id,
-        event=str(event),
-        channel=NotificationChannel.SMS.value,
-        recipient=hod.phone,
-        subject=f"HOD Alert: {venue.name} ({booking.reference})",
-        body=formatted.text,
-        status=NotificationDeliveryStatus.QUEUED.value,
-        created_at=utc_now(),
-    )
-    db.add(log_row)
-    await db.flush()
-
-    if redis is not None:
-        await enqueue_sms_delivery(
-            redis,
-            log_id=log_row.id,
-            phone=hod.phone,
-            message=formatted.text,
-            recipient_label=hod.name,
-        )
-        await trigger_sms_drain(cfg)
-    else:
-        await deliver_log_entry(db, adapters, log_row)
-
-    return log_row
+    return logs[0] if logs else None
 
 
 async def enqueue_notification(
@@ -1454,12 +1552,21 @@ def _normalize_optional_phone(raw: str | None, field_label: str) -> str | None:
     return norm
 
 
+def _normalize_phone_list_payload(raw_list: list[str], field_label: str) -> list[str]:
+    normalized: list[str] = []
+    for idx, raw in enumerate(raw_list):
+        norm = _normalize_optional_phone(raw, f"{field_label}[{idx}]")
+        if norm and norm not in normalized:
+            normalized.append(norm)
+    return normalized
+
+
 async def get_hod_directory(
     db: AsyncSession,
     redis: Redis,
     settings: Settings,
 ) -> HodDirectoryResponse:
-    """Return active venues' HOD contacts alongside Principal and Admin Office escalation phones."""
+    """Return active venues, department HODs, Principal/Management phones, and SMS routing summary."""
     venues = list(
         (
             await db.execute(
@@ -1471,9 +1578,118 @@ async def get_hod_directory(
         .scalars()
         .all()
     )
-    principal_phone, admin_office_phone = await resolve_escalation_phone_pair_from_db(
-        db, redis, settings
+    principal_phones = await resolve_principal_phones_from_db(db, redis, settings)
+    management_phones = await resolve_management_phones_from_db(db, redis, settings)
+    dept_hods_map = await resolve_department_hods_from_db(db, redis, settings)
+
+    principal_phone = principal_phones[0] if principal_phones else None
+    admin_office_phone = management_phones[0] if management_phones else None
+
+    venue_dept_fallback: dict[str, Venue] = {}
+    for v in venues:
+        cls = classify_venue_sms_scope(v)
+        if cls.is_dept_seminar:
+            for code in cls.department_codes:
+                venue_dept_fallback.setdefault(code, v)
+
+    dept_entries: list[DepartmentHodContactRead] = []
+    seen_codes: set[str] = set()
+    for code, default_label in CANONICAL_DEPARTMENT_HODS:
+        seen_codes.add(code)
+        stored = dept_hods_map.get(code)
+        if not stored and code == "CSE":
+            stored = dept_hods_map.get("CSC")
+        if stored and stored.get("phone"):
+            dept_entries.append(
+                DepartmentHodContactRead(
+                    department_code=code,
+                    label=stored.get("label") or default_label,
+                    hod_name=stored.get("name") or None,
+                    hod_phone=stored.get("phone") or None,
+                    hod_email=stored.get("email") or None,
+                )
+            )
+        else:
+            fallback_venue = venue_dept_fallback.get(code)
+            fallback_target = (
+                resolve_venue_hod_target(fallback_venue, settings)
+                if fallback_venue is not None
+                else None
+            )
+            dept_entries.append(
+                DepartmentHodContactRead(
+                    department_code=code,
+                    label=(stored or {}).get("label") or default_label,
+                    hod_name=(stored or {}).get("name")
+                    or (fallback_target.name if fallback_target else None),
+                    hod_phone=fallback_target.phone if fallback_target else None,
+                    hod_email=(stored or {}).get("email")
+                    or (fallback_target.email if fallback_target else None),
+                )
+            )
+
+    for code, entry in sorted(dept_hods_map.items()):
+        if code in seen_codes or (code == "CSC" and "CSE" in seen_codes and not entry.get("phone")):
+            continue
+        seen_codes.add(code)
+        dept_entries.append(
+            DepartmentHodContactRead(
+                department_code=code,
+                label=entry.get("label") or f"{code} HOD",
+                hod_name=entry.get("name") or None,
+                hod_phone=entry.get("phone") or None,
+                hod_email=entry.get("email") or None,
+            )
+        )
+
+    routing_summary: list[SmsRoutingSummaryRead] = []
+    for v in venues:
+        cls = classify_venue_sms_scope(v)
+        targets = await resolve_venue_sms_targets(
+            v, db, settings, event_type=NotificationEvent.BOOKING_REQUESTED, redis=redis
+        )
+        p_list = [t.phone for t in targets if t.role == "principal"]
+        m_list = [t.phone for t in targets if t.role == "management"]
+        h_list = [t.phone for t in targets if t.role == "hod"]
+        dept_label = v.department_code or (cls.department_codes[0] if cls.department_codes else None)
+        if cls.is_dept_seminar:
+            desc = (
+                f"Principal + College Management + {dept_label or 'Department'} HOD"
+                if h_list
+                else f"Principal + College Management (configure {dept_label or 'Department'} HOD)"
+            )
+        else:
+            desc = "Principal + College Management only"
+        routing_summary.append(
+            SmsRoutingSummaryRead(
+                scope="venue",
+                venue_id=v.id,
+                venue_slug=v.slug,
+                venue_name=v.name,
+                classification="dept_seminar" if cls.is_dept_seminar else "campus_wide",
+                department_code=dept_label,
+                principal_phones=p_list,
+                management_phones=m_list,
+                hod_phones=h_list,
+                recipients_description=desc,
+            )
+        )
+
+    routing_summary.append(
+        SmsRoutingSummaryRead(
+            scope="payment_alerts",
+            venue_id=None,
+            venue_slug=None,
+            venue_name="All Payment, Refund & Deposit Alerts",
+            classification="payments",
+            department_code=None,
+            principal_phones=principal_phones,
+            management_phones=management_phones,
+            hod_phones=[],
+            recipients_description="Principal + College Management only (HODs excluded)",
+        )
     )
+
     return HodDirectoryResponse(
         venues=[
             HodVenueContactRead(
@@ -1489,7 +1705,27 @@ async def get_hod_directory(
         ],
         principal_phone=principal_phone,
         admin_office_phone=admin_office_phone,
+        principal_phones=principal_phones,
+        management_phones=management_phones,
+        department_hods=dept_entries,
+        routing_summary=routing_summary,
     )
+
+
+async def _sync_venue_hod_content_blocks(db: AsyncSession, venue: Venue) -> None:
+    storage_key = entity_storage_key("venue", venue.id)
+    for block in (
+        await EntityPublishingService.get_draft_row(db, storage_key),
+        await EntityPublishingService.get_published_row(db, storage_key),
+    ):
+        if block is not None and isinstance(block.content, dict):
+            block.content = {
+                **block.content,
+                "department_code": venue.department_code,
+                "hod_name": venue.hod_name,
+                "hod_phone": venue.hod_phone,
+                "hod_email": venue.hod_email,
+            }
 
 
 async def update_hod_directory(
@@ -1502,11 +1738,32 @@ async def update_hod_directory(
     ip: str | None = None,
     request_id: str | None = None,
 ) -> HodDirectoryResponse:
-    """Update venue HOD routing fields and escalation phone settings (Super Admin only)."""
+    """Update venue/department HOD routing fields and Principal/Management SMS phone lists."""
     setting_keys_updated: list[str] = []
     venue_cache_keys: list[str] = []
 
-    if "principal_phone" in payload.model_fields_set:
+    if "principal_phones" in payload.model_fields_set and payload.principal_phones is not None:
+        norm_principals = _normalize_phone_list_payload(
+            payload.principal_phones, "principal_phones"
+        )
+        await settings_repository.upsert_setting(
+            db,
+            key="notifications.principal_phones",
+            value=norm_principals,
+            updated_by=actor.id,
+            change_note="Updated via HOD directory",
+        )
+        await settings_repository.upsert_setting(
+            db,
+            key="notifications.principal_phone",
+            value=norm_principals[0] if norm_principals else "",
+            updated_by=actor.id,
+            change_note="Synced from principal_phones via HOD directory",
+        )
+        setting_keys_updated.extend(
+            ["notifications.principal_phones", "notifications.principal_phone"]
+        )
+    elif "principal_phone" in payload.model_fields_set:
         norm_principal = _normalize_optional_phone(payload.principal_phone, "principal_phone")
         await settings_repository.upsert_setting(
             db,
@@ -1515,9 +1772,39 @@ async def update_hod_directory(
             updated_by=actor.id,
             change_note="Updated via HOD directory",
         )
-        setting_keys_updated.append("notifications.principal_phone")
+        await settings_repository.upsert_setting(
+            db,
+            key="notifications.principal_phones",
+            value=[norm_principal] if norm_principal else [],
+            updated_by=actor.id,
+            change_note="Synced from principal_phone via HOD directory",
+        )
+        setting_keys_updated.extend(
+            ["notifications.principal_phone", "notifications.principal_phones"]
+        )
 
-    if "admin_office_phone" in payload.model_fields_set:
+    if "management_phones" in payload.model_fields_set and payload.management_phones is not None:
+        norm_mgmt = _normalize_phone_list_payload(
+            payload.management_phones, "management_phones"
+        )
+        await settings_repository.upsert_setting(
+            db,
+            key="notifications.management_phones",
+            value=norm_mgmt,
+            updated_by=actor.id,
+            change_note="Updated via HOD directory",
+        )
+        await settings_repository.upsert_setting(
+            db,
+            key="notifications.admin_office_phone",
+            value=norm_mgmt[0] if norm_mgmt else "",
+            updated_by=actor.id,
+            change_note="Synced from management_phones via HOD directory",
+        )
+        setting_keys_updated.extend(
+            ["notifications.management_phones", "notifications.admin_office_phone"]
+        )
+    elif "admin_office_phone" in payload.model_fields_set:
         norm_admin = _normalize_optional_phone(payload.admin_office_phone, "admin_office_phone")
         await settings_repository.upsert_setting(
             db,
@@ -1526,7 +1813,89 @@ async def update_hod_directory(
             updated_by=actor.id,
             change_note="Updated via HOD directory",
         )
-        setting_keys_updated.append("notifications.admin_office_phone")
+        await settings_repository.upsert_setting(
+            db,
+            key="notifications.management_phones",
+            value=[norm_admin] if norm_admin else [],
+            updated_by=actor.id,
+            change_note="Synced from admin_office_phone via HOD directory",
+        )
+        setting_keys_updated.extend(
+            ["notifications.admin_office_phone", "notifications.management_phones"]
+        )
+
+    dept_row = await settings_repository.get_setting_row(db, "notifications.department_hods")
+    dept_map: dict[str, dict[str, str]] = (
+        dict(dept_row.value) if dept_row is not None and isinstance(dept_row.value, dict) else {}
+    )
+    dept_map_changed = False
+    explicit_venue_ids = {item.venue_id for item in payload.venues}
+    explicit_dept_codes: set[str] = set()
+
+    if payload.department_hods:
+        active_venues = list(
+            (await db.execute(select(Venue).where(Venue.archived_at.is_(None)))).scalars().all()
+        )
+        for dept_item in payload.department_hods:
+            dept_code = dept_item.department_code.strip().upper()
+            if not dept_code:
+                raise AppError(
+                    ErrorCode.VALIDATION_ERROR,
+                    "department_code cannot be blank.",
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                )
+            explicit_dept_codes.add(dept_code)
+            existing_entry = (
+                dict(dept_map.get(dept_code) or {})
+                if isinstance(dept_map.get(dept_code), dict)
+                else {}
+            )
+            default_label = dict(CANONICAL_DEPARTMENT_HODS).get(dept_code, f"{dept_code} HOD")
+            label = (
+                (dept_item.label or "").strip()
+                if "label" in dept_item.model_fields_set
+                else str(existing_entry.get("label") or default_label)
+            ) or default_label
+            hod_name = (
+                (dept_item.hod_name or "").strip()
+                if "hod_name" in dept_item.model_fields_set
+                else str(existing_entry.get("hod_name") or existing_entry.get("name") or "")
+            )
+            hod_phone = (
+                _normalize_optional_phone(
+                    dept_item.hod_phone, f"department_hods[{dept_code}].hod_phone"
+                )
+                or ""
+                if "hod_phone" in dept_item.model_fields_set
+                else str(existing_entry.get("hod_phone") or existing_entry.get("phone") or "")
+            )
+            hod_email = (
+                (dept_item.hod_email or "").strip()
+                if "hod_email" in dept_item.model_fields_set
+                else str(existing_entry.get("hod_email") or existing_entry.get("email") or "")
+            )
+
+            dept_map[dept_code] = {
+                "department_code": dept_code,
+                "label": label,
+                "hod_name": hod_name,
+                "hod_phone": hod_phone,
+                "hod_email": hod_email,
+            }
+            dept_map_changed = True
+
+            for v in active_venues:
+                if v.id in explicit_venue_ids:
+                    continue
+                cls = classify_venue_sms_scope(v)
+                if cls.is_dept_seminar and dept_code in cls.department_codes:
+                    if not v.department_code:
+                        v.department_code = dept_code
+                    v.hod_name = hod_name or None
+                    v.hod_phone = hod_phone or None
+                    v.hod_email = hod_email or None
+                    await _sync_venue_hod_content_blocks(db, v)
+                    venue_cache_keys.append(f"venue:{v.slug}")
 
     updated_venue_ids: list[str] = []
     for item in payload.venues:
@@ -1553,22 +1922,33 @@ async def update_hod_directory(
         if "hod_email" in item.model_fields_set:
             venue.hod_email = (item.hod_email or "").strip() or None
 
-        storage_key = entity_storage_key("venue", venue.id)
-        for block in (
-            await EntityPublishingService.get_draft_row(db, storage_key),
-            await EntityPublishingService.get_published_row(db, storage_key),
-        ):
-            if block is not None and isinstance(block.content, dict):
-                block.content = {
-                    **block.content,
-                    "department_code": venue.department_code,
-                    "hod_name": venue.hod_name,
-                    "hod_phone": venue.hod_phone,
-                    "hod_email": venue.hod_email,
+        await _sync_venue_hod_content_blocks(db, venue)
+
+        cls = classify_venue_sms_scope(venue)
+        if cls.is_dept_seminar and cls.department_codes:
+            sync_code = (venue.department_code or cls.department_codes[0]).strip().upper()
+            if sync_code and sync_code not in explicit_dept_codes:
+                dept_map[sync_code] = {
+                    "department_code": sync_code,
+                    "label": dict(CANONICAL_DEPARTMENT_HODS).get(sync_code, f"{sync_code} HOD"),
+                    "hod_name": venue.hod_name or "",
+                    "hod_phone": venue.hod_phone or "",
+                    "hod_email": venue.hod_email or "",
                 }
+                dept_map_changed = True
 
         venue_cache_keys.append(f"venue:{venue.slug}")
         updated_venue_ids.append(str(venue.id))
+
+    if dept_map_changed:
+        await settings_repository.upsert_setting(
+            db,
+            key="notifications.department_hods",
+            value=dept_map,
+            updated_by=actor.id,
+            change_note="Updated department HODs via HOD directory",
+        )
+        setting_keys_updated.append("notifications.department_hods")
 
     await audit_service.log(
         db,
@@ -1578,6 +1958,7 @@ async def update_hod_directory(
         actor.id,
         after={
             "updated_venue_ids": updated_venue_ids,
+            "updated_dept_codes": sorted(explicit_dept_codes),
             "setting_keys_updated": setting_keys_updated,
         },
         ip=ip,
@@ -1585,12 +1966,12 @@ async def update_hod_directory(
     )
     await db.commit()
 
-    for key in setting_keys_updated:
+    for key in set(setting_keys_updated):
         await settings_service.invalidate_setting_cache(redis, key)
     if venue_cache_keys:
         await invalidate_caches(
             redis,
-            exact_keys=["venues:list", *venue_cache_keys],
+            exact_keys=["venues:list", *set(venue_cache_keys)],
             prefixes=["venues:list:"],
         )
 

@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:venue_booking_app/features/auth/data/renter_auth_repository.dart';
 import 'package:venue_booking_app/features/auth/domain/auth_models.dart';
 import 'package:venue_booking_app/features/auth/presentation/widgets/saffron_auth_shell.dart';
+import 'package:venue_booking_app/features/booking_flow/presentation/widgets/demo_fill_helper.dart';
 
 class OtpVerificationPage extends ConsumerStatefulWidget {
   const OtpVerificationPage({
@@ -30,6 +31,15 @@ class OtpVerificationPage extends ConsumerStatefulWidget {
 class _OtpVerificationPageState extends ConsumerState<OtpVerificationPage> {
   String _code = '';
   String? _errorText;
+  bool _demoOtpFilled = false;
+
+  void _fillDevOtp() {
+    setState(() {
+      _code = '123456';
+      _errorText = null;
+      _demoOtpFilled = true;
+    });
+  }
 
   Future<void> _verify(String code) async {
     if (code.length < 6) {
@@ -94,12 +104,20 @@ class _OtpVerificationPageState extends ConsumerState<OtpVerificationPage> {
     final actionState = ref.watch(renterAuthControllerProvider);
     final displayTarget =
         widget.identifier.isEmpty ? 'your contact' : widget.identifier;
+    final showDevFill =
+        !env.isProduction && (env.useFakeApi || env.authMode == AuthMode.dev);
 
     return SaffronAuthShell(
       title: 'Verify your code',
       subtitle: 'Enter the 6-digit code sent to $displayTarget.',
       backTooltip: 'Back',
       onBack: () => context.canPop() ? context.pop() : context.go('/login'),
+      headerTrailing: showDevFill
+          ? DemoFillActionButton(
+              isLoading: actionState.isBusy,
+              onPressed: _fillDevOtp,
+            )
+          : null,
       cardChild: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -107,6 +125,9 @@ class _OtpVerificationPageState extends ConsumerState<OtpVerificationPage> {
             errorText: _errorText,
             onChanged: (v) {
               _code = v;
+              if (_demoOtpFilled) {
+                setState(() => _demoOtpFilled = false);
+              }
               if (_errorText != null && v.length < 6) {
                 setState(() => _errorText = null);
               }
@@ -117,11 +138,26 @@ class _OtpVerificationPageState extends ConsumerState<OtpVerificationPage> {
             },
             onResend: _resend,
           ),
-          if (env.useFakeApi && env.isLocal) ...[
+          if (showDevFill) ...[
             SizedBox(height: s.sm),
-            Text(
-              'Local dev mode: use 123456',
-              style: t.caption.withColor(c.brassInk),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    _demoOtpFilled
+                        ? 'Dev OTP 123456 filled — tap Verify and continue.'
+                        : 'Local dev mode: use 123456',
+                    style: t.caption.withColor(
+                      _demoOtpFilled ? c.successInk : c.brassInk,
+                    ),
+                  ),
+                ),
+                if (_demoOtpFilled)
+                  const StatusPill(
+                    label: '123456',
+                    tone: StatusTone.success,
+                  ),
+              ],
             ),
           ],
           SizedBox(height: s.lg),

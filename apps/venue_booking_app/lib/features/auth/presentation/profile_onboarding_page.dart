@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:venue_booking_app/bootstrap/app_bootstrap.dart';
 import 'package:venue_booking_app/features/auth/data/renter_auth_repository.dart';
 import 'package:venue_booking_app/features/auth/domain/auth_models.dart';
 import 'package:venue_booking_app/features/auth/presentation/widgets/saffron_auth_shell.dart';
@@ -49,6 +50,7 @@ class _ProfileOnboardingPageState extends ConsumerState<ProfileOnboardingPage> {
   String? _nameError;
   String? _orgError;
   String? _consentError;
+  int _demoFillCount = 0;
 
   @override
   void initState() {
@@ -138,48 +140,67 @@ class _ProfileOnboardingPageState extends ConsumerState<ProfileOnboardingPage> {
     }
   }
 
-  /// Temporary non-production helper matching Step 3's Demo fill button so
-  /// testers can populate profile onboarding details with one click.
-  void _handleDemoFillProfile(FormDefinitionDto? formDto) {
-    final userName = ref.read(authControllerProvider).user?.name.trim() ?? '';
+  /// Non-production helper matching Step 3's Demo fill button so testers can
+  /// cycle cleanly through the 5 canonical seeded renter personas.
+  Future<void> _handleDemoFillProfile(FormDefinitionDto? formDto) async {
+    final prefs = ref.read(sharedPreferencesProvider);
+    final authUser = ref.read(authControllerProvider).user;
+    DemoRenterPersona persona;
+    if (_demoFillCount == 0) {
+      final matched = DemoFillCycler.personaForUser(authUser);
+      if (matched != null) {
+        persona = matched;
+        await DemoFillCycler.setNextAfterPersona(prefs, matched);
+      } else {
+        persona = await DemoFillCycler.advanceAndGetPersona(prefs);
+      }
+    } else {
+      persona = await DemoFillCycler.advanceAndGetPersona(prefs);
+    }
+    _demoFillCount += 1;
+    if (!mounted) return;
+
     final nextAnswers = Map<String, dynamic>.from(_dynamicAnswers);
+    final validGstin = DemoFillCycler.validGstinOrEmpty(persona);
 
     if (formDto != null) {
       for (final sec in formDto.sections) {
         for (final field in sec.fields) {
-          final existing = nextAnswers[field.key];
           final k = field.key.toLowerCase();
-          final hasInvalidGstin = k.contains('gst') &&
-              existing is String &&
-              existing.trim().isNotEmpty &&
-              Validators.gstin(existing) != null;
-          final isUnset = existing == null ||
-              (existing is String && existing.trim().isEmpty) ||
-              (existing is List && existing.isEmpty);
-          if (!isUnset && !hasInvalidGstin) continue;
           final type = DynamicFieldType.fromWire(field.type);
           if (type == DynamicFieldType.imageUpload) {
             continue;
           } else if (k.contains('gst')) {
-            const prefix = '29AABCU9603R1Z';
-            nextAnswers[field.key] =
-                '$prefix${Validators.computeGstinCheckChar(prefix)}';
+            nextAnswers[field.key] = validGstin;
+            continue;
           } else if (k.contains('address')) {
-            nextAnswers[field.key] =
-                'No. 42, BGS Health & Education City, Kengeri, Bengaluru 560060';
+            nextAnswers[field.key] = persona.billingAddress;
+            continue;
           } else if (k.contains('description') ||
               k.contains('about') ||
               k.contains('bio')) {
-            nextAnswers[field.key] =
-                'Community service and educational outreach organisation hosting civic events.';
-          } else if (k.contains('dept') || k.contains('department')) {
-            nextAnswers[field.key] = 'Academic Outreach Cell';
+            nextAnswers[field.key] = persona.organisationDescription.isNotEmpty
+                ? persona.organisationDescription
+                : 'External event organiser booking campus venues at SJB Institute of Technology.';
+            continue;
           } else if (k.contains('desig') ||
               k.contains('role') ||
               k.contains('title')) {
-            nextAnswers[field.key] = 'Programme Convenor';
+            nextAnswers[field.key] = persona.profession;
+            continue;
           } else if (k.contains('phone') || k.contains('mobile')) {
-            nextAnswers[field.key] = '+919845012345';
+            nextAnswers[field.key] = persona.phone;
+            continue;
+          }
+
+          final existing = nextAnswers[field.key];
+          final isUnset = existing == null ||
+              (existing is String && existing.trim().isEmpty) ||
+              (existing is List && existing.isEmpty);
+          if (!isUnset) continue;
+
+          if (k.contains('dept') || k.contains('department')) {
+            nextAnswers[field.key] = 'Academic Outreach Cell';
           } else if (type == DynamicFieldType.toggle) {
             nextAnswers[field.key] = true;
           } else if (type == DynamicFieldType.number ||
@@ -207,14 +228,10 @@ class _ProfileOnboardingPageState extends ConsumerState<ProfileOnboardingPage> {
     }
 
     setState(() {
-      if (userName.isNotEmpty) {
-        _nameController.text = userName;
-      } else if (_nameController.text.trim().isEmpty) {
-        _nameController.text = 'Meera Kulkarni';
-      }
-      _renterType = RenterType.externalOrganisation;
-      _orgController.text = 'Rotary Club of Kengeri';
-      _professionController.text = 'Programme Convenor';
+      _nameController.text = persona.name;
+      _renterType = persona.renterType;
+      _orgController.text = persona.organisationName;
+      _professionController.text = persona.profession;
       _dynamicAnswers = nextAnswers;
       _acceptedTerms = true;
       _nameError = null;
@@ -224,7 +241,7 @@ class _ProfileOnboardingPageState extends ConsumerState<ProfileOnboardingPage> {
 
     AppToast.show(
       context,
-      message: 'Demo profile details filled.',
+      message: 'Demo profile details filled for ${persona.name}.',
       tone: AppToastTone.success,
     );
   }

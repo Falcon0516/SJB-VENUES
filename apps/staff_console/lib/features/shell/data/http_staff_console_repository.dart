@@ -1679,7 +1679,18 @@ class HttpStaffConsoleRepository implements StaffConsoleRepository {
     final venueName = (json['venue_name'] as String?) ?? 'Campus Venue';
     final renterName = (json['renter_name'] as String?) ?? 'Renter';
     final version = (json['version'] as num?)?.toInt() ?? 1;
-    final org = (json['organisation'] as String?) ?? '';
+    final eventDetails = json['event_details'] is Map
+        ? _asMap(json['event_details'])
+        : const <String, dynamic>{};
+    final org = _firstNonEmpty([
+          eventDetails['billing_name'],
+          eventDetails['organisation'],
+          eventDetails['organization'],
+          json['organisation'],
+          json['organization'],
+          json['billing_name'],
+        ]) ??
+        '';
     final sla =
         json['sla'] is Map ? _asMap(json['sla']) : const <String, dynamic>{};
     final renterWire = (json['renter_type'] as String?) ?? 'external_individual';
@@ -1700,9 +1711,6 @@ class HttpStaffConsoleRepository implements StaffConsoleRepository {
       );
     }
 
-    final eventDetails = json['event_details'] is Map
-        ? _asMap(json['event_details'])
-        : const <String, dynamic>{};
     final venueIdStr = (json['venue_id'] ?? '').toString();
     final rawVenueThumb = _firstNonEmpty([
       json['venue_cover_url'],
@@ -1722,22 +1730,43 @@ class HttpStaffConsoleRepository implements StaffConsoleRepository {
       venueId: venueIdStr,
       venueName: venueName,
       venueCapacity: (json['venue_capacity'] as num?)?.toInt() ?? 0,
+      venueCategory: _firstNonEmpty([
+            json['venue_category'],
+            json['category'],
+          ]) ??
+          '',
       venueThumbUrl: normalizedVenueThumb,
       eventName: _firstNonEmpty([
             json['event_title'],
             eventDetails['title'],
+            eventDetails['name'],
             json['title'],
           ]) ??
           'Campus Event',
       eventType: _firstNonEmpty([
-            eventDetails['event_type'],
             json['event_type'],
+            eventDetails['event_type'],
+            eventDetails['category'],
           ]) ??
           (category == RenterCategory.internal ? 'Internal' : 'External'),
       purpose: _firstNonEmpty([
             json['purpose'],
             eventDetails['purpose'],
             eventDetails['description'],
+          ]) ??
+          '',
+      aiSummary: _firstNonEmpty([
+            json['ai_summary'],
+            eventDetails['ai_summary'],
+            json['purpose'],
+            eventDetails['purpose'],
+          ]) ??
+          '',
+      aiKeyword: _firstNonEmpty([
+            json['ai_keyword'],
+            eventDetails['ai_keyword'],
+            json['event_type'],
+            eventDetails['event_type'],
           ]) ??
           '',
       layoutLabel: _firstNonEmpty([
@@ -1812,11 +1841,22 @@ class HttpStaffConsoleRepository implements StaffConsoleRepository {
     final renter = json['renter'] is Map
         ? _asMap(json['renter'])
         : const <String, dynamic>{};
-    final renterName = (renter['name'] as String?) ?? 'Renter';
-    final org = (renter['organisation'] as String?) ?? '';
+    final renterName = (renter['name'] as String?) ??
+        (json['renter_name'] as String?) ??
+        'Renter';
     final eventDetails = json['event_details'] is Map
         ? _asMap(json['event_details'])
         : const <String, dynamic>{};
+    final org = _firstNonEmpty([
+          eventDetails['billing_name'],
+          eventDetails['organisation'],
+          eventDetails['organization'],
+          json['organisation'],
+          json['organization'],
+          renter['organisation'],
+          renter['organization'],
+        ]) ??
+        '';
     final sla =
         json['sla'] is Map ? _asMap(json['sla']) : const <String, dynamic>{};
     final totalPaise = (json['total_paise'] as num?)?.toInt() ?? 0;
@@ -1964,22 +2004,44 @@ class HttpStaffConsoleRepository implements StaffConsoleRepository {
       venueId: (json['venue_id'] ?? '').toString(),
       venueName: venueName,
       venueCapacity: (json['venue_capacity'] as num?)?.toInt() ?? 0,
+      venueCategory: _firstNonEmpty([
+            json['venue_category'],
+            json['category'],
+          ]) ??
+          '',
       venueThumbUrl: detailThumbUrl,
       eventName: _firstNonEmpty([
+            json['event_title'],
             eventDetails['title'],
             eventDetails['name'],
-            json['event_title'],
+            json['title'],
           ]) ??
           'Campus Event',
       eventType: _firstNonEmpty([
+            json['event_type'],
             eventDetails['event_type'],
             eventDetails['category'],
           ]) ??
           'Academic / Conference',
       purpose: _firstNonEmpty([
+            json['purpose'],
             eventDetails['purpose'],
             eventDetails['description'],
             eventDetails['title'],
+          ]) ??
+          '',
+      aiSummary: _firstNonEmpty([
+            json['ai_summary'],
+            eventDetails['ai_summary'],
+            json['purpose'],
+            eventDetails['purpose'],
+          ]) ??
+          '',
+      aiKeyword: _firstNonEmpty([
+            json['ai_keyword'],
+            eventDetails['ai_keyword'],
+            json['event_type'],
+            eventDetails['event_type'],
           ]) ??
           '',
       layoutLabel: _firstNonEmpty([

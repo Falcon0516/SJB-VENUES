@@ -1,13 +1,16 @@
 import 'dart:async';
 
+import 'package:api_client/api_client.dart';
 import 'package:core/core.dart';
 import 'package:design_system/design_system.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:venue_booking_app/bootstrap/app_bootstrap.dart';
 import 'package:venue_booking_app/features/auth/data/renter_auth_repository.dart';
 import 'package:venue_booking_app/features/auth/domain/auth_models.dart';
 import 'package:venue_booking_app/features/auth/presentation/widgets/saffron_auth_shell.dart';
+import 'package:venue_booking_app/features/booking_flow/presentation/widgets/demo_fill_helper.dart';
 
 class PhoneLoginPage extends ConsumerStatefulWidget {
   const PhoneLoginPage({this.fromLocation, super.key});
@@ -60,10 +63,22 @@ class _PhoneLoginPageState extends ConsumerState<PhoneLoginPage> {
     );
   }
 
+  Future<void> _handleDemoFill() async {
+    final prefs = ref.read(sharedPreferencesProvider);
+    final persona = await DemoFillCycler.advanceAndGetPersona(prefs);
+    if (!mounted) return;
+    setState(() {
+      _phoneController.text = DemoFillCycler.local10DigitPhone(persona);
+      _renterType = persona.renterType;
+      _phoneError = null;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = context.space;
     final t = context.text;
+    final env = ref.watch(appEnvProvider);
     final actionState = ref.watch(renterAuthControllerProvider);
 
     return SaffronAuthShell(
@@ -71,6 +86,12 @@ class _PhoneLoginPageState extends ConsumerState<PhoneLoginPage> {
       subtitle:
           'We will send a 6-digit verification code to your Indian mobile number.',
       onBack: () => context.canPop() ? context.pop() : context.go('/login'),
+      headerTrailing: !env.isProduction
+          ? DemoFillActionButton(
+              isLoading: actionState.isBusy,
+              onPressed: _handleDemoFill,
+            )
+          : null,
       cardChild: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

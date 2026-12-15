@@ -1,5 +1,6 @@
 """LLM provider adapter for customiser parsing & explanation (none, Gemini, OpenAI, Grok, Groq, Anthropic)."""
 
+import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 
@@ -50,6 +51,23 @@ _OPENAI_COMPAT_DEFAULTS: dict[LLMProviderType, tuple[str, str]] = {
     ),
 }
 
+_PROVIDER_DEFAULT_URLS: dict[str, str] = {
+    provider.value: url for provider, (url, _model) in _OPENAI_COMPAT_DEFAULTS.items()
+}
+_PROVIDER_DEFAULT_MODELS: dict[str, str] = {
+    provider.value: model for provider, (_url, model) in _OPENAI_COMPAT_DEFAULTS.items()
+}
+
+_THINK_BLOCK_RE = re.compile(r"<think\b[^>]*>[\s\S]*?</think>", re.IGNORECASE)
+_UNCLOSED_THINK_RE = re.compile(r"<think\b[^>]*>[\s\S]*$", re.IGNORECASE)
+
+
+def strip_think_blocks(raw: str) -> str:
+    """Remove `<think>...</think>` reasoning blocks emitted by thinking models."""
+    cleaned = _THINK_BLOCK_RE.sub("", raw)
+    cleaned = _UNCLOSED_THINK_RE.sub("", cleaned)
+    return cleaned.strip()
+
 
 class OpenAILLMAdapter(LLMAdapter):
     DEFAULT_BASE_URL = "https://api.openai.com/v1/chat/completions"
@@ -59,16 +77,14 @@ class OpenAILLMAdapter(LLMAdapter):
         api_key: str,
         model: str = "",
         *,
-        base_url: str = DEFAULT_BASE_URL,
+        base_url: str = "",
         provider_name: str = LLMProviderType.OPENAI.value,
     ) -> None:
         self.api_key = api_key
-        default_model = {
-            LLMProviderType.GROK.value: "grok-3-mini",
-            LLMProviderType.GROQ.value: "llama-3.3-70b-versatile",
-        }.get(provider_name, "gpt-4o-mini")
+        default_model = _PROVIDER_DEFAULT_MODELS.get(provider_name, "gpt-4o-mini")
+        default_url = _PROVIDER_DEFAULT_URLS.get(provider_name, self.DEFAULT_BASE_URL)
         self.model = model.strip() or default_model
-        self.base_url = base_url.strip() or self.DEFAULT_BASE_URL
+        self.base_url = base_url.strip() or default_url
         self.provider_name = provider_name
 
     async def complete(
@@ -94,8 +110,9 @@ class OpenAILLMAdapter(LLMAdapter):
             resp.raise_for_status()
             data = resp.json()
             usage = data.get("usage", {})
+            raw_content = data["choices"][0]["message"].get("content") or ""
             return LLMResponse(
-                text=str(data["choices"][0]["message"]["content"]),
+                text=strip_think_blocks(str(raw_content)),
                 input_tokens=int(usage.get("prompt_tokens", 0)),
                 output_tokens=int(usage.get("completion_tokens", 0)),
                 model=self.model,

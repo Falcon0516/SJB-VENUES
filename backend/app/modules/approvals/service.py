@@ -572,6 +572,73 @@ async def delete_saved_view(
     await db.commit()
 
 
+def _resolve_booking_summary_fields(
+    booking: Booking,
+    *,
+    venue_name: str,
+    profile_org: str | None,
+) -> tuple[str, str | None, str | None, str | None, str, str]:
+    ed = booking.event_details or {}
+    event_title = (
+        str(ed.get("title") or ed.get("event_name") or "").strip()
+        or booking.reference
+        or "Campus Event"
+    )
+    ed_org = str(ed.get("billing_name") or ed.get("organisation") or "").strip()
+    prof_org = str(profile_org or "").strip()
+    organisation = ed_org or prof_org or None
+    purpose = str(ed.get("purpose") or "").strip() or None
+    event_type = str(ed.get("event_type") or "").strip() or None
+    ai_summary, ai_keyword = pricing_bridge.derive_booking_ai_summary_and_keyword(
+        ed,
+        venue_name=venue_name,
+        attendees=booking.attendees,
+        organisation=organisation,
+        reference=booking.reference,
+    )
+    return event_title, organisation, purpose, event_type, ai_summary, ai_keyword
+
+
+def _build_booking_summary(
+    booking: Booking,
+    *,
+    venue_name: str,
+    renter_name: str,
+    profile_org: str | None,
+) -> StaffBookingSummaryRead:
+    event_title, organisation, purpose, event_type, ai_summary, ai_keyword = (
+        _resolve_booking_summary_fields(
+            booking, venue_name=venue_name, profile_org=profile_org
+        )
+    )
+    return StaffBookingSummaryRead(
+        id=booking.id,
+        reference=booking.reference,
+        venue_id=booking.venue_id,
+        venue_name=venue_name,
+        user_id=booking.user_id,
+        renter_name=renter_name,
+        renter_type=booking.renter_type,
+        organisation=organisation,
+        starts_at=booking.starts_at,
+        ends_at=booking.ends_at,
+        status=booking.status,
+        version=booking.version,
+        total_paise=booking.total_paise,
+        attendees=booking.attendees,
+        needs_principal=booking.needs_principal,
+        assigned_to_role=(booking.approval_policy_snapshot or {}).get("assigned_to_role"),
+        event_title=event_title,
+        purpose=purpose,
+        event_type=event_type,
+        ai_summary=ai_summary,
+        ai_keyword=ai_keyword,
+        submitted_at=booking.submitted_at,
+        created_at=booking.created_at,
+        sla=_build_sla_info(booking),
+    )
+
+
 async def list_staff_bookings(
     db: AsyncSession,
     *,
@@ -613,27 +680,11 @@ async def list_staff_bookings(
     next_cursor = encode_cursor({"offset": offset + limit}) if has_more else None
 
     items = [
-        StaffBookingSummaryRead(
-            id=booking.id,
-            reference=booking.reference,
-            venue_id=booking.venue_id,
+        _build_booking_summary(
+            booking,
             venue_name=venue_name,
-            user_id=booking.user_id,
             renter_name=renter_name,
-            renter_type=booking.renter_type,
-            organisation=organisation,
-            starts_at=booking.starts_at,
-            ends_at=booking.ends_at,
-            status=booking.status,
-            version=booking.version,
-            total_paise=booking.total_paise,
-            attendees=booking.attendees,
-            needs_principal=booking.needs_principal,
-            assigned_to_role=(booking.approval_policy_snapshot or {}).get("assigned_to_role"),
-            event_title=(booking.event_details or {}).get("title"),
-            submitted_at=booking.submitted_at,
-            created_at=booking.created_at,
-            sla=_build_sla_info(booking),
+            profile_org=organisation,
         )
         for booking, venue_name, renter_name, organisation in page_rows
     ]
@@ -737,6 +788,13 @@ async def get_staff_booking_detail(
         for m in (booking.escalation_matches or [])
         if isinstance(m, dict)
     ]
+    event_title, resolved_org, purpose, event_type, ai_summary, ai_keyword = (
+        _resolve_booking_summary_fields(
+            booking,
+            venue_name=venue.name,
+            profile_org=profile.organisation if profile else None,
+        )
+    )
 
     return StaffBookingDetailRead(
         id=booking.id,
@@ -752,7 +810,7 @@ async def get_staff_booking_detail(
             renter_type=renter.renter_type,
             is_verified=renter.is_verified,
             is_blocked=renter.is_blocked,
-            organisation=profile.organisation if profile else None,
+            organisation=resolved_org,
             profession=profile.profession if profile else None,
             gstin=profile.gstin if profile else None,
         ),
@@ -765,6 +823,12 @@ async def get_staff_booking_detail(
         total_paise=booking.total_paise,
         price_snapshot=booking.price_snapshot,
         event_details=booking.event_details,
+        event_title=event_title,
+        organisation=resolved_org,
+        purpose=purpose,
+        event_type=event_type,
+        ai_summary=ai_summary,
+        ai_keyword=ai_keyword,
         attendees=booking.attendees,
         needs_principal=booking.needs_principal,
         assigned_to_role=(booking.approval_policy_snapshot or {}).get("assigned_to_role"),
@@ -1106,6 +1170,7 @@ async def decide_booking(
             subject=f"Forwarded to Principal: {booking.reference} ({v_label})",
             body=payload.note or payload.reason or f"Booking {booking.reference} forwarded to Principal.",
             target_roles=[StaffRoleName.PRINCIPAL.value],
+            context={"skip_escalation_sms": True},
         )
         if venue is not None:
             await pricing_bridge.dispatch_hod_alert_for_booking(

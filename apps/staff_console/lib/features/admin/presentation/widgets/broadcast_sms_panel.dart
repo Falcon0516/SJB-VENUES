@@ -59,39 +59,8 @@ class _BroadcastSmsPanelState extends ConsumerState<BroadcastSmsPanel> {
     super.dispose();
   }
 
-  _ParsedPhoneList _parseAndValidatePhones(String raw) {
-    final tokens = raw
-        .split(RegExp(r'[,\n;]+'))
-        .map((s) => s.trim())
-        .where((s) => s.isNotEmpty);
-    final normalized = <String>[];
-    final seen = <String>{};
-    final invalid = <String>[];
-    for (final token in tokens) {
-      final result = _normalizePhone(token);
-      if (result == null) {
-        invalid.add(token);
-      } else if (seen.add(result)) {
-        normalized.add(result);
-      }
-    }
-    return _ParsedPhoneList(
-      normalized: normalized,
-      invalidEntries: invalid,
-    );
-  }
-
-  static String? _normalizePhone(String raw) {
-    final cleaned = raw.trim().replaceAll(RegExp(r'[\s\-()]'), '');
-    if (cleaned.isEmpty) return null;
-    if (RegExp(r'^\d{10}$').hasMatch(cleaned)) {
-      return '+91$cleaned';
-    }
-    if (RegExp(r'^\+[1-9]\d{7,14}$').hasMatch(cleaned)) {
-      return cleaned;
-    }
-    return null;
-  }
+  _ParsedPhoneList _parseAndValidatePhones(String raw) =>
+      _parsePhoneList(raw);
 
   Future<void> _previewSms() async {
     final title = _titleCtrl.text.trim();
@@ -871,6 +840,40 @@ class _SmsQueueItemTile extends StatelessWidget {
   }
 }
 
+_ParsedPhoneList _parsePhoneList(String raw) {
+  final tokens = raw
+      .split(RegExp(r'[,\n;]+'))
+      .map((s) => s.trim())
+      .where((s) => s.isNotEmpty);
+  final normalized = <String>[];
+  final seen = <String>{};
+  final invalid = <String>[];
+  for (final token in tokens) {
+    final result = _normalizePhoneToken(token);
+    if (result == null) {
+      invalid.add(token);
+    } else if (seen.add(result)) {
+      normalized.add(result);
+    }
+  }
+  return _ParsedPhoneList(
+    normalized: normalized,
+    invalidEntries: invalid,
+  );
+}
+
+String? _normalizePhoneToken(String raw) {
+  final cleaned = raw.trim().replaceAll(RegExp(r'[\s\-()]'), '');
+  if (cleaned.isEmpty) return null;
+  if (RegExp(r'^\d{10}$').hasMatch(cleaned)) {
+    return '+91$cleaned';
+  }
+  if (RegExp(r'^\+[1-9]\d{7,14}$').hasMatch(cleaned)) {
+    return cleaned;
+  }
+  return null;
+}
+
 class _ParsedPhoneList {
   const _ParsedPhoneList({
     required this.normalized,
@@ -879,6 +882,26 @@ class _ParsedPhoneList {
 
   final List<String> normalized;
   final List<String> invalidEntries;
+}
+
+class _DepartmentHodControllers {
+  _DepartmentHodControllers({
+    required this.department,
+    required this.hodName,
+    required this.hodPhone,
+    required this.hodEmail,
+  });
+
+  final DepartmentHodContactDto department;
+  final TextEditingController hodName;
+  final TextEditingController hodPhone;
+  final TextEditingController hodEmail;
+
+  void dispose() {
+    hodName.dispose();
+    hodPhone.dispose();
+    hodEmail.dispose();
+  }
 }
 
 class _HodVenueControllers {
@@ -913,8 +936,37 @@ class _HodDirectorySection extends ConsumerStatefulWidget {
 }
 
 class _HodDirectorySectionState extends ConsumerState<_HodDirectorySection> {
-  final TextEditingController _principalPhoneCtrl = TextEditingController();
-  final TextEditingController _adminOfficePhoneCtrl = TextEditingController();
+  static const List<SmsRoutingSummaryDto> _fallbackRoutingMatrix =
+      <SmsRoutingSummaryDto>[
+    SmsRoutingSummaryDto(
+      ruleKey: 'all_venues',
+      scopeLabel: 'All Venues (Bookings/Approvals)',
+      recipientsLabel: 'Principal + College Management',
+    ),
+    SmsRoutingSummaryDto(
+      ruleKey: 'dept_seminars',
+      scopeLabel: 'CSC / ISE / Department Seminar Halls',
+      recipientsLabel: 'Dept HOD + Principal + College Management',
+      includesHod: true,
+    ),
+    SmsRoutingSummaryDto(
+      ruleKey: 'major_venues',
+      scopeLabel:
+          'Main Auditorium / SJBIT Gallery / Open Ground / Indoor Stadium',
+      recipientsLabel: 'Principal + College Management (No HOD)',
+      excludesHodReason: 'Major campus venues bypass HODs',
+    ),
+    SmsRoutingSummaryDto(
+      ruleKey: 'payment_refund',
+      scopeLabel: 'Detailed Payment & Refund SMS',
+      recipientsLabel: 'Principal + College Management ONLY',
+      excludesHodReason: 'Strictly excludes HODs!',
+    ),
+  ];
+
+  final TextEditingController _principalPhonesCtrl = TextEditingController();
+  final TextEditingController _managementPhonesCtrl = TextEditingController();
+  final List<_DepartmentHodControllers> _deptRows = [];
   final List<_HodVenueControllers> _venueRows = [];
   HodDirectoryDto? _syncedDirectory;
   bool _isSaving = false;
@@ -923,8 +975,11 @@ class _HodDirectorySectionState extends ConsumerState<_HodDirectorySection> {
 
   @override
   void dispose() {
-    _principalPhoneCtrl.dispose();
-    _adminOfficePhoneCtrl.dispose();
+    _principalPhonesCtrl.dispose();
+    _managementPhonesCtrl.dispose();
+    for (final row in _deptRows) {
+      row.dispose();
+    }
     for (final row in _venueRows) {
       row.dispose();
     }
@@ -934,8 +989,22 @@ class _HodDirectorySectionState extends ConsumerState<_HodDirectorySection> {
   void _syncFromDirectory(HodDirectoryDto dir) {
     if (_syncedDirectory == dir) return;
     _syncedDirectory = dir;
-    _principalPhoneCtrl.text = dir.principalPhone ?? '';
-    _adminOfficePhoneCtrl.text = dir.adminOfficePhone ?? '';
+    _principalPhonesCtrl.text = dir.effectivePrincipalPhones.join(', ');
+    _managementPhonesCtrl.text = dir.effectiveManagementPhones.join(', ');
+    for (final row in _deptRows) {
+      row.dispose();
+    }
+    _deptRows
+      ..clear()
+      ..addAll([
+        for (final d in dir.departmentHods)
+          _DepartmentHodControllers(
+            department: d,
+            hodName: TextEditingController(text: d.hodName ?? ''),
+            hodPhone: TextEditingController(text: d.hodPhone ?? ''),
+            hodEmail: TextEditingController(text: d.hodEmail ?? ''),
+          ),
+      ]);
     for (final row in _venueRows) {
       row.dispose();
     }
@@ -956,34 +1025,52 @@ class _HodDirectorySectionState extends ConsumerState<_HodDirectorySection> {
   String? _optionalPhoneError(String raw) {
     final trimmed = raw.trim();
     if (trimmed.isEmpty) return null;
-    if (_BroadcastSmsPanelState._normalizePhone(trimmed) == null) {
+    if (_normalizePhoneToken(trimmed) == null) {
       return 'Use 10-digit (9845012345) or E.164 (+919845099999)';
     }
     return null;
   }
 
+  String? _multiPhoneError(String raw) {
+    final parsed = _parsePhoneList(raw);
+    if (parsed.invalidEntries.isEmpty) return null;
+    return 'Invalid number: ${parsed.invalidEntries.first}. Use 10-digit or +91, comma-separated.';
+  }
+
   String? _normalizeOptionalPhone(String raw) {
     final trimmed = raw.trim();
     if (trimmed.isEmpty) return null;
-    return _BroadcastSmsPanelState._normalizePhone(trimmed) ?? trimmed;
+    return _normalizePhoneToken(trimmed) ?? trimmed;
   }
 
   Future<void> _saveDirectory() async {
-    final principalErr = _optionalPhoneError(_principalPhoneCtrl.text);
-    final adminErr = _optionalPhoneError(_adminOfficePhoneCtrl.text);
+    final principalErr = _multiPhoneError(_principalPhonesCtrl.text);
+    final managementErr = _multiPhoneError(_managementPhonesCtrl.text);
     if (principalErr != null) {
       setState(() {
-        _errorMessage = 'Invalid Principal Phone: $principalErr';
+        _errorMessage = 'Invalid Principal Phone Number(s): $principalErr';
         _saveMessage = null;
       });
       return;
     }
-    if (adminErr != null) {
+    if (managementErr != null) {
       setState(() {
-        _errorMessage = 'Invalid Admin Office Phone: $adminErr';
+        _errorMessage =
+            'Invalid College Management Phone Number(s): $managementErr';
         _saveMessage = null;
       });
       return;
+    }
+    for (final row in _deptRows) {
+      final err = _optionalPhoneError(row.hodPhone.text);
+      if (err != null) {
+        setState(() {
+          _errorMessage =
+              'Invalid HOD Phone for ${row.department.label}: $err';
+          _saveMessage = null;
+        });
+        return;
+      }
     }
     for (final row in _venueRows) {
       final err = _optionalPhoneError(row.hodPhone.text);
@@ -1002,6 +1089,17 @@ class _HodDirectorySectionState extends ConsumerState<_HodDirectorySection> {
       _saveMessage = null;
     });
 
+    final principalPhones = _parsePhoneList(_principalPhonesCtrl.text).normalized;
+    final managementPhones =
+        _parsePhoneList(_managementPhonesCtrl.text).normalized;
+    final updatedDepts = [
+      for (final row in _deptRows)
+        row.department.copyWith(
+          hodName: row.hodName.text.trim(),
+          hodPhone: _normalizeOptionalPhone(row.hodPhone.text) ?? '',
+          hodEmail: row.hodEmail.text.trim(),
+        ),
+    ];
     final updatedVenues = [
       for (final row in _venueRows)
         row.venue.copyWith(
@@ -1014,9 +1112,13 @@ class _HodDirectorySectionState extends ConsumerState<_HodDirectorySection> {
 
     final res = await ref.read(adminRepositoryProvider).updateHodDirectory(
           venues: updatedVenues,
-          principalPhone: _normalizeOptionalPhone(_principalPhoneCtrl.text),
+          principalPhone:
+              principalPhones.isNotEmpty ? principalPhones.first : null,
           adminOfficePhone:
-              _normalizeOptionalPhone(_adminOfficePhoneCtrl.text),
+              managementPhones.isNotEmpty ? managementPhones.first : null,
+          principalPhones: principalPhones,
+          managementPhones: managementPhones,
+          departmentHods: updatedDepts,
         );
     if (!mounted) return;
     setState(() => _isSaving = false);
@@ -1073,7 +1175,7 @@ class _HodDirectorySectionState extends ConsumerState<_HodDirectorySection> {
                       style: t.h3,
                     ),
                     Text(
-                      'Booking alerts, escalations, and HOD broadcasts route to these configured numbers.',
+                      'Configure Principal, College Management, Department HOD contacts, and per-venue overrides.',
                       style: t.caption.withColor(c.inkMuted),
                     ),
                   ],
@@ -1097,9 +1199,19 @@ class _HodDirectorySectionState extends ConsumerState<_HodDirectorySection> {
             ),
             data: (dir) {
               _syncFromDirectory(dir);
+              final routingRules = dir.routingSummary.isNotEmpty
+                  ? dir.routingSummary
+                  : _fallbackRoutingMatrix;
+              final principalParsed =
+                  _parsePhoneList(_principalPhonesCtrl.text).normalized;
+              final managementParsed =
+                  _parsePhoneList(_managementPhonesCtrl.text).normalized;
+
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  _ActiveSmsRoutingMatrixCard(rules: routingRules),
+                  SizedBox(height: s.md),
                   if (_saveMessage != null) ...[
                     _ConfirmationBanner(
                       message: _saveMessage!,
@@ -1133,31 +1245,158 @@ class _HodDirectorySectionState extends ConsumerState<_HodDirectorySection> {
                   ResponsiveGrid(
                     expandedColumns: 2,
                     children: [
-                      AppTextField(
-                        controller: _principalPhoneCtrl,
-                        label: 'Principal Phone',
-                        hintText: '9845011100 or +919845011100',
-                        prefixIcon: AppIcons.phone,
-                        keyboardType: TextInputType.phone,
-                        errorText:
-                            _optionalPhoneError(_principalPhoneCtrl.text),
-                        onChanged: (_) => setState(() => _errorMessage = null),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          AppTextField(
+                            controller: _principalPhonesCtrl,
+                            label: 'Principal Phone Number(s)',
+                            hintText: '9845011100, +919845011101',
+                            helperText:
+                                '10-digit or E.164, comma-separated (${principalParsed.length} active)',
+                            prefixIcon: AppIcons.phone,
+                            keyboardType: TextInputType.phone,
+                            errorText:
+                                _multiPhoneError(_principalPhonesCtrl.text),
+                            onChanged: (_) =>
+                                setState(() => _errorMessage = null),
+                          ),
+                          if (principalParsed.isNotEmpty) ...[
+                            SizedBox(height: s.xs),
+                            Wrap(
+                              spacing: s.xs,
+                              runSpacing: s.xs,
+                              children: [
+                                for (final p in principalParsed)
+                                  StatusPill(
+                                    label: p,
+                                    tone: StatusTone.brass,
+                                    icon: AppIcons.phone,
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ],
                       ),
-                      AppTextField(
-                        controller: _adminOfficePhoneCtrl,
-                        label: 'Admin Office Phone',
-                        hintText: '8028612445 or +918028612445',
-                        prefixIcon: AppIcons.phone,
-                        keyboardType: TextInputType.phone,
-                        errorText:
-                            _optionalPhoneError(_adminOfficePhoneCtrl.text),
-                        onChanged: (_) => setState(() => _errorMessage = null),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          AppTextField(
+                            controller: _managementPhonesCtrl,
+                            label: 'College Management Phone Number(s)',
+                            hintText: '8028612445, +919845022200',
+                            helperText:
+                                '10-digit or E.164, comma-separated (${managementParsed.length} active)',
+                            prefixIcon: AppIcons.phone,
+                            keyboardType: TextInputType.phone,
+                            errorText:
+                                _multiPhoneError(_managementPhonesCtrl.text),
+                            onChanged: (_) =>
+                                setState(() => _errorMessage = null),
+                          ),
+                          if (managementParsed.isNotEmpty) ...[
+                            SizedBox(height: s.xs),
+                            Wrap(
+                              spacing: s.xs,
+                              runSpacing: s.xs,
+                              children: [
+                                for (final p in managementParsed)
+                                  StatusPill(
+                                    label: p,
+                                    tone: StatusTone.info,
+                                    icon: AppIcons.phone,
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ],
                       ),
                     ],
                   ),
+                  if (_deptRows.isNotEmpty) ...[
+                    SizedBox(height: s.md),
+                    Divider(color: c.line, height: 1),
+                    SizedBox(height: s.md),
+                    Text(
+                      'Department HOD Contacts (CSE / CSC, ISE, Dept Seminar)',
+                      style: t.bodyLarge.semibold,
+                    ),
+                    SizedBox(height: s.xs),
+                    Text(
+                      'Receives bookings & approvals ONLY for their mapped departmental seminar halls (never payment/refund SMS).',
+                      style: t.caption.withColor(c.inkMuted),
+                    ),
+                    SizedBox(height: s.sm),
+                    for (final deptRow in _deptRows) ...[
+                      Container(
+                        padding: EdgeInsets.all(s.md),
+                        decoration: BoxDecoration(
+                          color: c.surface,
+                          borderRadius: context.radii.mdBorder,
+                          border: Border.all(color: c.line),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    deptRow.department.label,
+                                    style: t.body.semibold,
+                                  ),
+                                ),
+                                StatusPill(
+                                  label: deptRow.department.departmentCode,
+                                  tone: StatusTone.brass,
+                                ),
+                              ],
+                            ),
+                            SizedBox(height: s.sm),
+                            ResponsiveGrid(
+                              children: [
+                                AppTextField(
+                                  controller: deptRow.hodName,
+                                  label: 'HOD Name',
+                                  hintText: 'e.g. Dr. Kavitha S.',
+                                ),
+                                AppTextField(
+                                  controller: deptRow.hodPhone,
+                                  label: 'HOD Phone',
+                                  hintText: '9845011102 or +919845011102',
+                                  prefixIcon: AppIcons.phone,
+                                  keyboardType: TextInputType.phone,
+                                  errorText: _optionalPhoneError(
+                                    deptRow.hodPhone.text,
+                                  ),
+                                  onChanged: (_) =>
+                                      setState(() => _errorMessage = null),
+                                ),
+                                AppTextField(
+                                  controller: deptRow.hodEmail,
+                                  label: 'HOD Email',
+                                  hintText: 'hod.cse@sjbit.edu.in',
+                                  prefixIcon: AppIcons.mail,
+                                  keyboardType: TextInputType.emailAddress,
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                      SizedBox(height: s.sm),
+                    ],
+                  ],
                   SizedBox(height: s.md),
                   Divider(color: c.line, height: 1),
                   SizedBox(height: s.md),
+                  Text('Per-Venue Override Table', style: t.bodyLarge.semibold),
+                  SizedBox(height: s.xs),
+                  Text(
+                    'Optional venue-level HOD overrides for specific halls.',
+                    style: t.caption.withColor(c.inkMuted),
+                  ),
+                  SizedBox(height: s.sm),
                   for (final row in _venueRows) ...[
                     Container(
                       padding: EdgeInsets.all(s.md),
@@ -1235,6 +1474,122 @@ class _HodDirectorySectionState extends ConsumerState<_HodDirectorySection> {
                 ],
               );
             },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ActiveSmsRoutingMatrixCard extends StatelessWidget {
+  const _ActiveSmsRoutingMatrixCard({required this.rules});
+
+  final List<SmsRoutingSummaryDto> rules;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final s = context.space;
+    final t = context.text;
+    final r = context.radii;
+
+    return Container(
+      padding: EdgeInsets.all(s.md),
+      decoration: BoxDecoration(
+        color: c.ivory100,
+        borderRadius: r.mdBorder,
+        border: Border.all(color: c.brass500),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              AppIcon(AppIcons.workflow, size: 18, color: c.brassInk),
+              SizedBox(width: s.xs),
+              Expanded(
+                child: Text('Active SMS Routing Matrix', style: t.bodyLarge.semibold),
+              ),
+              const StatusPill(
+                label: 'Live Routing Policy',
+                tone: StatusTone.brass,
+              ),
+            ],
+          ),
+          SizedBox(height: s.sm),
+          for (var i = 0; i < rules.length; i++) ...[
+            _SmsRoutingMatrixRow(rule: rules[i]),
+            if (i < rules.length - 1) SizedBox(height: s.xs),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _SmsRoutingMatrixRow extends StatelessWidget {
+  const _SmsRoutingMatrixRow({required this.rule});
+
+  final SmsRoutingSummaryDto rule;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final s = context.space;
+    final t = context.text;
+    final r = context.radii;
+    final isExcludedPayment = rule.ruleKey == 'payment_refund' ||
+        (rule.excludesHodReason?.toLowerCase().contains('strictly') ?? false);
+
+    return Container(
+      padding: EdgeInsets.all(s.sm),
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: r.smBorder,
+        border: Border.all(
+          color: isExcludedPayment ? c.warningInk.withValues(alpha: 0.4) : c.line,
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: AppIcon(
+              rule.includesHod
+                  ? AppIcons.users
+                  : (isExcludedPayment ? AppIcons.rupee : AppIcons.shieldCheck),
+              size: 16,
+              color: isExcludedPayment
+                  ? c.warningInk
+                  : (rule.includesHod ? c.saffronInk : c.navy900),
+            ),
+          ),
+          SizedBox(width: s.sm),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(rule.scopeLabel, style: t.body.semibold),
+                const SizedBox(height: 2),
+                Text(
+                  rule.excludesHodReason != null &&
+                          rule.excludesHodReason!.isNotEmpty
+                      ? '${rule.recipientsLabel} · ${rule.excludesHodReason}'
+                      : rule.recipientsLabel,
+                  style: t.caption.withColor(
+                    isExcludedPayment ? c.warningInk : c.inkMuted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          SizedBox(width: s.xs),
+          StatusPill(
+            label: rule.includesHod ? 'Includes HOD' : 'No HOD',
+            tone: rule.includesHod
+                ? StatusTone.brass
+                : (isExcludedPayment ? StatusTone.warning : StatusTone.info),
           ),
         ],
       ),

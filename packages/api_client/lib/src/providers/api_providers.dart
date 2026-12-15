@@ -92,6 +92,13 @@ final staffRepositoryProvider = Provider<StaffRepository>((ref) {
   return HttpStaffRepository(ref.watch(dioProvider));
 });
 
+final staffAiRepositoryProvider = Provider<StaffAiRepository>((ref) {
+  if (ref.watch(apiConfigProvider).useFakeApi) {
+    return ref.watch(fakeApiProvider);
+  }
+  return HttpStaffAiRepository(ref.watch(dioProvider));
+});
+
 final mediaRepositoryProvider = Provider<MediaRepository>((ref) {
   if (ref.watch(apiConfigProvider).useFakeApi) {
     return ref.watch(fakeApiProvider);

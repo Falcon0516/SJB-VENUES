@@ -72,14 +72,25 @@ void main() {
     await tester.tap(find.text('Demo fill'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Meera Kulkarni'), findsWidgets);
-    expect(find.text('Rotary Club of Kengeri'), findsWidgets);
-    expect(find.text('Programme Convenor'), findsWidgets);
-    expect(find.text('29AABCU9603R1ZJ'), findsWidgets);
-    expect(Validators.gstin('29AABCU9603R1ZJ'), isNull);
+    final firstPersona = kDemoRenterPersonas.first;
+    final expectedGstin = DemoFillCycler.validGstinOrEmpty(firstPersona);
+    expect(find.text(firstPersona.name), findsWidgets);
+    expect(find.text(firstPersona.organisationName), findsWidgets);
+    expect(find.text(firstPersona.profession), findsWidgets);
+    expect(find.text(expectedGstin), findsWidgets);
+    expect(Validators.gstin(expectedGstin), isNull);
 
     final checkbox = tester.widget<Checkbox>(find.byType(Checkbox));
     expect(checkbox.value, isTrue);
+
+    // Second tap cycles deterministically to the 2nd persona (Ananya Rao)
+    await tester.tap(find.text('Demo fill'));
+    await tester.pumpAndSettle();
+
+    final secondPersona = kDemoRenterPersonas[1];
+    expect(find.text(secondPersona.name), findsWidgets);
+    expect(find.text(secondPersona.organisationName), findsWidgets);
+    expect(find.text(secondPersona.profession), findsWidgets);
 
     // Production env hides Demo fill button cleanly
     await tester.pumpWidget(const SizedBox.shrink());

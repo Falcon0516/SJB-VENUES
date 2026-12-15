@@ -41,14 +41,15 @@ DEV_STAFF_ACCOUNTS: list[tuple[str, str, StaffRoleName, str]] = [
     ("finance@sjbit.edu.in", "Finance Office (SJBIT)", StaffRoleName.FINANCE, "SjbFinance@2026!"),
 ]
 
-DEV_RENTER_ACCOUNTS: list[tuple[str, str, str, RenterType, str, str]] = [
+DEV_RENTER_ACCOUNTS: list[tuple[str, str, str, RenterType, str, str, str]] = [
     (
         "renter.org@example.com",
         "+919900000001",
-        "Bengaluru Tech Summit Org",
+        "Arjun Mehta",
         RenterType.EXTERNAL_ORGANISATION,
         "SjbRenter@2026!",
-        "Karnataka Tech Association",
+        "SJBIT IEEE Student Branch",
+        "Chair, Student Chapter",
     ),
     (
         "renter.person@example.com",
@@ -56,7 +57,35 @@ DEV_RENTER_ACCOUNTS: list[tuple[str, str, str, RenterType, str, str]] = [
         "Ananya Rao",
         RenterType.EXTERNAL_INDIVIDUAL,
         "SjbRenter@2026!",
-        "Independent Event Host",
+        "Kengeri Fine Arts Collective",
+        "Event Curator",
+    ),
+    (
+        "renter.cse@example.com",
+        "+919900000003",
+        "Dr. Kavitha Shetty",
+        RenterType.EXTERNAL_ORGANISATION,
+        "SjbRenter@2026!",
+        "CSE Research & Dev Forum",
+        "Faculty Convener",
+    ),
+    (
+        "renter.sports@example.com",
+        "+919900000004",
+        "Vikram Hegde",
+        RenterType.EXTERNAL_ORGANISATION,
+        "SjbRenter@2026!",
+        "Bengaluru District Sports Academy",
+        "Tournament Director",
+    ),
+    (
+        "renter.club@example.com",
+        "+919900000005",
+        "Meera Kulkarni",
+        RenterType.EXTERNAL_ORGANISATION,
+        "SjbRenter@2026!",
+        "Rotary Club of Kengeri",
+        "Programme Convenor",
     ),
 ]
 
@@ -304,7 +333,7 @@ async def seed_accounts(db: AsyncSession, role_map: dict[str, StaffRole]) -> Non
             )
     await db.flush()
 
-    for email, phone, name, renter_type, raw_password, org in DEV_RENTER_ACCOUNTS:
+    for email, phone, name, renter_type, raw_password, org, profession in DEV_RENTER_ACCOUNTS:
         existing_renter = (
             await db.execute(select(User).where(User.email == email))
         ).scalar_one_or_none()
@@ -329,10 +358,42 @@ async def seed_accounts(db: AsyncSession, role_map: dict[str, StaffRole]) -> Non
                 Profile(
                     user_id=renter.id,
                     organisation=org,
+                    profession=profession,
                     billing_state_code="29",
                     billing_state_name="Karnataka",
                 )
             )
+        else:
+            if email == "renter.org@example.com" and existing_renter.name == "Bengaluru Tech Summit Org":
+                existing_renter.name = name
+            existing_prof = (
+                await db.execute(select(Profile).where(Profile.user_id == existing_renter.id))
+            ).scalar_one_or_none()
+            if existing_prof is None:
+                db.add(
+                    Profile(
+                        user_id=existing_renter.id,
+                        organisation=org,
+                        profession=profession,
+                        billing_state_code="29",
+                        billing_state_name="Karnataka",
+                    )
+                )
+            else:
+                if (
+                    existing_prof.organisation
+                    in {
+                        None,
+                        "",
+                        "Karnataka Tech Association",
+                        "Rotary Club of Kengeri",
+                        "Independent Event Host",
+                    }
+                    and email != "renter.club@example.com"
+                ) or not existing_prof.organisation:
+                    existing_prof.organisation = org
+                if not existing_prof.profession:
+                    existing_prof.profession = profession
     await db.flush()
 
 

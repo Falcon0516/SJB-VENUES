@@ -858,3 +858,202 @@ class CalendarPrintViewDialog extends StatelessWidget {
     );
   }
 }
+
+/// Modal dialog rendering structured AI calendar summaries (`AiStructuredResponseView`)
+/// for campus-wide, venue-month, or venue-day scopes.
+class CalendarAiSummaryDialog extends StatefulWidget {
+  const CalendarAiSummaryDialog({
+    required this.title,
+    required this.subtitle,
+    required this.loadSummary,
+    this.onActionSelected,
+    super.key,
+  });
+
+  final String title;
+  final String subtitle;
+  final Future<Result<StaffAiSummarizeResponseDto, AppFailure>> Function()
+      loadSummary;
+  final void Function(AiBlockItem action)? onActionSelected;
+
+  static Future<void> show(
+    BuildContext context, {
+    required String title,
+    required String subtitle,
+    required Future<Result<StaffAiSummarizeResponseDto, AppFailure>> Function()
+        loadSummary,
+    void Function(AiBlockItem action)? onActionSelected,
+  }) {
+    return showDialog<void>(
+      context: context,
+      builder: (_) => CalendarAiSummaryDialog(
+        title: title,
+        subtitle: subtitle,
+        loadSummary: loadSummary,
+        onActionSelected: onActionSelected,
+      ),
+    );
+  }
+
+  @override
+  State<CalendarAiSummaryDialog> createState() =>
+      _CalendarAiSummaryDialogState();
+}
+
+class _CalendarAiSummaryDialogState extends State<CalendarAiSummaryDialog> {
+  late Future<Result<StaffAiSummarizeResponseDto, AppFailure>> _future;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = widget.loadSummary();
+  }
+
+  void _retry() {
+    setState(() {
+      _future = widget.loadSummary();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.text;
+    final s = context.space;
+    final r = context.radii;
+
+    return Dialog(
+      backgroundColor: c.surfaceRaised,
+      shape: RoundedRectangleBorder(
+        borderRadius: r.lgBorder,
+        side: BorderSide(
+          color: c.isDark ? c.lineOnDark : c.saffron300.withValues(alpha: 0.55),
+        ),
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 660, maxHeight: 620),
+        child: Padding(
+          padding: EdgeInsets.all(s.lg),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: c.brass100,
+                      borderRadius: r.smBorder,
+                    ),
+                    child: Center(
+                      child: AppIcon(AppIcons.lotus, size: 20, color: c.brassInk),
+                    ),
+                  ),
+                  SizedBox(width: s.sm),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(widget.title, style: t.h2),
+                        SizedBox(height: s.xxs),
+                        Text(
+                          widget.subtitle,
+                          style: t.caption.withColor(c.inkMuted),
+                        ),
+                      ],
+                    ),
+                  ),
+                  AppIconButton(
+                    icon: AppIcons.close,
+                    tooltip: 'Close AI summary',
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+              SizedBox(height: s.md),
+              Divider(color: c.line, height: 1),
+              SizedBox(height: s.md),
+              Expanded(
+                child: FutureBuilder<Result<StaffAiSummarizeResponseDto, AppFailure>>(
+                  future: _future,
+                  builder: (context, snapshot) {
+                    if (snapshot.connectionState != ConnectionState.done) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            'Analyzing campus schedule & open availability...',
+                            style: t.body.withColor(c.inkMuted),
+                          ),
+                          SizedBox(height: s.md),
+                          const Expanded(child: ApprovalCardSkeleton()),
+                        ],
+                      );
+                    }
+                    final result = snapshot.data;
+                    if (result == null) {
+                      return ErrorStateView(onRetry: _retry);
+                    }
+                    return result.fold(
+                      err: (failure) => ErrorStateView(
+                        failure: failure,
+                        onRetry: _retry,
+                      ),
+                      ok: (summary) {
+                        final sections = summary.blocks
+                            .map(AiBlockSection.fromJson)
+                            .toList(growable: false);
+                        return SingleChildScrollView(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Wrap(
+                                spacing: s.xs,
+                                runSpacing: s.xs,
+                                children: [
+                                  StatusPill(
+                                    label: 'Period: ${summary.periodLabel}',
+                                    tone: StatusTone.info,
+                                  ),
+                                  StatusPill(
+                                    label: 'Source: ${summary.source}',
+                                    tone: StatusTone.brass,
+                                  ),
+                                ],
+                              ),
+                              SizedBox(height: s.md),
+                              AiStructuredResponseView(
+                                blocks: sections,
+                                fallbackMarkdown: summary.formattedAnswer,
+                                onActionSelected: (action) {
+                                  Navigator.of(context).pop();
+                                  widget.onActionSelected?.call(action);
+                                },
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    );
+                  },
+                ),
+              ),
+              SizedBox(height: s.md),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  AppSecondaryButton(
+                    label: 'Close',
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

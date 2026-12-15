@@ -68,6 +68,12 @@ _INT_0_240: TypeAdapter[int] = TypeAdapter(cast(Any, Annotated[int, Field(strict
 _INT_GE_0: TypeAdapter[int] = TypeAdapter(cast(Any, Annotated[int, Field(strict=True, ge=0)]))
 _BOOL: TypeAdapter[bool] = TypeAdapter(cast(Any, Annotated[bool, Field(strict=True)]))
 _STR: TypeAdapter[str] = TypeAdapter(cast(Any, Annotated[str, Field(strict=True, max_length=32)]))
+_STR_LIST: TypeAdapter[list[str]] = TypeAdapter(
+    cast(Any, Annotated[list[str], Field(max_length=20)])
+)
+_DEPT_HOD_MAP: TypeAdapter[dict[str, dict[str, str]]] = TypeAdapter(
+    cast(Any, dict[str, dict[str, str]])
+)
 _UUID_OR_NONE: TypeAdapter[uuid.UUID | None] = TypeAdapter(cast(Any, uuid.UUID | None))
 _CHANNELS_MAP: TypeAdapter[dict[NotificationEvent, ChannelToggle]] = TypeAdapter(
     cast(Any, dict[NotificationEvent, ChannelToggle])
@@ -253,6 +259,30 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
         write_permission=PermissionCode.SETTINGS_EDIT.value,
         is_public=False,
         description="Admin office mobile phone number (E.164 or 10-digit Indian) for escalation SMS.",
+    ),
+    "notifications.principal_phones": SettingSpec(
+        key="notifications.principal_phones",
+        adapter=_STR_LIST,
+        default=[],
+        write_permission=PermissionCode.SETTINGS_EDIT.value,
+        is_public=False,
+        description="List of Principal mobile phone numbers (E.164) for SMS notifications.",
+    ),
+    "notifications.management_phones": SettingSpec(
+        key="notifications.management_phones",
+        adapter=_STR_LIST,
+        default=[],
+        write_permission=PermissionCode.SETTINGS_EDIT.value,
+        is_public=False,
+        description="List of College Management mobile phone numbers (E.164) for SMS notifications.",
+    ),
+    "notifications.department_hods": SettingSpec(
+        key="notifications.department_hods",
+        adapter=_DEPT_HOD_MAP,
+        default={},
+        write_permission=PermissionCode.NOTIFICATIONS_EDIT.value,
+        is_public=False,
+        description="Department HOD contact directory keyed by department code (CSE, ISE, DEPT_SEMINAR, etc.).",
     ),
     "flags.ai_customiser_enabled": SettingSpec(
         key="flags.ai_customiser_enabled",

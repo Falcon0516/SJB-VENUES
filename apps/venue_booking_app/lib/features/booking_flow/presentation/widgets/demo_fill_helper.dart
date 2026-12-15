@@ -1,11 +1,20 @@
+import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:api_client/api_client.dart';
 import 'package:core/core.dart';
 import 'package:design_system/design_system.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:venue_booking_app/features/auth/data/demo_fill_cycler.dart';
 import 'package:venue_booking_app/features/booking_flow/controllers/booking_draft_controller.dart';
 import 'package:venue_booking_app/features/booking_flow/models/booking_draft.dart';
+
+const String kDemoBookingCycleIndexKey = 'sjb_demo_booking_cycle_index';
+
+int _fallbackBookingCycleIndex = 0;
+int _fallbackDocCycleIndex = 0;
 
 const List<String> _orgLetterAssetPaths = <String>[
   'assets/decor/objects/envelope_seal@card.webp',
@@ -55,48 +64,48 @@ const List<_DemoEventPreset> _demoPresets = <_DemoEventPreset>[
         'Full-day national technical symposium featuring industry keynote talks, faculty paper tracks, and live student hardware demonstrations.',
     organiserNotes:
         'Require podium mic check at 8:30 am, stage riser access for demo benches, and 4 reserved VIP parking bays near Block A.',
-    billingName: 'IEEE SJB Student Branch',
+    billingName: 'SJBIT IEEE Student Branch',
     gstinPrefix14: '29AABCS1429B1Z',
-  ),
-  _DemoEventPreset(
-    eventName: 'Bengaluru Design & Prototyping Bootcamp',
-    eventType: BookingEventKind.workshop,
-    purpose:
-        'Hands-on full-day product engineering and rapid prototyping workshop for undergraduate teams with faculty and mentor critiques.',
-    organiserNotes:
-        'Need power extension strips along cluster tables, dual projector feed, and tea counter setup outside the foyer at 11:00 am.',
-    billingName: 'Kengeri Innovation Foundation',
-    gstinPrefix14: '29AAACB7612D1Z',
-  ),
-  _DemoEventPreset(
-    eventName: 'Annual Meritorious Scholars Honours Ceremony',
-    eventType: BookingEventKind.ceremony,
-    purpose:
-        'Formal academic felicitation ceremony recognising graduating rank holders, research fellows, and distinguished alumni guests.',
-    organiserNotes:
-        'Arrange ceremonial brass lamp on stage left, backdrop check by 9:00 am, and front-row reserved seating for trustees.',
-    billingName: 'SJB Alumni & Endowment Trust',
-    gstinPrefix14: '29AADCK8491N1Z',
   ),
   _DemoEventPreset(
     eventName: 'Samskriti Classical Music & Theatre Evening',
     eventType: BookingEventKind.cultural,
     purpose:
-        'Curated evening showcase of Carnatic vocal ensembles, classical dance recitals, and Kannada theatre performances by campus clubs.',
+        'Curated evening showcase of Carnatic vocal ensembles, classical dance recitals, and Kannada theatre performances curated by Kengeri Fine Arts Collective.',
     organiserNotes:
         'Green rooms open from 2:00 pm for acoustic soundcheck; stage monitors and warm amber stage wash lighting needed by 5:00 pm.',
-    billingName: 'Kala Sangama Cultural Society',
-    gstinPrefix14: '29AAECK4108M1Z',
+    billingName: 'Kengeri Fine Arts Collective',
+    gstinPrefix14: '29AAACB7612D1Z',
   ),
   _DemoEventPreset(
-    eventName: 'Karnataka Smart Campus & CleanTech Expo',
-    eventType: BookingEventKind.exhibition,
+    eventName: 'Bengaluru Cloud & Research Workshop',
+    eventType: BookingEventKind.workshop,
     purpose:
-        'Inter-collegiate project showcase presenting student solar microgrids, autonomous campus rovers, and sustainable architecture models.',
+        'Hands-on full-day distributed systems and applied AI research workshop organised with industry practitioners and faculty mentors.',
     organiserNotes:
-        'Load-in via service ramp between 7:30 am and 8:45 am; keep central walkway clear for fire-safety inspection before doors open.',
-    billingName: 'Deccan CleanTech Consortium',
-    gstinPrefix14: '29AAFCD9053H1Z',
+        'Need power extension strips along cluster tables, dual projector feed, and tea counter setup outside the foyer at 11:00 am.',
+    billingName: 'CSE Research & Dev Forum',
+    gstinPrefix14: '29AABCC2233D1Z',
+  ),
+  _DemoEventPreset(
+    eventName: 'Inter-Club Indoor Badminton Championship',
+    eventType: BookingEventKind.sports,
+    purpose:
+        'Regional knockout badminton and table tennis tournament featuring 60 active players, umpire tables, and spectator gallery seating.',
+    organiserNotes:
+        'Enforce non-marking athletic footwear on hardwood courts; keep scoreboard desk powered from 7:30 am.',
+    billingName: 'Bengaluru District Sports Academy',
+    gstinPrefix14: '29AABCD3344E1Z',
+  ),
+  _DemoEventPreset(
+    eventName: 'Kengeri Civic Leadership & Service Conclave',
+    eventType: BookingEventKind.ceremony,
+    purpose:
+        'Annual community felicitation ceremony recognising civic volunteers, meritorious scholars, and local institutional partners.',
+    organiserNotes:
+        'Arrange ceremonial brass lamp on stage left, backdrop check by 9:00 am, and front-row reserved seating for guests of honour.',
+    billingName: 'Rotary Club of Kengeri',
+    gstinPrefix14: '29AABCR1234F1Z',
   ),
 ];
 
@@ -124,14 +133,51 @@ class DemoFillValues {
   final String billingStateCode;
 }
 
-/// Builds a randomized set of valid Step 3 event and GST billing values
-/// calibrated to [draft]'s seating layout capacity.
+/// Builds an ordered set of valid Step 3 event and GST billing values
+/// calibrated to [draft]'s seating layout capacity and aligned with
+/// [kDemoRenterPersonas].
+///
+/// Pass [random] or [cycleIndex] to pin deterministic selection in tests.
 DemoFillValues buildDemoFillValues(
   BookingDraft draft, {
   math.Random? random,
+  int? cycleIndex,
+  SharedPreferences? prefs,
+  String? currentUserEmail,
+  bool alignToCurrentUser = false,
 }) {
-  final rng = random ?? math.Random();
-  final preset = _demoPresets[rng.nextInt(_demoPresets.length)];
+  final int idx;
+  if (cycleIndex != null) {
+    idx = ((cycleIndex % _demoPresets.length) + _demoPresets.length) %
+        _demoPresets.length;
+  } else if (random != null) {
+    idx = random.nextInt(_demoPresets.length);
+  } else if (prefs != null) {
+    final matchedPersona =
+        alignToCurrentUser ? DemoFillCycler.personaForEmail(currentUserEmail) : null;
+    final matchedIdx = matchedPersona == null
+        ? -1
+        : kDemoRenterPersonas.indexWhere((p) => p.id == matchedPersona.id);
+    if (matchedIdx >= 0) {
+      idx = matchedIdx % _demoPresets.length;
+    } else {
+      final raw = prefs.getInt(kDemoBookingCycleIndexKey) ?? 0;
+      idx = ((raw % _demoPresets.length) + _demoPresets.length) %
+          _demoPresets.length;
+    }
+    unawaited(
+      prefs.setInt(
+        kDemoBookingCycleIndexKey,
+        (idx + 1) % _demoPresets.length,
+      ),
+    );
+  } else {
+    idx = _fallbackBookingCycleIndex % _demoPresets.length;
+    _fallbackBookingCycleIndex =
+        (_fallbackBookingCycleIndex + 1) % _demoPresets.length;
+  }
+
+  final preset = _demoPresets[idx];
   final layoutCap = draft.effectiveLayoutCapacity;
   final attendees = (layoutCap * 0.6).round().clamp(1, layoutCap);
   final checkChar = Validators.computeGstinCheckChar(preset.gstinPrefix14);
@@ -194,16 +240,24 @@ Future<_DemoAssetPayload> _loadDemoImagePayload({
   );
 }
 
-/// Sequentially attaches randomized bundled demo images for `orgLetter` and `idProof`.
+/// Sequentially attaches bundled demo images for `orgLetter` and `idProof`.
 Future<void> attachDemoDocuments(
   BookingDraftController controller, {
   math.Random? random,
+  int? cycleIndex,
 }) async {
-  final rng = random ?? math.Random();
+  final int idx;
+  if (random != null) {
+    idx = random.nextInt(_orgLetterAssetPaths.length);
+  } else if (cycleIndex != null) {
+    idx = cycleIndex;
+  } else {
+    idx = _fallbackDocCycleIndex;
+    _fallbackDocCycleIndex += 1;
+  }
   final orgLetterPath =
-      _orgLetterAssetPaths[rng.nextInt(_orgLetterAssetPaths.length)];
-  final idProofPath =
-      _idProofAssetPaths[rng.nextInt(_idProofAssetPaths.length)];
+      _orgLetterAssetPaths[idx % _orgLetterAssetPaths.length];
+  final idProofPath = _idProofAssetPaths[idx % _idProofAssetPaths.length];
 
   // Upload sequentially so BookingDraftController's millisecond-based
   // temporary upload IDs never collide across concurrent calls.

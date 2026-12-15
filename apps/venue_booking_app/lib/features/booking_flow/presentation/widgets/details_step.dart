@@ -1,12 +1,14 @@
 import 'dart:convert';
 
 import 'package:api_client/api_client.dart';
+import 'package:auth/auth.dart';
 import 'package:core/core.dart';
 import 'package:design_system/design_system.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:venue_booking_app/bootstrap/app_bootstrap.dart';
 import 'package:venue_booking_app/features/booking_flow/controllers/booking_draft_controller.dart';
 import 'package:venue_booking_app/features/booking_flow/models/booking_draft.dart';
 import 'package:venue_booking_app/features/booking_flow/presentation/widgets/booking_flow_assets.dart';
@@ -32,6 +34,7 @@ class _DetailsStepViewState extends ConsumerState<DetailsStepView> {
   late final TextEditingController _billingNameCtrl;
   late final TextEditingController _gstinCtrl;
   bool _isDemoFilling = false;
+  int _demoFillCount = 0;
 
   @override
   void initState() {
@@ -205,7 +208,15 @@ class _DetailsStepViewState extends ConsumerState<DetailsStepView> {
     setState(() => _isDemoFilling = true);
     try {
       final controller = ref.read(bookingDraftControllerProvider.notifier);
-      final demo = buildDemoFillValues(draft);
+      final prefs = ref.read(sharedPreferencesProvider);
+      final userEmail = ref.read(authControllerProvider).user?.email;
+      final demo = buildDemoFillValues(
+        draft,
+        prefs: prefs,
+        currentUserEmail: userEmail,
+        alignToCurrentUser: _demoFillCount == 0,
+      );
+      _demoFillCount += 1;
 
       _eventNameCtrl.text = demo.eventName;
       _attendeesCtrl.text = '${demo.attendees}';

@@ -1,5 +1,6 @@
 import 'package:api_client/api_client.dart';
 import 'package:core/core.dart';
+import 'package:design_system/design_system.dart';
 import 'package:flutter/foundation.dart';
 
 enum AutomaticCheckStatus { pass, warn, fail }
@@ -174,8 +175,6 @@ class StaffConsoleBooking {
     required this.venueName,
     required this.venueCapacity,
     required this.eventName,
-    required this.eventType,
-    required this.purpose,
     required this.layoutLabel,
     required this.renterId,
     required this.renterName,
@@ -201,6 +200,11 @@ class StaffConsoleBooking {
     required this.callLogs,
     required this.createdAtUtc,
     required this.slaTargetHours,
+    this.eventType = '',
+    this.purpose = '',
+    this.aiSummary = '',
+    this.aiKeyword = '',
+    this.venueCategory = '',
     this.renterEmail,
     this.renterPhone,
     this.renterGstin,
@@ -223,6 +227,9 @@ class StaffConsoleBooking {
   final String eventName;
   final String eventType;
   final String purpose;
+  final String aiSummary;
+  final String aiKeyword;
+  final String venueCategory;
   final String layoutLabel;
   final String renterId;
   final String renterName;
@@ -279,11 +286,73 @@ class StaffConsoleBooking {
   String get displayOrganiser =>
       organisationName.isNotEmpty ? organisationName : renterName;
 
+  /// Venue category icon derived from [venueCategory], [venueName], or [venueId].
+  AppIcons get venueIcon {
+    final cat = venueCategory.trim().toLowerCase();
+    final combined = '$cat ${venueName.toLowerCase()} ${venueId.toLowerCase()}';
+    if (cat == 'gallery' ||
+        combined.contains('gallery') ||
+        combined.contains('exhibition')) {
+      return AppIcons.gallery;
+    }
+    if (cat == 'sports' ||
+        combined.contains('stadium') ||
+        combined.contains('sports') ||
+        combined.contains('court') ||
+        combined.contains('arena')) {
+      return AppIcons.sports;
+    }
+    if (cat == 'outdoor' ||
+        combined.contains('ground') ||
+        combined.contains('outdoor') ||
+        combined.contains('amphitheatre') ||
+        combined.contains('lawn')) {
+      return AppIcons.outdoor;
+    }
+    if (cat == 'conference' ||
+        combined.contains('boardroom') ||
+        combined.contains('board room') ||
+        combined.contains('conference')) {
+      return AppIcons.conference;
+    }
+    if (cat == 'seminar_hall' ||
+        cat == 'seminar' ||
+        combined.contains('seminar')) {
+      return AppIcons.seminarHall;
+    }
+    return AppIcons.auditorium;
+  }
+
+  /// Crisp 1-line summary preferring backend [aiSummary], then [purpose].
+  String get effectiveAiSummary {
+    final trimmedAi = aiSummary.trim();
+    if (trimmedAi.isNotEmpty) return trimmedAi;
+    final trimmedPurpose = purpose.trim();
+    if (trimmedPurpose.isNotEmpty) return trimmedPurpose;
+    return plainEnglishSummary;
+  }
+
+  /// Short AI keyword pill preferring [aiKeyword], then [eventType].
+  String get effectiveAiKeyword {
+    final trimmedKey = aiKeyword.trim();
+    if (trimmedKey.isNotEmpty) return trimmedKey;
+    return eventType.trim();
+  }
+
+  /// Formatted requester + organisation line for request preview cards.
+  String get organiserSubtitle {
+    if (organisationName.isNotEmpty && organisationName != renterName) {
+      return '$renterName · $organisationName';
+    }
+    return renterName;
+  }
+
   String get plainEnglishSummary {
     final dateStr = formatDateIst(startsAtUtc);
     final startStr = formatTimeIst(startsAtUtc, includeIstSuffix: false);
     final endStr = formatTimeIst(endsAtUtc);
-    return '$displayOrganiser requests the $venueName on $dateStr, '
+    final title = eventName.trim().isNotEmpty ? eventName.trim() : 'Campus event';
+    return '$title · $displayOrganiser requests $venueName on $dateStr, '
         '$startStr to $endStr, for ${formatGuests(attendees)}.';
   }
 
@@ -306,6 +375,10 @@ class StaffConsoleBooking {
     List<StaffTimelineEntry>? timeline,
     List<StaffTimelineEntry>? notes,
     List<StaffTimelineEntry>? callLogs,
+    List<StaffBookingDocument>? documents,
+    String? aiSummary,
+    String? aiKeyword,
+    String? venueCategory,
     bool? isNewRealtime,
   }) {
     return StaffConsoleBooking(
@@ -314,9 +387,12 @@ class StaffConsoleBooking {
       venueId: venueId,
       venueName: venueName,
       venueCapacity: venueCapacity,
+      venueCategory: venueCategory ?? this.venueCategory,
       eventName: eventName,
       eventType: eventType,
       purpose: purpose,
+      aiSummary: aiSummary ?? this.aiSummary,
+      aiKeyword: aiKeyword ?? this.aiKeyword,
       layoutLabel: layoutLabel,
       renterId: renterId,
       renterName: renterName,
@@ -339,7 +415,7 @@ class StaffConsoleBooking {
       checks: checks,
       quote: quote,
       addons: addons,
-      documents: documents,
+      documents: documents ?? this.documents,
       renterHistory: renterHistory,
       timeline: timeline ?? this.timeline,
       notes: notes ?? this.notes,

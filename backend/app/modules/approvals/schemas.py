@@ -285,6 +285,10 @@ class StaffBookingSummaryRead(BaseModel):
     needs_principal: bool
     assigned_to_role: str | None = None
     event_title: str | None = None
+    purpose: str | None = None
+    event_type: str | None = None
+    ai_summary: str | None = None
+    ai_keyword: str | None = None
     submitted_at: datetime | None = None
     created_at: datetime
     sla: SLAInfoRead
@@ -351,6 +355,12 @@ class StaffBookingDetailRead(BaseModel):
     total_paise: int
     price_snapshot: dict[str, Any]
     event_details: dict[str, Any]
+    event_title: str | None = None
+    organisation: str | None = None
+    purpose: str | None = None
+    event_type: str | None = None
+    ai_summary: str | None = None
+    ai_keyword: str | None = None
     attendees: int
     needs_principal: bool
     assigned_to_role: str | None = None

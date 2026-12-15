@@ -7,6 +7,7 @@ from typing import Any
 
 from fastapi import status
 from redis.asyncio import Redis
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.registry import AdapterRegistry
@@ -19,6 +20,7 @@ from app.core.enums import (
     RefundStatus,
 )
 from app.core.errors import AppError
+from app.core.logging import get_logger
 from app.core.models.auth import User
 from app.core.models.bookings import Booking, BookingEvent
 from app.core.models.payments import Payment, Refund
@@ -31,6 +33,8 @@ from app.modules.notifications import service as notification_service
 from app.modules.payments import repository
 from app.modules.settings import service as settings_service
 from app.modules.settings.schemas import CancellationConfig
+
+logger = get_logger("app.modules.payments.refunds")
 
 
 @dataclass(frozen=True, slots=True)
@@ -323,6 +327,29 @@ class RefundService:
                     "invoice_number": credit_note_number or "",
                 },
             )
+            if venue is not None:
+                try:
+                    payer = (
+                        await db.execute(select(User).where(User.id == booking.user_id))
+                    ).scalar_one_or_none()
+                    await notification_service.dispatch_role_routed_sms_alerts(
+                        db,
+                        adapters,
+                        redis,
+                        settings,
+                        booking=booking,
+                        venue=venue,
+                        renter=payer,
+                        event=notify_event,
+                        status_label="Refund Issued",
+                        amount_paise=amount_paise,
+                    )
+                except Exception:
+                    logger.warning(
+                        "refund_issued_staff_sms_failed",
+                        booking_id=str(booking.id),
+                        refund_id=str(refund.id),
+                    )
 
         await db.flush()
         return refund

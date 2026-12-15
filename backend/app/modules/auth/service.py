@@ -89,7 +89,15 @@ STAFF_MAX_FAILED_LOGINS = 5
 STAFF_LOCKOUT_MINUTES = 15
 
 # Seeded demo renter phones where '123456' always works in APP_ENV=local & AUTH_MODE=dev
-SEEDED_DEMO_PHONES: frozenset[str] = frozenset({"+919900000001", "+919900000002"})
+SEEDED_DEMO_PHONES: frozenset[str] = frozenset(
+    {
+        "+919900000001",
+        "+919900000002",
+        "+919900000003",
+        "+919900000004",
+        "+919900000005",
+    }
+)
 
 
 def _ensure_not_blocked(user: User) -> None:

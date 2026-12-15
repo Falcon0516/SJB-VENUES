@@ -5,6 +5,7 @@ import 'package:design_system/design_system.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:staff_console/features/ai_assistant/principal_ai_panel.dart';
 import 'package:staff_console/features/calendar/presentation/calendar_controller.dart';
 import 'package:staff_console/features/requests/presentation/requests_controller.dart';
 import 'package:staff_console/features/requests/presentation/widgets/document_preview_dialog.dart';
@@ -40,6 +41,9 @@ class _RequestDecisionScreenState extends ConsumerState<RequestDecisionScreen> {
   final TextEditingController _inlineNoteController = TextEditingController();
   bool _deadlineSynced = false;
   bool _isSubmitting = false;
+  bool _isVerifyingInline = false;
+  StaffAiAskResponseDto? _inlineAiResult;
+  String? _inlineAiError;
 
   @override
   void dispose() {
@@ -762,6 +766,17 @@ class _RequestDecisionScreenState extends ConsumerState<RequestDecisionScreen> {
       onBack: widget.onBack,
       onAddNote: () => _handleAddInlineNote(booking),
       onLogCall: () => _handleLogCallDialog(booking),
+      isVerifyingInline: _isVerifyingInline,
+      inlineAiResult: _inlineAiResult,
+      inlineAiError: _inlineAiError,
+      onVerifyInline: () => _handleVerifyInline(booking),
+      onOpenVerifyAiDialog: () => PrincipalAiDialog.show(
+        context,
+        initialQuery:
+            'How is this user and what are the verified details for ${booking.referenceCode}?',
+        bookingId: booking.id,
+        userId: booking.renterId,
+      ),
     );
 
     final decisionColumn = _DecisionColumn(
@@ -857,6 +872,31 @@ class _RequestDecisionScreenState extends ConsumerState<RequestDecisionScreen> {
     );
   }
 
+  Future<void> _handleVerifyInline(StaffConsoleBooking booking) async {
+    if (_isVerifyingInline) return;
+    setState(() {
+      _isVerifyingInline = true;
+      _inlineAiError = null;
+    });
+    final res = await ref.read(staffAiRepositoryProvider).ask(
+          query:
+              'How is this user and what are the verified details for ${booking.referenceCode}?',
+          bookingId: booking.id,
+          userId: booking.renterId,
+        );
+    if (!mounted) return;
+    res.fold(
+      ok: (data) => setState(() {
+        _isVerifyingInline = false;
+        _inlineAiResult = data;
+      }),
+      err: (failure) => setState(() {
+        _isVerifyingInline = false;
+        _inlineAiError = failure.message;
+      }),
+    );
+  }
+
   void _handleOverflow(String action, StaffConsoleBooking booking) {
     switch (action) {
       case 'reject':
@@ -879,6 +919,11 @@ class _StoryColumn extends StatelessWidget {
     required this.inlineNoteController,
     required this.onAddNote,
     required this.onLogCall,
+    required this.isVerifyingInline,
+    required this.onVerifyInline,
+    required this.onOpenVerifyAiDialog,
+    this.inlineAiResult,
+    this.inlineAiError,
     this.onBack,
   });
 
@@ -886,6 +931,11 @@ class _StoryColumn extends StatelessWidget {
   final TextEditingController inlineNoteController;
   final VoidCallback onAddNote;
   final VoidCallback onLogCall;
+  final bool isVerifyingInline;
+  final StaffAiAskResponseDto? inlineAiResult;
+  final String? inlineAiError;
+  final VoidCallback onVerifyInline;
+  final VoidCallback onOpenVerifyAiDialog;
   final VoidCallback? onBack;
 
   @override
@@ -1048,6 +1098,47 @@ class _StoryColumn extends StatelessWidget {
                 '${booking.renterHistory.rejectedBookings} rejected',
                 style: t.caption.tabular.semibold,
               ),
+              SizedBox(height: s.md),
+              Wrap(
+                spacing: s.sm,
+                runSpacing: s.xs,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  AppSecondaryButton(
+                    label: 'Verify Event & User (AI)',
+                    leadingIcon: AppIcons.customise,
+                    onPressed: onOpenVerifyAiDialog,
+                  ),
+                  AppTextButton(
+                    label: inlineAiResult == null
+                        ? 'Verify inline'
+                        : 'Refresh inline check',
+                    leadingIcon: AppIcons.shieldCheck,
+                    onPressed: isVerifyingInline ? null : onVerifyInline,
+                  ),
+                ],
+              ),
+              if (isVerifyingInline) ...[
+                SizedBox(height: s.sm),
+                const AppSkeletonLine(height: 16),
+                SizedBox(height: s.xs),
+                const SizedBox(width: 220, child: AppSkeletonLine(height: 16)),
+              ] else if (inlineAiError != null) ...[
+                SizedBox(height: s.sm),
+                Text(
+                  inlineAiError!,
+                  style: t.caption.withColor(c.dangerInk),
+                ),
+              ] else if (inlineAiResult != null) ...[
+                SizedBox(height: s.md),
+                AiStructuredResponseView(
+                  blocks: [
+                    for (final b in inlineAiResult!.blocks)
+                      AiBlockSection.fromJson(b),
+                  ],
+                  fallbackMarkdown: inlineAiResult!.formattedAnswer,
+                ),
+              ],
             ],
           ),
         ),

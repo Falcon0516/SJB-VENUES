@@ -7,9 +7,11 @@ import 'package:design_system/design_system.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:staff_console/features/calendar/presentation/calendar_controller.dart';
 import 'package:staff_console/features/calendar/presentation/widgets/calendar_dialogs.dart';
+import 'package:staff_console/features/calendar/presentation/widgets/venue_first_calendar_view.dart';
 import 'package:staff_console/features/shell/data/staff_console_repository.dart';
 import 'package:staff_console/features/shell/domain/staff_console_models.dart';
 import 'package:staff_console/features/shell/presentation/staff_ui_helpers.dart';
@@ -70,20 +72,75 @@ class _MasterCalendarScreenState extends ConsumerState<MasterCalendarScreen> {
   void _stepDate(int delta) {
     final q = ref.read(calendarQueryProvider);
     final d = q.focusedDateIst;
-    final next = switch (q.mode) {
-      CalendarViewMode.day => d.add(Duration(days: delta)),
-      CalendarViewMode.week => d.add(Duration(days: delta * 7)),
-      CalendarViewMode.month => DateTime.utc(d.year, d.month + delta),
-    };
-    ref.read(calendarQueryProvider.notifier).state =
-        q.copyWith(focusedDateIst: next);
+    switch (q.mode) {
+      case CalendarViewMode.day:
+        ref.read(calendarQueryProvider.notifier).state =
+            q.copyWith(focusedDateIst: d.add(Duration(days: delta)));
+      case CalendarViewMode.week:
+        ref.read(calendarQueryProvider.notifier).state =
+            q.copyWith(focusedDateIst: d.add(Duration(days: delta * 7)));
+      case CalendarViewMode.month:
+        if (q.selectedDayIst != null) {
+          final nextDay = q.selectedDayIst!.add(Duration(days: delta));
+          ref.read(calendarQueryProvider.notifier).state = q.copyWith(
+            focusedDateIst: nextDay,
+            selectedDayIst: nextDay,
+          );
+        } else {
+          ref.read(calendarQueryProvider.notifier).state = q.copyWith(
+            focusedDateIst: DateTime.utc(d.year, d.month + delta),
+            clearSelectedDayIst: true,
+          );
+        }
+    }
   }
 
   void _jumpToday() {
     final nowIst = toIstWallClock(DateTime.now().toUtc());
+    final todayIst = DateTime.utc(nowIst.year, nowIst.month, nowIst.day);
     final q = ref.read(calendarQueryProvider);
     ref.read(calendarQueryProvider.notifier).state = q.copyWith(
-      focusedDateIst: DateTime.utc(nowIst.year, nowIst.month, nowIst.day),
+      focusedDateIst: todayIst,
+      selectedDayIst: q.selectedDayIst != null ? todayIst : null,
+    );
+  }
+
+  String _monthParam(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}';
+
+  Future<void> _openAiSummary({
+    required String title,
+    required String subtitle,
+    required String scope,
+    DateTime? date,
+    String? month,
+    String? venueId,
+  }) async {
+    await CalendarAiSummaryDialog.show(
+      context,
+      title: title,
+      subtitle: subtitle,
+      loadSummary: () => ref.read(staffAiRepositoryProvider).summarize(
+            scope: scope,
+            date: date,
+            month: month,
+            venueId: venueId,
+          ),
+      onActionSelected: (action) {
+        final route = action.route ?? '';
+        if (route.startsWith('/calendar?date=')) {
+          final raw = route.substring('/calendar?date='.length);
+          final parsed = DateTime.tryParse(raw);
+          if (parsed != null) {
+            final target = DateTime.utc(parsed.year, parsed.month, parsed.day);
+            final q = ref.read(calendarQueryProvider);
+            ref.read(calendarQueryProvider.notifier).state = q.copyWith(
+              focusedDateIst: target,
+              selectedDayIst: q.selectedVenueId != null ? target : null,
+            );
+          }
+        }
+      },
     );
   }
 
@@ -183,6 +240,23 @@ class _MasterCalendarScreenState extends ConsumerState<MasterCalendarScreen> {
                 Builder(
                   builder: (context) {
                     final actionButtons = <Widget>[
+                      if (query.selectedVenueId == null ||
+                          query.mode != CalendarViewMode.month)
+                        AppSecondaryButton(
+                          label: 'Summarize All Campus (AI)',
+                          leadingIcon: AppIcons.lotus,
+                          onPressed: () => _openAiSummary(
+                            title: 'Campus Month Summary (AI)',
+                            subtitle: DateFormat('MMMM yyyy').format(
+                              DateTime(
+                                query.focusedDateIst.year,
+                                query.focusedDateIst.month,
+                              ),
+                            ),
+                            scope: 'month',
+                            month: _monthParam(query.focusedDateIst),
+                          ),
+                        ),
                       AppSecondaryButton(
                         label: 'Export ICS',
                         leadingIcon: AppIcons.download,
@@ -249,7 +323,7 @@ class _MasterCalendarScreenState extends ConsumerState<MasterCalendarScreen> {
                           primaryAction: context.isExpanded
                               ? ConstrainedBox(
                                   constraints:
-                                      const BoxConstraints(maxWidth: 480),
+                                      const BoxConstraints(maxWidth: 660),
                                   child: Wrap(
                                     alignment: WrapAlignment.end,
                                     spacing: s.xs,
@@ -320,10 +394,21 @@ class _MasterCalendarScreenState extends ConsumerState<MasterCalendarScreen> {
                         ),
                         SizedBox(width: s.xs),
                         Text(
-                          formatDateIst(
-                            query.focusedDateIst,
-                            includeYear: true,
-                          ),
+                          query.mode == CalendarViewMode.month &&
+                                  query.selectedDayIst == null
+                              ? DateFormat('MMMM yyyy').format(
+                                  DateTime(
+                                    query.focusedDateIst.year,
+                                    query.focusedDateIst.month,
+                                  ),
+                                )
+                              : formatDateIst(
+                                  query.mode == CalendarViewMode.month &&
+                                          query.selectedDayIst != null
+                                      ? query.selectedDayIst!
+                                      : query.focusedDateIst,
+                                  includeYear: true,
+                                ),
                           style: context.text.h3.tabular,
                         ),
                         SizedBox(width: s.xs),
@@ -360,71 +445,73 @@ class _MasterCalendarScreenState extends ConsumerState<MasterCalendarScreen> {
 
                 SizedBox(height: s.sm),
 
-                // Legend
-                if (context.isCompact)
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
+                // Legend (Day / Week timeline views only; Month stages render dedicated legends)
+                if (query.mode != CalendarViewMode.month) ...[
+                  if (context.isCompact)
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          _CalendarLegendDot(
+                            color: c.success,
+                            label: 'Confirmed',
+                          ),
+                          SizedBox(width: s.md),
+                          _CalendarLegendDot(
+                            color: c.warning,
+                            label: 'Pending hold',
+                            hatched: true,
+                          ),
+                          SizedBox(width: s.md),
+                          _CalendarLegendDot(
+                            color: c.info,
+                            label: 'Internal',
+                          ),
+                          SizedBox(width: s.md),
+                          _CalendarLegendDot(
+                            color: c.saffron600,
+                            label: 'Priority',
+                          ),
+                          SizedBox(width: s.md),
+                          _CalendarLegendDot(
+                            color: c.inkMuted,
+                            label: 'Block',
+                            hatched: true,
+                          ),
+                        ],
+                      ),
+                    )
+                  else
+                    Wrap(
+                      spacing: s.md,
+                      runSpacing: s.xs,
                       children: [
                         _CalendarLegendDot(
                           color: c.success,
                           label: 'Confirmed',
                         ),
-                        SizedBox(width: s.md),
                         _CalendarLegendDot(
                           color: c.warning,
-                          label: 'Pending hold',
+                          label: 'Pending hold (hatched)',
                           hatched: true,
                         ),
-                        SizedBox(width: s.md),
                         _CalendarLegendDot(
                           color: c.info,
-                          label: 'Internal',
+                          label: 'Internal event',
                         ),
-                        SizedBox(width: s.md),
                         _CalendarLegendDot(
                           color: c.saffron600,
-                          label: 'Priority',
+                          label: 'Institute priority',
                         ),
-                        SizedBox(width: s.md),
                         _CalendarLegendDot(
                           color: c.inkMuted,
-                          label: 'Block',
+                          label: 'Maintenance / blackout',
                           hatched: true,
                         ),
                       ],
                     ),
-                  )
-                else
-                  Wrap(
-                    spacing: s.md,
-                    runSpacing: s.xs,
-                    children: [
-                      _CalendarLegendDot(
-                        color: c.success,
-                        label: 'Confirmed',
-                      ),
-                      _CalendarLegendDot(
-                        color: c.warning,
-                        label: 'Pending hold (hatched)',
-                        hatched: true,
-                      ),
-                      _CalendarLegendDot(
-                        color: c.info,
-                        label: 'Internal event',
-                      ),
-                      _CalendarLegendDot(
-                        color: c.saffron600,
-                        label: 'Institute priority',
-                      ),
-                      _CalendarLegendDot(
-                        color: c.inkMuted,
-                        label: 'Maintenance / blackout',
-                        hatched: true,
-                      ),
-                    ],
-                  ),
-                SizedBox(height: context.isCompact ? s.sm : s.md),
+                  SizedBox(height: context.isCompact ? s.sm : s.md),
+                ],
 
                 // Main calendar content + optional inspector side panel
                 Expanded(
@@ -449,100 +536,180 @@ class _MasterCalendarScreenState extends ConsumerState<MasterCalendarScreen> {
                         );
                       }
 
-                      final mainWidget = context.isCompact
-                          ? _CompactCalendarList(
+                      final mainWidget = query.mode == CalendarViewMode.month
+                          ? VenueFirstCalendarView(
                               bundle: bundle,
                               focusedDateIst: query.focusedDateIst,
-                              onDatePick: (d) {
+                              selectedVenueId: query.selectedVenueId,
+                              selectedDayIst: query.selectedDayIst,
+                              canCreateBlock: canCreateBlock,
+                              onSelectVenue: (venueId) {
+                                setState(() => _selectedEvent = null);
                                 ref.read(calendarQueryProvider.notifier).state =
-                                    query.copyWith(focusedDateIst: d);
+                                    query.copyWith(
+                                  selectedVenueId: venueId,
+                                  clearSelectedDayIst: true,
+                                );
                               },
+                              onBackToVenues: () {
+                                setState(() => _selectedEvent = null);
+                                ref.read(calendarQueryProvider.notifier).state =
+                                    query.copyWith(
+                                  clearSelectedVenueId: true,
+                                  clearSelectedDayIst: true,
+                                );
+                              },
+                              onSelectDay: (dayIst) {
+                                setState(() => _selectedEvent = null);
+                                ref.read(calendarQueryProvider.notifier).state =
+                                    query.copyWith(
+                                  focusedDateIst: dayIst,
+                                  selectedDayIst: dayIst,
+                                );
+                              },
+                              onBackToMonth: () {
+                                setState(() => _selectedEvent = null);
+                                ref.read(calendarQueryProvider.notifier).state =
+                                    query.copyWith(clearSelectedDayIst: true);
+                              },
+                              onStepMonth: (delta) {
+                                final d = query.focusedDateIst;
+                                ref.read(calendarQueryProvider.notifier).state =
+                                    query.copyWith(
+                                  focusedDateIst:
+                                      DateTime.utc(d.year, d.month + delta),
+                                  clearSelectedDayIst: true,
+                                );
+                              },
+                              onJumpToday: _jumpToday,
                               onSelectEvent: (ev) => _handleEventSelected(
                                 context,
                                 ev,
                                 canCreateBlock: canCreateBlock,
                               ),
+                              onCreateBlockForDay: (venue, dayIst) =>
+                                  CreateCalendarBlockDialog.show(
+                                context,
+                                venues: bundle.venues,
+                                initialVenueId: venue.id,
+                                initialDateIst: dayIst,
+                                initialStartHour: 10,
+                                initialEndHour: 12,
+                              ),
+                              onSummarizeMonth: (venue) => _openAiSummary(
+                                title: '${venue.name} · Month Summary (AI)',
+                                subtitle: DateFormat('MMMM yyyy').format(
+                                  DateTime(
+                                    query.focusedDateIst.year,
+                                    query.focusedDateIst.month,
+                                  ),
+                                ),
+                                scope: 'month',
+                                month: _monthParam(query.focusedDateIst),
+                                venueId: venue.id,
+                              ),
+                              onSummarizeDay: (venue, dayIst) => _openAiSummary(
+                                title: '${venue.name} · Day Summary (AI)',
+                                subtitle:
+                                    formatDateIst(dayIst, includeYear: true),
+                                scope: 'day',
+                                date: dayIst,
+                                venueId: venue.id,
+                              ),
                             )
-                          : switch (query.mode) {
-                              CalendarViewMode.day => _DayResourceTimeline(
+                          : context.isCompact
+                              ? _CompactCalendarList(
                                   bundle: bundle,
                                   focusedDateIst: query.focusedDateIst,
-                                  nowUtc: _nowUtc,
-                                  minHour: _minHour,
-                                  maxHour: _maxHour,
-                                  hourWidth: _hourWidth,
-                                  canCreateBlock: canCreateBlock,
-                                  dragVenueId: _dragVenueId,
-                                  dragAnchorHour: _dragAnchorHour,
-                                  dragCurrentHour: _dragCurrentHour,
-                                  onDragStart: (venueId, h) {
-                                    setState(() {
-                                      _dragVenueId = venueId;
-                                      _dragAnchorHour = _snapHalfHour(h);
-                                      _dragCurrentHour = _snapHalfHour(h + 1.0);
-                                    });
-                                  },
-                                  onDragUpdate: (h) {
-                                    setState(() {
-                                      _dragCurrentHour = _snapHalfHour(h);
-                                    });
-                                  },
-                                  onDragEnd: () async {
-                                    final vId = _dragVenueId;
-                                    final a = _dragAnchorHour;
-                                    final b = _dragCurrentHour;
-                                    setState(() {
-                                      _dragVenueId = null;
-                                      _dragAnchorHour = null;
-                                      _dragCurrentHour = null;
-                                    });
-                                    if (vId != null && a != null && b != null) {
-                                      final startH = a < b ? a : b;
-                                      final endH =
-                                          (a < b ? b : a) <= startH + 0.5
-                                              ? startH + 1.0
-                                              : (a < b ? b : a);
-                                      await CreateCalendarBlockDialog.show(
-                                        context,
-                                        venues: bundle.venues,
-                                        initialVenueId: vId,
-                                        initialDateIst: query.focusedDateIst,
-                                        initialStartHour: startH,
-                                        initialEndHour: endH.clamp(
-                                          _minHour + 0.5,
-                                          _maxHour,
-                                        ),
-                                      );
-                                    }
-                                  },
-                                  onSelectEvent: (ev) => _handleEventSelected(
-                                    context,
-                                    ev,
-                                    canCreateBlock: canCreateBlock,
-                                  ),
-                                ),
-                              CalendarViewMode.week => _WeekResourceGrid(
-                                  bundle: bundle,
-                                  focusedDateIst: query.focusedDateIst,
-                                  onSelectEvent: (ev) => _handleEventSelected(
-                                    context,
-                                    ev,
-                                    canCreateBlock: canCreateBlock,
-                                  ),
-                                ),
-                              CalendarViewMode.month => _MonthScheduleGrid(
-                                  bundle: bundle,
-                                  focusedDateIst: query.focusedDateIst,
-                                  onPickDay: (d) {
+                                  onDatePick: (d) {
                                     ref
                                         .read(calendarQueryProvider.notifier)
                                         .state = query.copyWith(
                                       focusedDateIst: d,
-                                      mode: CalendarViewMode.day,
                                     );
                                   },
-                                ),
-                            };
+                                  onSelectEvent: (ev) => _handleEventSelected(
+                                    context,
+                                    ev,
+                                    canCreateBlock: canCreateBlock,
+                                  ),
+                                )
+                              : switch (query.mode) {
+                                  CalendarViewMode.day => _DayResourceTimeline(
+                                      bundle: bundle,
+                                      focusedDateIst: query.focusedDateIst,
+                                      nowUtc: _nowUtc,
+                                      minHour: _minHour,
+                                      maxHour: _maxHour,
+                                      hourWidth: _hourWidth,
+                                      canCreateBlock: canCreateBlock,
+                                      dragVenueId: _dragVenueId,
+                                      dragAnchorHour: _dragAnchorHour,
+                                      dragCurrentHour: _dragCurrentHour,
+                                      onDragStart: (venueId, h) {
+                                        setState(() {
+                                          _dragVenueId = venueId;
+                                          _dragAnchorHour = _snapHalfHour(h);
+                                          _dragCurrentHour =
+                                              _snapHalfHour(h + 1.0);
+                                        });
+                                      },
+                                      onDragUpdate: (h) {
+                                        setState(() {
+                                          _dragCurrentHour = _snapHalfHour(h);
+                                        });
+                                      },
+                                      onDragEnd: () async {
+                                        final vId = _dragVenueId;
+                                        final a = _dragAnchorHour;
+                                        final b = _dragCurrentHour;
+                                        setState(() {
+                                          _dragVenueId = null;
+                                          _dragAnchorHour = null;
+                                          _dragCurrentHour = null;
+                                        });
+                                        if (vId != null &&
+                                            a != null &&
+                                            b != null) {
+                                          final startH = a < b ? a : b;
+                                          final endH =
+                                              (a < b ? b : a) <= startH + 0.5
+                                                  ? startH + 1.0
+                                                  : (a < b ? b : a);
+                                          await CreateCalendarBlockDialog.show(
+                                            context,
+                                            venues: bundle.venues,
+                                            initialVenueId: vId,
+                                            initialDateIst:
+                                                query.focusedDateIst,
+                                            initialStartHour: startH,
+                                            initialEndHour: endH.clamp(
+                                              _minHour + 0.5,
+                                              _maxHour,
+                                            ),
+                                          );
+                                        }
+                                      },
+                                      onSelectEvent: (ev) =>
+                                          _handleEventSelected(
+                                        context,
+                                        ev,
+                                        canCreateBlock: canCreateBlock,
+                                      ),
+                                    ),
+                                  CalendarViewMode.week => _WeekResourceGrid(
+                                      bundle: bundle,
+                                      focusedDateIst: query.focusedDateIst,
+                                      onSelectEvent: (ev) =>
+                                          _handleEventSelected(
+                                        context,
+                                        ev,
+                                        canCreateBlock: canCreateBlock,
+                                      ),
+                                    ),
+                                  CalendarViewMode.month =>
+                                    const SizedBox.shrink(),
+                                };
 
                       if (_selectedEvent == null || !context.isExpanded) {
                         return mainWidget;
@@ -1140,98 +1307,6 @@ class _WeekResourceGrid extends StatelessWidget {
   }
 }
 
-class _MonthScheduleGrid extends StatelessWidget {
-  const _MonthScheduleGrid({
-    required this.bundle,
-    required this.focusedDateIst,
-    required this.onPickDay,
-  });
-
-  final CalendarBundle bundle;
-  final DateTime focusedDateIst;
-  final ValueChanged<DateTime> onPickDay;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    final t = context.text;
-    final s = context.space;
-    final first = DateTime(focusedDateIst.year, focusedDateIst.month);
-    final daysInMonth =
-        DateUtils.getDaysInMonth(focusedDateIst.year, focusedDateIst.month);
-    final leading = first.weekday - 1;
-    final total = ((leading + daysInMonth + 6) ~/ 7) * 7;
-
-    return GridView.builder(
-      itemCount: total,
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 7,
-        childAspectRatio: 1.25,
-        crossAxisSpacing: 6,
-        mainAxisSpacing: 6,
-      ),
-      itemBuilder: (context, index) {
-        final dayNum = index - leading + 1;
-        if (dayNum < 1 || dayNum > daysInMonth) {
-          return const SizedBox.shrink();
-        }
-        final dayIst =
-            DateTime.utc(focusedDateIst.year, focusedDateIst.month, dayNum);
-        final dayEvents = bundle.events.where((e) {
-          final ist = toIstWallClock(e.startsAtUtc);
-          return ist.year == dayIst.year &&
-              ist.month == dayIst.month &&
-              ist.day == dayIst.day;
-        }).toList();
-
-        return InkWell(
-          onTap: () => onPickDay(dayIst),
-          borderRadius: context.radii.smBorder,
-          child: Container(
-            padding: EdgeInsets.all(s.xs),
-            decoration: BoxDecoration(
-              color: c.surface,
-              borderRadius: context.radii.smBorder,
-              border: Border.all(color: c.line),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('$dayNum', style: t.caption.semibold.tabular),
-                SizedBox(height: s.xxs),
-                for (final ev in dayEvents.take(2))
-                  Container(
-                    width: double.infinity,
-                    margin: const EdgeInsets.only(bottom: 2),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 4,
-                      vertical: 1,
-                    ),
-                    decoration: BoxDecoration(
-                      color: c.brass100,
-                      borderRadius: context.radii.smBorder,
-                    ),
-                    child: Text(
-                      ev.title,
-                      style: t.overline,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                if (dayEvents.length > 2)
-                  Text(
-                    '+${dayEvents.length - 2} more',
-                    style: t.overline.withColor(c.brassInk),
-                  ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
 class _CompactCalendarList extends StatelessWidget {
   const _CompactCalendarList({
     required this.bundle,
@@ -1473,10 +1548,10 @@ class _CalendarEventInspectorPanel extends ConsumerWidget {
           SizedBox(height: s.md),
           Text(event.notes!, style: t.caption),
         ],
-        if (!inModalSheet) const Spacer() else SizedBox(height: s.md),
+        SizedBox(height: s.md),
         if (onOpenBooking != null)
           AppPrimaryButton(
-            label: 'Open booking folio',
+            label: 'Open full request ->',
             leadingIcon: AppIcons.chevronRight,
             expanded: true,
             onPressed: onOpenBooking,
@@ -1512,7 +1587,7 @@ class _CalendarEventInspectorPanel extends ConsumerWidget {
 
     if (inModalSheet) return content;
 
-    return LinenCard(child: content);
+    return LinenCard(child: SingleChildScrollView(child: content));
   }
 }
 

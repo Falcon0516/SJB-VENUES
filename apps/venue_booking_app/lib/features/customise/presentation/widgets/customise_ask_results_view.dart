@@ -7,19 +7,43 @@ import 'package:media_kit/media_kit.dart';
 import 'package:venue_booking_app/features/booking_flow/models/booking_draft.dart';
 import 'package:venue_booking_app/features/venues/domain/venue_media_resolver.dart';
 
-/// Displays the AI Concierge natural-language formatted answer card followed by
-/// suggested venue match cards with direct venue-detail and booking redirections.
-class CustomiseAskResultsView extends ConsumerWidget {
+/// Displays the AI Concierge structured block answer card (including prominent
+/// interactive clarification confirmations when needed) followed by suggested
+/// venue match cards with direct venue-detail and booking redirections.
+class CustomiseAskResultsView extends ConsumerStatefulWidget {
   const CustomiseAskResultsView({
     required this.response,
     required this.onOpenVenueDetail,
     required this.onBookVenue,
+    this.onClarificationSelected,
+    this.onFollowUpSubmitted,
+    this.activeQueryContext,
+    this.isAsking = false,
     super.key,
   });
 
   final CustomiserAskResponseDto response;
   final ValueChanged<String> onOpenVenueDetail;
   final void Function(String venueSlug, BookingPrefillData prefill) onBookVenue;
+  final ValueChanged<ClarifyingOptionDto>? onClarificationSelected;
+  final ValueChanged<String>? onFollowUpSubmitted;
+  final String? activeQueryContext;
+  final bool isAsking;
+
+  @override
+  ConsumerState<CustomiseAskResultsView> createState() =>
+      _CustomiseAskResultsViewState();
+}
+
+class _CustomiseAskResultsViewState
+    extends ConsumerState<CustomiseAskResultsView> {
+  final TextEditingController _followUpCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _followUpCtrl.dispose();
+    super.dispose();
+  }
 
   BookingPrefillData _buildPrefill(CustomiserAskMatchDto match) {
     final attendees = match.prefillAttendees;
@@ -43,18 +67,170 @@ class CustomiseAskResultsView extends ConsumerWidget {
     );
   }
 
+  List<AiBlockSection> _buildStructuredSections() {
+    final parsed = <AiBlockSection>[
+      for (final raw in widget.response.blocks) AiBlockSection.fromJson(raw),
+    ];
+
+    if (widget.response.needsClarification &&
+        widget.response.clarifyingQuestions.isNotEmpty) {
+      final withoutRawClarification =
+          parsed.where((b) => b.kind != 'clarification').toList();
+      final existingClarification =
+          parsed.where((b) => b.kind == 'clarification').firstOrNull;
+
+      final clarificationBlock = AiBlockSection(
+        kind: 'clarification',
+        title: existingClarification?.title ?? 'Confirmation needed',
+        body: existingClarification?.body ??
+            'Confirm your participant count, activity setup, and schedule before locking in a venue:',
+        badges: existingClarification?.badges ??
+            const <String>['Needs confirmation'],
+        items: [
+          for (final q in widget.response.clarifyingQuestions)
+            AiBlockItem(
+              label: q.question,
+              options: [
+                for (final opt in q.options)
+                  AiClarificationOption(
+                    label: opt.label,
+                    queryAppend: opt.queryAppend,
+                    intent: opt.intent,
+                  ),
+              ],
+            ),
+        ],
+      );
+
+      final rest = withoutRawClarification.isNotEmpty
+          ? withoutRawClarification
+          : AiBlockParser.fromMarkdown(widget.response.answer);
+
+      return <AiBlockSection>[
+        clarificationBlock,
+        ...rest,
+      ];
+    }
+
+    final normalized = <AiBlockSection>[];
+    for (final sec in parsed) {
+      if (sec.kind == 'clarification') {
+        final normalizedItems = <AiBlockItem>[
+          for (final item in sec.items)
+            if (item.options.isNotEmpty)
+              item
+            else if (item.label.isNotEmpty &&
+                ((item.intent ?? '').isNotEmpty ||
+                    (item.queryAppend ?? '').isNotEmpty))
+              AiBlockItem(
+                label: item.detail,
+                options: [
+                  AiClarificationOption(
+                    label: item.label,
+                    queryAppend: item.queryAppend,
+                    intent: item.intent,
+                  ),
+                ],
+              )
+            else
+              item,
+        ];
+        normalized.add(
+          AiBlockSection(
+            kind: sec.kind,
+            title: sec.title,
+            body: sec.body,
+            items: normalizedItems,
+            badges: sec.badges,
+          ),
+        );
+      } else {
+        normalized.add(sec);
+      }
+    }
+    return normalized;
+  }
+
+  void _handleClarificationTap(AiClarificationOption opt) {
+    final cb = widget.onClarificationSelected;
+    if (cb == null) return;
+    ClarifyingOptionDto? matched;
+    for (final q in widget.response.clarifyingQuestions) {
+      for (final candidate in q.options) {
+        if (candidate.label == opt.label ||
+            (opt.intent != null && candidate.intent == opt.intent)) {
+          matched = candidate;
+          break;
+        }
+      }
+      if (matched != null) break;
+    }
+    cb(
+      matched ??
+          ClarifyingOptionDto(
+            label: opt.label,
+            queryAppend: opt.queryAppend ?? opt.label,
+            intent: opt.intent ?? '',
+          ),
+    );
+  }
+
+  void _handleBlockActionTap(AiBlockItem action) {
+    final route = action.route?.trim() ?? '';
+    if (route.isEmpty) return;
+    if (route.startsWith('/venues/')) {
+      final remainder = route.substring('/venues/'.length);
+      final parts = remainder.split('/');
+      final slug = parts.first.trim();
+      if (slug.isEmpty) return;
+      if (parts.length > 1 && parts[1] == 'book') {
+        final match = widget.response.matches
+            .where((m) => m.venue.slug == slug)
+            .firstOrNull;
+        if (match != null) {
+          widget.onBookVenue(slug, _buildPrefill(match));
+        } else {
+          final target = widget.response.redirectTargets
+              .where((t) => t.slug == slug)
+              .firstOrNull;
+          widget.onBookVenue(
+            slug,
+            BookingPrefillData(
+              venueId: target?.venueId ?? slug,
+              venueSlug: slug,
+            ),
+          );
+        }
+        return;
+      }
+      widget.onOpenVenueDetail(slug);
+    }
+  }
+
+  void _submitFollowUp() {
+    final text = _followUpCtrl.text.trim();
+    if (text.isEmpty) return;
+    widget.onFollowUpSubmitted?.call(text);
+    _followUpCtrl.clear();
+  }
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final c = context.colors;
     final t = context.text;
     final s = context.space;
     final r = context.radii;
     final useFakeApi = ref.watch(appEnvProvider).useFakeApi;
+    final sections = _buildStructuredSections();
+    final hasStructuredContent =
+        sections.isNotEmpty || widget.response.answer.trim().isNotEmpty;
+    final showClarificationReply = widget.response.needsClarification &&
+        widget.onFollowUpSubmitted != null;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (response.answer.trim().isNotEmpty) ...[
+        if (hasStructuredContent) ...[
           LinenCard(
             showSubtleGrain: true,
             padding: EdgeInsets.all(s.lg),
@@ -81,30 +257,105 @@ class CustomiseAskResultsView extends ConsumerWidget {
                     SizedBox(width: s.sm),
                     Expanded(
                       child: Text(
-                        'Concierge answer',
+                        widget.response.needsClarification
+                            ? 'Confirmation needed'
+                            : 'Concierge answer',
                         style: t.h3,
                       ),
                     ),
-                    if (response.source != null &&
-                        response.source!.trim().isNotEmpty)
+                    if (widget.response.needsClarification)
+                      const StatusPill(
+                        label: 'Needs confirmation',
+                        tone: StatusTone.warning,
+                      )
+                    else if (widget.response.source != null &&
+                        widget.response.source!.trim().isNotEmpty)
                       StatusPill(
-                        label: response.source == 'llm'
+                        label: widget.response.source == 'llm'
                             ? 'AI Concierge'
                             : 'Campus Guide',
                         tone: StatusTone.brass,
                       ),
                   ],
                 ),
+                if (widget.activeQueryContext != null &&
+                    widget.activeQueryContext!.trim().isNotEmpty) ...[
+                  SizedBox(height: s.sm),
+                  Container(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: s.sm,
+                      vertical: s.xs,
+                    ),
+                    decoration: BoxDecoration(
+                      color: c.ivory100,
+                      borderRadius: r.smBorder,
+                      border: Border.all(color: c.line),
+                    ),
+                    child: Row(
+                      children: [
+                        AppIcon(
+                          AppIcons.checkCircle,
+                          size: 14,
+                          color: c.brassInk,
+                        ),
+                        SizedBox(width: s.xs),
+                        Expanded(
+                          child: Text(
+                            widget.activeQueryContext!,
+                            style: t.caption.withColor(c.inkMuted),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 SizedBox(height: s.md),
                 Divider(color: c.line, height: 1),
                 SizedBox(height: s.md),
-                _FormattedConciergeAnswer(text: response.answer),
+                AiStructuredResponseView(
+                  blocks: sections,
+                  fallbackMarkdown: widget.response.answer,
+                  onClarificationSelected:
+                      widget.onClarificationSelected == null
+                          ? null
+                          : _handleClarificationTap,
+                  onActionSelected: _handleBlockActionTap,
+                ),
+                if (showClarificationReply) ...[
+                  SizedBox(height: s.md),
+                  Divider(color: c.line, height: 1),
+                  SizedBox(height: s.md),
+                  Text(
+                    'Or reply directly with your confirmation',
+                    style: t.caption.semibold.withColor(c.inkMuted),
+                  ),
+                  SizedBox(height: s.xs),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: AppTextField(
+                          controller: _followUpCtrl,
+                          hintText: 'Reply with your confirmation...',
+                          prefixIcon: AppIcons.chat,
+                          onSubmitted: (_) => _submitFollowUp(),
+                        ),
+                      ),
+                      SizedBox(width: s.sm),
+                      AppPrimaryButton(
+                        label: 'Confirm',
+                        isLoading: widget.isAsking,
+                        onPressed: widget.isAsking ? null : _submitFollowUp,
+                      ),
+                    ],
+                  ),
+                ],
               ],
             ),
           ),
           SizedBox(height: s.xl),
         ],
-        if (response.matches.isNotEmpty) ...[
+        if (widget.response.matches.isNotEmpty) ...[
           Text('Suggested venues', style: t.h2),
           SizedBox(height: s.xs),
           Text(
@@ -112,31 +363,31 @@ class CustomiseAskResultsView extends ConsumerWidget {
             style: t.caption.withColor(c.inkMuted),
           ),
           SizedBox(height: s.md),
-          for (var i = 0; i < response.matches.length; i++) ...[
+          for (var i = 0; i < widget.response.matches.length; i++) ...[
             _ConciergeMatchCard(
-              match: response.matches[i],
+              match: widget.response.matches[i],
               isBestMatch: i == 0,
               useFakeApi: useFakeApi,
               onOpenDetail: () =>
-                  onOpenVenueDetail(response.matches[i].venue.slug),
-              onBookNow: () => onBookVenue(
-                response.matches[i].venue.slug,
-                _buildPrefill(response.matches[i]),
+                  widget.onOpenVenueDetail(widget.response.matches[i].venue.slug),
+              onBookNow: () => widget.onBookVenue(
+                widget.response.matches[i].venue.slug,
+                _buildPrefill(widget.response.matches[i]),
               ),
             ),
-            if (i < response.matches.length - 1) SizedBox(height: s.md),
+            if (i < widget.response.matches.length - 1) SizedBox(height: s.md),
           ],
-        ] else if (response.redirectTargets.isNotEmpty) ...[
+        ] else if (widget.response.redirectTargets.isNotEmpty) ...[
           Text('Related venues', style: t.h3),
           SizedBox(height: s.sm),
           Wrap(
             spacing: s.sm,
             runSpacing: s.xs,
             children: [
-              for (final target in response.redirectTargets)
+              for (final target in widget.response.redirectTargets)
                 AppPrimaryButton(
                   label: 'Open ${target.name} →',
-                  onPressed: () => onOpenVenueDetail(target.slug),
+                  onPressed: () => widget.onOpenVenueDetail(target.slug),
                 ),
             ],
           ),
@@ -379,146 +630,5 @@ class _ConciergeMatchCard extends StatelessWidget {
       ),
       child: inner,
     );
-  }
-}
-
-/// Renders natural-language responses with clean headings, bullets, and bold
-/// inline highlights without showing raw markdown symbols.
-class _FormattedConciergeAnswer extends StatelessWidget {
-  const _FormattedConciergeAnswer({required this.text});
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    final t = context.text;
-    final s = context.space;
-    final lines = text.replaceAll('\r\n', '\n').split('\n');
-
-    final widgets = <Widget>[];
-    for (final rawLine in lines) {
-      final line = rawLine.trim();
-      if (line.isEmpty) {
-        if (widgets.isNotEmpty) {
-          widgets.add(SizedBox(height: s.xs));
-        }
-        continue;
-      }
-
-      if (line.startsWith('### ') ||
-          line.startsWith('## ') ||
-          line.startsWith('# ')) {
-        final heading = line.replaceFirst(RegExp(r'^#{1,3}\s+'), '').trim();
-        widgets.add(
-          Padding(
-            padding: EdgeInsets.only(top: s.xs, bottom: s.xxs),
-            child: _richLine(
-              heading,
-              baseStyle: t.bodyLarge.semibold.withColor(c.ink),
-              boldStyle: t.bodyLarge.semibold.withColor(c.ink),
-            ),
-          ),
-        );
-        continue;
-      }
-
-      final bulletMatch =
-          RegExp(r'^(?:[-*•]|(\d+)\.)\s+(.+)$').firstMatch(line);
-      if (bulletMatch != null) {
-        final number = bulletMatch.group(1);
-        final content = bulletMatch.group(2)!.trim();
-        widgets.add(
-          Padding(
-            padding: EdgeInsets.only(bottom: s.xs),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (number != null)
-                  Padding(
-                    padding: EdgeInsets.only(right: s.xs, top: 1),
-                    child: Text(
-                      '$number.',
-                      style: t.body.semibold.withColor(c.brassInk),
-                    ),
-                  )
-                else
-                  Container(
-                    width: 6,
-                    height: 6,
-                    margin: EdgeInsets.only(top: 8, right: s.sm),
-                    decoration: BoxDecoration(
-                      color: c.brass500,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                Expanded(
-                  child: _richLine(
-                    content,
-                    baseStyle: t.body.withColor(c.ink),
-                    boldStyle: t.body.semibold.withColor(c.ink),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-        continue;
-      }
-
-      widgets.add(
-        Padding(
-          padding: EdgeInsets.only(bottom: s.xs),
-          child: _richLine(
-            line,
-            baseStyle: t.body.withColor(c.ink),
-            boldStyle: t.body.semibold.withColor(c.ink),
-          ),
-        ),
-      );
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: widgets,
-    );
-  }
-
-  Widget _richLine(
-    String raw, {
-    required TextStyle baseStyle,
-    required TextStyle boldStyle,
-  }) {
-    final cleaned = raw.replaceAll('`', '');
-    final spans = <InlineSpan>[];
-    final pattern = RegExp(r'\*\*(.+?)\*\*|__(.+?)__');
-    var cursor = 0;
-
-    for (final match in pattern.allMatches(cleaned)) {
-      if (match.start > cursor) {
-        spans.add(
-          TextSpan(
-            text: cleaned.substring(cursor, match.start).replaceAll('*', ''),
-            style: baseStyle,
-          ),
-        );
-      }
-      final boldText = (match.group(1) ?? match.group(2) ?? '').trim();
-      if (boldText.isNotEmpty) {
-        spans.add(TextSpan(text: boldText, style: boldStyle));
-      }
-      cursor = match.end;
-    }
-
-    if (cursor < cleaned.length) {
-      spans.add(
-        TextSpan(
-          text: cleaned.substring(cursor).replaceAll('*', ''),
-          style: baseStyle,
-        ),
-      );
-    }
-
-    return Text.rich(TextSpan(children: spans));
   }
 }

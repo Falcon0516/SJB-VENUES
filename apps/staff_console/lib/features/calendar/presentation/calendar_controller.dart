@@ -9,9 +9,9 @@ import 'package:staff_console/features/shell/data/staff_console_repository.dart'
 import 'package:staff_console/features/shell/domain/staff_console_models.dart';
 
 enum CalendarViewMode {
+  month('Month'),
   day('Day'),
-  week('Week'),
-  month('Month');
+  week('Week');
 
   const CalendarViewMode(this.label);
   final String label;
@@ -21,23 +21,36 @@ enum CalendarViewMode {
 class CalendarQueryState {
   const CalendarQueryState({
     required this.focusedDateIst,
-    this.mode = CalendarViewMode.day,
+    this.mode = CalendarViewMode.month,
     this.selectedVenueIds = const <String>[],
+    this.selectedVenueId,
+    this.selectedDayIst,
   });
 
   final DateTime focusedDateIst;
   final CalendarViewMode mode;
   final List<String> selectedVenueIds;
+  final String? selectedVenueId;
+  final DateTime? selectedDayIst;
 
   CalendarQueryState copyWith({
     DateTime? focusedDateIst,
     CalendarViewMode? mode,
     List<String>? selectedVenueIds,
+    String? selectedVenueId,
+    bool clearSelectedVenueId = false,
+    DateTime? selectedDayIst,
+    bool clearSelectedDayIst = false,
   }) {
     return CalendarQueryState(
       focusedDateIst: focusedDateIst ?? this.focusedDateIst,
       mode: mode ?? this.mode,
       selectedVenueIds: selectedVenueIds ?? this.selectedVenueIds,
+      selectedVenueId: clearSelectedVenueId
+          ? null
+          : (selectedVenueId ?? this.selectedVenueId),
+      selectedDayIst:
+          clearSelectedDayIst ? null : (selectedDayIst ?? this.selectedDayIst),
     );
   }
 }
@@ -56,12 +69,14 @@ class CalendarBundle {
     required this.events,
     required this.fromUtc,
     required this.toUtc,
+    this.bookingsById = const <String, StaffConsoleBooking>{},
   });
 
   final List<VenueSummaryDto> venues;
   final List<StaffCalendarEvent> events;
   final DateTime fromUtc;
   final DateTime toUtc;
+  final Map<String, StaffConsoleBooking> bookingsById;
 }
 
 final staffCalendarProvider =
@@ -106,11 +121,23 @@ class StaffCalendarNotifier extends AsyncNotifier<CalendarBundle> {
     );
     final events = eventsRes.fold(ok: (v) => v, err: (e) => throw e);
 
+    final bookingsRes = await repo.listBookings(
+      staffMe: auth.staffMe,
+      filters: const QueueFilterState(triageTab: QueueTriageTab.all),
+    );
+    final bookingsById = bookingsRes.fold(
+      ok: (items) => <String, StaffConsoleBooking>{
+        for (final b in items) b.id: b,
+      },
+      err: (_) => const <String, StaffConsoleBooking>{},
+    );
+
     return CalendarBundle(
       venues: filteredVenues,
       events: events,
       fromUtc: fromUtc,
       toUtc: toUtc,
+      bookingsById: bookingsById,
     );
   }
 
@@ -135,6 +162,43 @@ class StaffCalendarNotifier extends AsyncNotifier<CalendarBundle> {
         return (first.subtract(istOffset), nextMonth.subtract(istOffset));
     }
   }
+}
+
+/// Normalizes an IST wall-clock date to midnight UTC for date-only keys.
+DateTime normalizeIstDate(DateTime date) =>
+    DateTime.utc(date.year, date.month, date.day);
+
+/// Returns true when [a] and [b] represent the same calendar day.
+bool isSameIstCalendarDay(DateTime a, DateTime b) =>
+    a.year == b.year && a.month == b.month && a.day == b.day;
+
+/// Returns all [events] overlapping [dayIst] in Asia/Kolkata (IST), optionally
+/// filtered to [venueId], sorted chronologically by start time.
+List<StaffCalendarEvent> eventsOnIstDay(
+  List<StaffCalendarEvent> events,
+  DateTime dayIst, {
+  String? venueId,
+}) {
+  final target = normalizeIstDate(dayIst);
+  final out = <StaffCalendarEvent>[];
+  for (final ev in events) {
+    if (venueId != null && ev.venueId != venueId) continue;
+    final sIst = toIstWallClock(ev.startsAtUtc);
+    final eIst = toIstWallClock(ev.endsAtUtc);
+    final adjEnd = (eIst.hour == 0 &&
+            eIst.minute == 0 &&
+            eIst.second == 0 &&
+            eIst.isAfter(sIst))
+        ? eIst.subtract(const Duration(seconds: 1))
+        : eIst;
+    final sDay = DateTime.utc(sIst.year, sIst.month, sIst.day);
+    final eDay = DateTime.utc(adjEnd.year, adjEnd.month, adjEnd.day);
+    if (!target.isBefore(sDay) && !target.isAfter(eDay)) {
+      out.add(ev);
+    }
+  }
+  out.sort((a, b) => a.startsAtUtc.compareTo(b.startsAtUtc));
+  return out;
 }
 
 /// Formats a list of calendar events into an RFC 5545 `.ics` string.

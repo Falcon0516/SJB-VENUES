@@ -107,6 +107,8 @@ async def ask_customiser_concierge(
         settings,
         user_id=user.id if user else None,
         query=payload.query,
+        history=payload.history,
+        confirmed_intent=payload.confirmed_intent,
     )
 
 

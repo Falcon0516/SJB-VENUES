@@ -672,6 +672,32 @@ class CustomiserAskMatchDto {
 }
 
 @immutable
+class ClarifyingOptionDto {
+  const ClarifyingOptionDto({
+    required this.label,
+    required this.queryAppend,
+    required this.intent,
+  });
+
+  final String label;
+  final String queryAppend;
+  final String intent;
+}
+
+@immutable
+class ClarifyingQuestionDto {
+  const ClarifyingQuestionDto({
+    required this.id,
+    required this.question,
+    this.options = const [],
+  });
+
+  final String id;
+  final String question;
+  final List<ClarifyingOptionDto> options;
+}
+
+@immutable
 class CustomiserAskResponseDto {
   const CustomiserAskResponseDto({
     required this.answer,
@@ -679,6 +705,9 @@ class CustomiserAskResponseDto {
     this.redirectTargets = const [],
     this.source,
     this.extractedFields = const <String, dynamic>{},
+    this.needsClarification = false,
+    this.clarifyingQuestions = const [],
+    this.blocks = const [],
   });
 
   final String answer;
@@ -686,6 +715,9 @@ class CustomiserAskResponseDto {
   final List<VenueRedirectTargetDto> redirectTargets;
   final String? source;
   final Map<String, dynamic> extractedFields;
+  final bool needsClarification;
+  final List<ClarifyingQuestionDto> clarifyingQuestions;
+  final List<Map<String, dynamic>> blocks;
 }
 
 @immutable
@@ -787,6 +819,57 @@ class StaffDashboardDto {
   final List<BookingSummaryDto> pendingQueue;
   final List<BookingSummaryDto> todaySchedule;
   final String executiveSummary;
+}
+
+@immutable
+class StaffAiActionDto {
+  const StaffAiActionDto({
+    required this.label,
+    required this.route,
+  });
+
+  final String label;
+  final String route;
+}
+
+@immutable
+class StaffAiAskResponseDto {
+  const StaffAiAskResponseDto({
+    required this.query,
+    required this.formattedAnswer,
+    required this.source,
+    this.blocks = const [],
+    this.actions = const [],
+    this.verifiedFacts = const <String, dynamic>{},
+  });
+
+  final String query;
+  final String formattedAnswer;
+  final String source;
+  final List<Map<String, dynamic>> blocks;
+  final List<StaffAiActionDto> actions;
+  final Map<String, dynamic> verifiedFacts;
+}
+
+@immutable
+class StaffAiSummarizeResponseDto {
+  const StaffAiSummarizeResponseDto({
+    required this.scope,
+    required this.periodLabel,
+    required this.formattedAnswer,
+    required this.source,
+    this.blocks = const [],
+    this.dayHighlights = const <String, dynamic>{},
+    this.actions = const [],
+  });
+
+  final String scope;
+  final String periodLabel;
+  final String formattedAnswer;
+  final String source;
+  final List<Map<String, dynamic>> blocks;
+  final Map<String, dynamic> dayHighlights;
+  final List<StaffAiActionDto> actions;
 }
 
 @immutable

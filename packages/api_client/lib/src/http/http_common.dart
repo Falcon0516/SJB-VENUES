@@ -75,6 +75,20 @@ String? _firstNonEmpty(Iterable<Object?> values) {
   return null;
 }
 
+String formatIstDateParam(DateTime date) {
+  final target = (date.hour == 0 &&
+          date.minute == 0 &&
+          date.second == 0 &&
+          date.millisecond == 0 &&
+          date.microsecond == 0)
+      ? date
+      : toIstWallClock(date);
+  final y = target.year.toString().padLeft(4, '0');
+  final m = target.month.toString().padLeft(2, '0');
+  final d = target.day.toString().padLeft(2, '0');
+  return '$y-$m-$d';
+}
+
 DateTime _parseUtcDate(Object? raw, {DateTime? fallback}) {
   if (raw is DateTime) return raw.toUtc();
   if (raw is String && raw.isNotEmpty) {
@@ -1061,6 +1075,30 @@ CustomiserAskResponseDto mapCustomiserAskResponse(
           ? asJsonMap(json['fields'])
           : const <String, dynamic>{});
 
+  final clarifyingQuestions = asJsonMapList(json['clarifying_questions'])
+      .map(
+        (q) => ClarifyingQuestionDto(
+          id: (q['id'] ?? '').toString(),
+          question: (q['question'] ?? '').toString(),
+          options: asJsonMapList(q['options'])
+              .map(
+                (o) => ClarifyingOptionDto(
+                  label: (o['label'] ?? '').toString(),
+                  queryAppend: _firstNonEmpty([
+                        o['query_append'],
+                        o['queryAppend'],
+                      ]) ??
+                      '',
+                  intent: (o['intent'] ?? '').toString(),
+                ),
+              )
+              .toList(growable: false),
+        ),
+      )
+      .toList(growable: false);
+
+  final blocks = asJsonMapList(json['blocks']);
+
   return CustomiserAskResponseDto(
     answer: _firstNonEmpty([
           json['formatted_answer'],
@@ -1075,6 +1113,59 @@ CustomiserAskResponseDto mapCustomiserAskResponse(
     redirectTargets: redirectTargets,
     source: _firstNonEmpty([json['source']]),
     extractedFields: extracted,
+    needsClarification: (json['needs_clarification'] as bool?) ?? false,
+    clarifyingQuestions: clarifyingQuestions,
+    blocks: blocks,
+  );
+}
+
+List<StaffAiActionDto> _mapStaffAiActions(Object? raw) => asJsonMapList(raw)
+    .map(
+      (a) => StaffAiActionDto(
+        label: (a['label'] ?? '').toString(),
+        route: (a['route'] ?? '').toString(),
+      ),
+    )
+    .toList(growable: false);
+
+StaffAiAskResponseDto mapStaffAiAskResponse(Map<String, dynamic> json) {
+  final rawFacts = json['verified_facts'];
+  return StaffAiAskResponseDto(
+    query: (json['query'] ?? '').toString(),
+    formattedAnswer: _firstNonEmpty([
+          json['formatted_answer'],
+          json['answer'],
+          json['message'],
+        ]) ??
+        '',
+    source: _firstNonEmpty([json['source']]) ?? 'rules',
+    blocks: asJsonMapList(json['blocks']),
+    actions: _mapStaffAiActions(json['actions']),
+    verifiedFacts: rawFacts is Map
+        ? asJsonMap(rawFacts)
+        : const <String, dynamic>{},
+  );
+}
+
+StaffAiSummarizeResponseDto mapStaffAiSummarizeResponse(
+  Map<String, dynamic> json,
+) {
+  final rawHighlights = json['day_highlights'];
+  return StaffAiSummarizeResponseDto(
+    scope: _firstNonEmpty([json['scope']]) ?? 'day',
+    periodLabel: _firstNonEmpty([json['period_label']]) ?? '',
+    formattedAnswer: _firstNonEmpty([
+          json['formatted_answer'],
+          json['answer'],
+          json['message'],
+        ]) ??
+        '',
+    source: _firstNonEmpty([json['source']]) ?? 'rules',
+    blocks: asJsonMapList(json['blocks']),
+    dayHighlights: rawHighlights is Map
+        ? asJsonMap(rawHighlights)
+        : const <String, dynamic>{},
+    actions: _mapStaffAiActions(json['actions']),
   );
 }
 

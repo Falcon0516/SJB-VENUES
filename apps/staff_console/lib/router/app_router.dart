@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:staff_console/features/admin/presentation/screens/admin_hub_screen.dart';
+import 'package:staff_console/features/ai_assistant/principal_ai_screen.dart';
 import 'package:staff_console/features/approvals_mobile/presentation/mobile_companion_screen.dart';
 import 'package:staff_console/features/auth_staff/presentation/staff_login_screen.dart';
 import 'package:staff_console/features/calendar/presentation/master_calendar_screen.dart';
@@ -92,7 +93,8 @@ final staffRouterProvider = Provider<GoRouter>((ref) {
         return StaffConsoleRoutes.home;
       }
       if (loc.startsWith(StaffConsoleRoutes.requests) ||
-          loc.startsWith(StaffConsoleRoutes.mobile)) {
+          loc.startsWith(StaffConsoleRoutes.mobile) ||
+          loc.startsWith('/assistant')) {
         return AuthRouteGuards.requiresPermission(
           auth,
           state,
@@ -493,6 +495,22 @@ final staffRouterProvider = Provider<GoRouter>((ref) {
                     _parseSetupSection(state.uri.queryParameters['tab']),
               ),
             ),
+          ),
+          GoRoute(
+            path: '/assistant',
+            pageBuilder: (context, state) {
+              final q = state.uri.queryParameters;
+              return NoTransitionPage(
+                child: PrincipalAiScreen(
+                  initialQuery: q['q'],
+                  initialScope: q['scope'],
+                  bookingId: q['booking_id'],
+                  userId: q['user_id'],
+                  month: q['month'],
+                  onNavigate: (route) => context.go(route),
+                ),
+              );
+            },
           ),
         ],
       ),

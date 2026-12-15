@@ -468,10 +468,13 @@ class FakeStaffConsoleRepository implements StaffConsoleRepository {
         eventName: 'Bengaluru Rust & Systems Workshop',
         eventType: 'Technical Workshop',
         purpose: 'Hands-on compiler and embedded systems workshop for 95 engineers.',
+        aiSummary:
+            'SJBIT IEEE Student Branch hands-on Rust & systems workshop for 95 engineers.',
+        aiKeyword: 'Systems Workshop',
         layoutLabel: 'Classroom',
         renterId: 'usr-renter-002',
         renterName: 'Ananya Deshmukh',
-        organisationName: 'IEEE Bangalore Section',
+        organisationName: 'SJBIT IEEE Student Branch',
         renterEmail: 'ananya.d@ieee-blr.org',
         renterPhone: '+91 99001 44556',
         renterCategory: RenterCategory.externalOrganisation,
@@ -496,6 +499,9 @@ class FakeStaffConsoleRepository implements StaffConsoleRepository {
         eventName: 'Karnataka Architects Guild Exhibition',
         eventType: 'Exhibition',
         purpose: 'Two-day sustainable campus architecture and timber craft showcase.',
+        aiSummary:
+            'Karnataka Architects Guild sustainable timber & campus showcase for 140 guests.',
+        aiKeyword: 'Guild Exhibition',
         layoutLabel: 'Gallery exhibition',
         renterId: 'usr-renter-003',
         renterName: 'Vikramaditya Joshi',
@@ -528,6 +534,9 @@ class FakeStaffConsoleRepository implements StaffConsoleRepository {
         eventName: 'Kengeri Startup Founders Forum',
         eventType: 'Conference',
         purpose: 'Afternoon executive roundtable with angel investors.',
+        aiSummary:
+            'Mysore Road Founders executive roundtable for 22 angel-investor attendees.',
+        aiKeyword: 'Founders Forum',
         layoutLabel: 'Boardroom',
         renterId: 'usr-renter-004',
         renterName: 'Deepak Menon',
@@ -549,9 +558,73 @@ class FakeStaffConsoleRepository implements StaffConsoleRepository {
         createdAtUtc: now.subtract(const Duration(hours: 6)),
       );
 
+      final extra4 = _buildRichBooking(
+        id: 'bk-015',
+        referenceCode: 'VH-2026-0420',
+        venue: _venues[2],
+        eventName: 'Autonomous Drone & Edge AI Colloquium',
+        eventType: 'Technical Seminar',
+        purpose:
+            'Departmental research colloquium on autonomous UAV perception and edge inference.',
+        aiSummary:
+            'CSE Research & Dev Forum UAV and edge AI colloquium for 105 attendees.',
+        aiKeyword: 'Edge AI Colloquium',
+        layoutLabel: 'Seminar hall',
+        renterId: 'usr-renter-003',
+        renterName: 'Dr. Kavitha Shetty',
+        organisationName: 'CSE Research & Dev Forum',
+        renterEmail: 'kavitha@csedev.sjbit.edu.in',
+        renterPhone: '+91 98450 22310',
+        renterCategory: RenterCategory.internal,
+        renterVerified: true,
+        startsAtUtc: DateTime.utc(now.year, now.month, now.day, 4, 30)
+            .add(const Duration(days: 6)),
+        endsAtUtc: DateTime.utc(now.year, now.month, now.day, 9)
+            .add(const Duration(days: 6)),
+        attendees: 105,
+        totalPayablePaise: 980000,
+        status: BookingStatus.requested,
+        needsPrincipal: false,
+        escalationReasons: const [],
+        createdAtUtc: now.subtract(const Duration(hours: 4)),
+      );
+
+      final extra5 = _buildRichBooking(
+        id: 'bk-016',
+        referenceCode: 'VH-2026-0421',
+        venue: _venues[4],
+        eventName: 'South Zone Inter-Collegiate Volleyball Trials',
+        eventType: 'Sports Trials',
+        purpose:
+            'Regional university selection trials and physiotherapy station setup.',
+        aiSummary:
+            'Bengaluru District Sports Academy south zone trials for 220 athletes.',
+        aiKeyword: 'Volleyball Trials',
+        layoutLabel: 'Court & gallery',
+        renterId: 'usr-renter-004',
+        renterName: 'Vikram Hegde',
+        organisationName: 'Bengaluru District Sports Academy',
+        renterEmail: 'vikram@blrsports.org',
+        renterPhone: '+91 99002 55110',
+        renterCategory: RenterCategory.externalOrganisation,
+        renterVerified: true,
+        startsAtUtc: DateTime.utc(now.year, now.month, now.day, 3, 30)
+            .add(const Duration(days: 11)),
+        endsAtUtc: DateTime.utc(now.year, now.month, now.day, 11)
+            .add(const Duration(days: 11)),
+        attendees: 220,
+        totalPayablePaise: 1940000,
+        status: BookingStatus.approved,
+        needsPrincipal: false,
+        escalationReasons: const [],
+        createdAtUtc: now.subtract(const Duration(days: 2)),
+      );
+
       _bookings[extra1.id] = extra1;
       _bookings[extra2.id] = extra2;
       _bookings[extra3.id] = extra3;
+      _bookings[extra4.id] = extra4;
+      _bookings[extra5.id] = extra5;
     }
 
     // Seed blocks for calendar
@@ -633,7 +706,7 @@ class FakeStaffConsoleRepository implements StaffConsoleRepository {
         event: NotificationEvent.requestWaitingTooLong,
         title: 'Waiting over 48 hours: VH-2026-0412',
         body:
-            'Rotary Club of Kengeri request for Main Auditorium (600 guests) is awaiting decision.',
+            'Kengeri Civic Leadership Conclave · Rotary Club of Kengeri for Main Auditorium (600 guests) is awaiting decision.',
         isRead: false,
         createdAtUtc: now.subtract(const Duration(hours: 2)),
         bookingId: 'bk-001',
@@ -644,7 +717,7 @@ class FakeStaffConsoleRepository implements StaffConsoleRepository {
         event: NotificationEvent.requestReceivedStaff,
         title: 'New request: VH-2026-0416',
         body:
-            'IEEE Bangalore Section requested CSC Seminar Hall for 95 guests.',
+            'Bengaluru Rust & Systems Workshop · SJBIT IEEE Student Branch requested CSC Seminar Hall for 95 guests.',
         isRead: false,
         createdAtUtc: now.subtract(const Duration(hours: 14)),
         bookingId: 'bk-012',
@@ -654,7 +727,7 @@ class FakeStaffConsoleRepository implements StaffConsoleRepository {
         id: 'notif-3',
         event: NotificationEvent.paymentReceived,
         title: 'Payment captured: VH-2026-0413',
-        body: 'IEEE Bangalore Section paid ₹18,400 via UPI. Entry pass issued.',
+        body: 'SJBIT IEEE Student Branch paid ₹18,400 via UPI. Entry pass issued.',
         isRead: true,
         createdAtUtc: now.subtract(const Duration(days: 1)),
         bookingId: 'bk-002',
@@ -669,7 +742,7 @@ class FakeStaffConsoleRepository implements StaffConsoleRepository {
         bookingId: 'bk-002',
         bookingReference: 'VH-2026-0413',
         venueName: 'SJBIT Gallery',
-        renterName: 'Ananya Deshmukh · IEEE Bangalore Section',
+        renterName: 'Arjun Mehta · SJBIT IEEE Student Branch',
         amountPaise: 1840000,
         status: PaymentStatus.captured,
         method: PaymentMethodKind.upi,
@@ -682,7 +755,7 @@ class FakeStaffConsoleRepository implements StaffConsoleRepository {
         bookingId: 'bk-005',
         bookingReference: 'VH-2026-0401',
         venueName: 'Executive Board Room',
-        renterName: 'Raghavendra Rao · Mysore Road Chamber',
+        renterName: 'Arjun Mehta · SJBIT IEEE Student Branch',
         amountPaise: 472000,
         status: PaymentStatus.captured,
         method: PaymentMethodKind.card,
@@ -695,7 +768,7 @@ class FakeStaffConsoleRepository implements StaffConsoleRepository {
         bookingId: 'bk-009',
         bookingReference: 'VH-2026-0388',
         venueName: 'Executive Board Room',
-        renterName: 'Meera Kulkarni · Rotary Club of Kengeri',
+        renterName: 'Ananya Rao · Kengeri Fine Arts Collective',
         amountPaise: 240000,
         status: PaymentStatus.refunded,
         method: PaymentMethodKind.netbanking,
@@ -706,13 +779,13 @@ class FakeStaffConsoleRepository implements StaffConsoleRepository {
       StaffPaymentRecord(
         id: 'pay-004',
         bookingId: 'bk-004',
-        bookingReference: 'VH-2026-0410',
+        bookingReference: 'VH-2026-0415',
         venueName: 'Dr. Prabhakar Kore Seminar Hall',
-        renterName: 'Karthik Hegde · IEEE Student Branch',
-        amountPaise: 1240000,
+        renterName: 'Dr. Kavitha Shetty · CSE Research & Dev Forum',
+        amountPaise: 460200,
         status: PaymentStatus.created,
         method: PaymentMethodKind.upi,
-        providerOrderId: 'order_SJB_20260410',
+        providerOrderId: 'order_SJB_20260415',
         createdAtUtc: now.subtract(const Duration(hours: 3)),
       ),
     ]);
@@ -723,7 +796,7 @@ class FakeStaffConsoleRepository implements StaffConsoleRepository {
         bookingId: 'bk-005',
         bookingReference: 'VH-2026-0401',
         venueName: 'Executive Board Room',
-        renterName: 'Raghavendra Rao · Mysore Road Chamber',
+        renterName: 'Arjun Mehta · SJBIT IEEE Student Branch',
         amountPaise: 500000,
         status: DepositStatus.held,
         eventEndsAtUtc: now.subtract(const Duration(days: 12)),
@@ -735,7 +808,7 @@ class FakeStaffConsoleRepository implements StaffConsoleRepository {
         bookingId: 'bk-002',
         bookingReference: 'VH-2026-0413',
         venueName: 'SJBIT Gallery',
-        renterName: 'Ananya Deshmukh · IEEE Bangalore Section',
+        renterName: 'Arjun Mehta · SJBIT IEEE Student Branch',
         amountPaise: 500000,
         status: DepositStatus.held,
         eventEndsAtUtc: now.add(const Duration(days: 4)),
@@ -750,7 +823,7 @@ class FakeStaffConsoleRepository implements StaffConsoleRepository {
         number: 'SJB/2025-26/00042',
         bookingId: 'bk-002',
         bookingReference: 'VH-2026-0413',
-        renterName: 'IEEE Bangalore Section',
+        renterName: 'SJBIT IEEE Student Branch',
         venueName: 'SJBIT Gallery',
         kind: 'tax_invoice',
         taxablePaise: 1135600,
@@ -765,7 +838,7 @@ class FakeStaffConsoleRepository implements StaffConsoleRepository {
         number: 'SJB/2025-26/00039',
         bookingId: 'bk-005',
         bookingReference: 'VH-2026-0401',
-        renterName: 'Mysore Road Chamber',
+        renterName: 'SJBIT IEEE Student Branch',
         venueName: 'Executive Board Room',
         kind: 'tax_invoice',
         taxablePaise: 400000,
@@ -780,7 +853,7 @@ class FakeStaffConsoleRepository implements StaffConsoleRepository {
         number: 'SJB/CN/2025-26/00008',
         bookingId: 'bk-009',
         bookingReference: 'VH-2026-0388',
-        renterName: 'Rotary Club of Kengeri',
+        renterName: 'Kengeri Fine Arts Collective',
         venueName: 'Executive Board Room',
         kind: 'credit_note',
         taxablePaise: 203400,
@@ -795,6 +868,76 @@ class FakeStaffConsoleRepository implements StaffConsoleRepository {
     _seeded = true;
   }
 
+  static const Map<String, ({String keyword, String summary, String eventType})>
+      _seedAiMeta = {
+    'bk-001': (
+      keyword: 'Civic Conclave',
+      summary:
+          'Rotary Club civic leadership summit for 600 guests; exceeds 500-seat Principal threshold.',
+      eventType: 'Leadership Conclave',
+    ),
+    'bk-002': (
+      keyword: 'Architecture Expo',
+      summary:
+          'SJBIT IEEE Student Branch regional architecture showcase for 130 attendees.',
+      eventType: 'Exhibition',
+    ),
+    'bk-003': (
+      keyword: 'Cloud Symposium',
+      summary:
+          'CSE Research & Dev Forum cloud systems symposium for 110 researchers.',
+      eventType: 'Academic Symposium',
+    ),
+    'bk-004': (
+      keyword: 'Industry Panel',
+      summary:
+          'CSE Research & Dev Forum faculty-industry roundtable for 45 participants.',
+      eventType: 'Roundtable',
+    ),
+    'bk-005': (
+      keyword: 'Board Review',
+      summary:
+          'SJBIT IEEE Student Branch quarterly advisory board review for 18 members.',
+      eventType: 'Executive Meeting',
+    ),
+    'bk-006': (
+      keyword: 'Sports Invitational',
+      summary:
+          'Bengaluru District Sports Academy inter-club badminton tournament for 450 attendees.',
+      eventType: 'Sports Tournament',
+    ),
+    'bk-007': (
+      keyword: 'Robotics Camp',
+      summary:
+          'SJBIT IEEE Student Branch weekend robotics boot camp for 80 students.',
+      eventType: 'Technical Workshop',
+    ),
+    'bk-008': (
+      keyword: 'Cultural Recital',
+      summary:
+          'Kengeri Fine Arts Collective evening jazz recital for 140 guests.',
+      eventType: 'Cultural Recital',
+    ),
+    'bk-009': (
+      keyword: 'Music Rehearsal',
+      summary:
+          'Kengeri Fine Arts Collective acoustic ensemble rehearsal for 16 musicians.',
+      eventType: 'Arts Rehearsal',
+    ),
+    'bk-010': (
+      keyword: 'Design Critique',
+      summary:
+          'Kengeri Fine Arts Collective design critique session for 30 participants.',
+      eventType: 'Workshop',
+    ),
+    'bk-011': (
+      keyword: 'Chess Qualifiers',
+      summary:
+          'Bengaluru District Sports Academy district chess qualifiers for 40 players.',
+      eventType: 'Sports Qualifiers',
+    ),
+  };
+
   StaffConsoleBooking _enrichFromFakeApi(
     BookingSummaryDto s,
     BookingDetailDto? detail,
@@ -802,6 +945,7 @@ class FakeStaffConsoleRepository implements StaffConsoleRepository {
     DateTime now,
   ) {
     final isMainAud = s.venueId == 'ven-main-auditorium';
+    final aiMeta = _seedAiMeta[s.id];
     final escalationReasons = <String>[
       if (s.escalationReason != null && s.escalationReason!.isNotEmpty)
         s.escalationReason!,
@@ -821,9 +965,13 @@ class FakeStaffConsoleRepository implements StaffConsoleRepository {
       referenceCode: s.referenceCode,
       venue: venue,
       eventName: s.eventName,
-      eventType: isMainAud ? 'Leadership Conclave' : 'Institutional Event',
+      eventType: aiMeta?.eventType ??
+          (isMainAud ? 'Leadership Conclave' : 'Institutional Event'),
       purpose: detail?.purpose ??
           'Institutional gathering hosted by ${s.organisationName} at ${s.venueName}.',
+      aiSummary: aiMeta?.summary ??
+          '${s.organisationName} event for ${s.attendees} guests at ${s.venueName}.',
+      aiKeyword: aiMeta?.keyword ?? (isMainAud ? 'Leadership' : 'Campus Event'),
       layoutLabel: isMainAud ? 'Tiered auditorium' : 'Theatre seating',
       renterId: 'usr-${s.id}',
       renterName: s.renterName,
@@ -876,6 +1024,8 @@ class FakeStaffConsoleRepository implements StaffConsoleRepository {
     required bool needsPrincipal,
     required List<String> escalationReasons,
     required DateTime createdAtUtc,
+    String aiSummary = '',
+    String aiKeyword = '',
     String? renterGstin,
     ApprovalPolicyMode policyMode = ApprovalPolicyMode.anyOne,
     String policyName = 'Standard (either can approve)',
@@ -982,9 +1132,12 @@ class FakeStaffConsoleRepository implements StaffConsoleRepository {
       venueId: venue.id,
       venueName: venue.name,
       venueCapacity: venue.capacity,
+      venueCategory: venue.category,
       eventName: eventName,
       eventType: eventType,
       purpose: purpose,
+      aiSummary: aiSummary.isNotEmpty ? aiSummary : purpose,
+      aiKeyword: aiKeyword.isNotEmpty ? aiKeyword : eventType,
       layoutLabel: layoutLabel,
       renterId: renterId,
       renterName: renterName,
@@ -1365,7 +1518,7 @@ class FakeStaffConsoleRepository implements StaffConsoleRepository {
     final leadItem = pending.isNotEmpty ? pending.first : null;
     final execSummary = leadItem == null
         ? 'All venue requests are reviewed. $confirmedCount events are confirmed this month with ₹4,82,500 in net venue revenue.'
-        : '${pending.length} requests await review ($principalCount flagged Needs Principal), led by ${leadItem.displayOrganiser} requesting ${leadItem.venueName} for ${formatGuests(leadItem.attendees)}.';
+        : '${pending.length} requests await review ($principalCount flagged Needs Principal), led by ${leadItem.eventName} (${leadItem.displayOrganiser}) at ${leadItem.venueName} for ${formatGuests(leadItem.attendees)}.';
 
     return Result.ok(
       StaffDashboardRichData(
@@ -2737,53 +2890,7 @@ class FakeStaffConsoleRepository implements StaffConsoleRepository {
         }
       }
       if (matched != null) {
-        _bookings[bookingId] = StaffConsoleBooking(
-          id: existing.id,
-          referenceCode: existing.referenceCode,
-          venueId: existing.venueId,
-          venueName: existing.venueName,
-          venueCapacity: existing.venueCapacity,
-          venueThumbUrl: existing.venueThumbUrl,
-          eventName: existing.eventName,
-          eventType: existing.eventType,
-          purpose: existing.purpose,
-          layoutLabel: existing.layoutLabel,
-          renterId: existing.renterId,
-          renterName: existing.renterName,
-          organisationName: existing.organisationName,
-          renterCategory: existing.renterCategory,
-          renterVerified: existing.renterVerified,
-          renterEmail: existing.renterEmail,
-          renterPhone: existing.renterPhone,
-          renterGstin: existing.renterGstin,
-          startsAtUtc: existing.startsAtUtc,
-          endsAtUtc: existing.endsAtUtc,
-          attendees: existing.attendees,
-          totalPayablePaise: existing.totalPayablePaise,
-          status: existing.status,
-          version: existing.version,
-          needsPrincipal: existing.needsPrincipal,
-          escalationReasons: existing.escalationReasons,
-          approvalProgress: existing.approvalProgress,
-          checks: existing.checks,
-          quote: existing.quote,
-          addons: existing.addons,
-          documents: nextDocs,
-          renterHistory: existing.renterHistory,
-          timeline: existing.timeline,
-          notes: existing.notes,
-          callLogs: existing.callLogs,
-          createdAtUtc: existing.createdAtUtc,
-          slaTargetHours: existing.slaTargetHours,
-          paymentDeadlineHours: existing.paymentDeadlineHours,
-          paymentDeadlineUtc: existing.paymentDeadlineUtc,
-          conditions: existing.conditions,
-          rejectionReason: existing.rejectionReason,
-          decidedByName: existing.decidedByName,
-          decidedByRole: existing.decidedByRole,
-          decidedAtUtc: existing.decidedAtUtc,
-          isNewRealtime: existing.isNewRealtime,
-        );
+        _bookings[bookingId] = existing.copyWith(documents: nextDocs);
         return Result.ok(matched);
       }
     }

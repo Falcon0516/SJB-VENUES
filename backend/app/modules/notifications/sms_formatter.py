@@ -13,8 +13,10 @@ from app.core.logging import get_logger
 
 logger = get_logger("app.modules.notifications.sms_formatter")
 
-SMSRole = Literal["hod", "renter", "staff", "broadcast"]
-ALLOWED_SMS_ROLES: frozenset[str] = frozenset({"hod", "renter", "staff", "broadcast"})
+SMSRole = Literal["hod", "renter", "staff", "principal", "management", "broadcast"]
+ALLOWED_SMS_ROLES: frozenset[str] = frozenset(
+    {"hod", "renter", "staff", "principal", "management", "broadcast"}
+)
 
 _MD_LINK_RE = re.compile(r"\[([^\]]+)\]\(([^)]+)\)")
 _MD_HEADING_RE = re.compile(r"(^|\s)#{1,6}\s+")
@@ -171,22 +173,56 @@ def _compose_hod_or_staff(
         return f"{body}." if not body.endswith(".") else body
 
     v_short = _shorten_venue(venue) if venue else ""
-    attempts = [
-        (venue, status_label, event_title, renter_or_org, date_ist, booking_ref, amount),
-        (v_short or venue, status_label, event_title, renter_or_org, date_ist, booking_ref, ""),
-        (
-            v_short or venue,
-            status_label,
-            _truncate_word_safe(event_title, 26),
-            _truncate_word_safe(renter_or_org, 18),
-            date_ist,
-            booking_ref,
-            "",
-        ),
-        (v_short or venue, status_label, _truncate_word_safe(event_title, 22), "", date_ist, booking_ref, ""),
-        (v_short or venue, status_label, "", "", date_ist, booking_ref, ""),
-        (v_short or venue, status_label, "", "", "", booking_ref, ""),
-    ]
+    if amount:
+        attempts = [
+            (venue, status_label, event_title, renter_or_org, date_ist, booking_ref, amount),
+            (v_short or venue, status_label, event_title, renter_or_org, date_ist, booking_ref, amount),
+            (
+                v_short or venue,
+                status_label,
+                _truncate_word_safe(event_title, 26),
+                _truncate_word_safe(renter_or_org, 22),
+                date_ist,
+                booking_ref,
+                amount,
+            ),
+            (
+                v_short or venue,
+                status_label,
+                _truncate_word_safe(event_title, 22),
+                _truncate_word_safe(renter_or_org, 18),
+                "",
+                booking_ref,
+                amount,
+            ),
+            (v_short or venue, status_label, _truncate_word_safe(event_title, 20), "", "", booking_ref, amount),
+            (v_short or venue, status_label, "", "", "", booking_ref, amount),
+        ]
+    else:
+        attempts = [
+            (venue, status_label, event_title, renter_or_org, date_ist, booking_ref, ""),
+            (
+                v_short or venue,
+                status_label,
+                event_title,
+                renter_or_org,
+                date_ist,
+                booking_ref,
+                "",
+            ),
+            (
+                v_short or venue,
+                status_label,
+                _truncate_word_safe(event_title, 26),
+                _truncate_word_safe(renter_or_org, 18),
+                date_ist,
+                booking_ref,
+                "",
+            ),
+            (v_short or venue, status_label, _truncate_word_safe(event_title, 22), "", date_ist, booking_ref, ""),
+            (v_short or venue, status_label, "", "", date_ist, booking_ref, ""),
+            (v_short or venue, status_label, "", "", "", booking_ref, ""),
+        ]
     for args in attempts:
         candidate = _assemble(*args)
         if len(candidate) <= max_chars:
@@ -196,7 +232,7 @@ def _compose_hod_or_staff(
     if len(ref_suffix) >= max_chars:
         return (booking_ref or prefix)[:max_chars]
     head_budget = max_chars - len(ref_suffix)
-    core = _assemble(v_short or venue, status_label, "", "", "", "", "").rstrip(".")
+    core = _assemble(v_short or venue, status_label, "", "", "", "", amount).rstrip(".")
     return f"{_truncate_word_safe(core, head_budget)}{ref_suffix}"
 
 
@@ -251,9 +287,14 @@ def _format_deterministic_sms(
             max_chars=max_chars,
         )
 
-    if norm_role == "staff":
+    if norm_role in {"principal", "management", "staff"}:
+        prefix = {
+            "principal": "[SJB Principal]",
+            "management": "[SJB Mgmt]",
+            "staff": "[SJB Staff]",
+        }[norm_role]
         return _compose_hod_or_staff(
-            "[SJB Staff]",
+            prefix,
             venue=venue,
             status_label=status_label,
             event_title=event_title,

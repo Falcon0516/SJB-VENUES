@@ -301,4 +301,46 @@ void main() {
     await tester.pump();
     await tester.pumpAndSettle();
   });
+
+  testWidgets(
+      'Verify Event & User (AI) button opens PrincipalAiDialog and Verify inline renders AiStructuredResponseView',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final container =
+        await _createSignedInContainer(email: 'principal@sjbit.edu.in');
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      _wrapScreen(
+        container: container,
+        child: const RequestDecisionScreen(bookingId: 'bk-001'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Verify Event & User (AI)'), findsOneWidget);
+    expect(find.text('Verify inline'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Verify inline'));
+    await tester.tap(find.text('Verify inline'));
+    await tester.runAsync(
+      () async => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(AiStructuredResponseView), findsWidgets);
+
+    await tester.ensureVisible(find.text('Verify Event & User (AI)'));
+    await tester.tap(find.text('Verify Event & User (AI)'));
+    await tester.runAsync(
+      () async => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Principal AI Advisor'), findsWidgets);
+    expect(find.byTooltip('Close AI Advisor'), findsOneWidget);
+    await tester.tap(find.byTooltip('Close AI Advisor'));
+    await tester.pumpAndSettle();
+  });
 }

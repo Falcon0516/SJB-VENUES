@@ -140,8 +140,10 @@ abstract interface class CustomiserRepository {
   );
 
   Future<Result<CustomiserAskResponseDto, AppFailure>> askConcierge(
-    String query,
-  );
+    String query, {
+    List<Map<String, String>> history = const [],
+    String? confirmedIntent,
+  });
 }
 
 abstract interface class FormsRepository {
@@ -162,6 +164,25 @@ abstract interface class StaffRepository {
     String? note,
     String? conditions,
     String? reason,
+  });
+}
+
+abstract interface class StaffAiRepository {
+  Future<Result<StaffAiAskResponseDto, AppFailure>> ask({
+    required String query,
+    DateTime? date,
+    String? month,
+    String? venueId,
+    String? bookingId,
+    String? userId,
+    List<Map<String, String>> history = const [],
+  });
+
+  Future<Result<StaffAiSummarizeResponseDto, AppFailure>> summarize({
+    required String scope,
+    DateTime? date,
+    String? month,
+    String? venueId,
   });
 }
 

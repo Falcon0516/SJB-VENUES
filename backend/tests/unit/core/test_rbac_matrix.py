@@ -534,6 +534,8 @@ async def test_protected_staff_routes_require_staff_and_permissions(
         ("GET", "/api/v1/staff/notifications/sms-queue", "/api/v1/staff/notifications/sms-queue", None, super_token, coord_token),
         ("GET", "/api/v1/staff/notifications/hod-directory", "/api/v1/staff/notifications/hod-directory", None, super_token, principal_token),
         ("PUT", "/api/v1/staff/notifications/hod-directory", "/api/v1/staff/notifications/hod-directory", {"venues": []}, super_token, principal_token),
+        ("POST", "/api/v1/staff/ai/ask", "/api/v1/staff/ai/ask", {"query": "Free slots today?"}, principal_token, finance_token),
+        ("POST", "/api/v1/staff/ai/summarize", "/api/v1/staff/ai/summarize", {"scope": "day"}, principal_token, finance_token),
         # Any authenticated staff routes (no granular permission beyond staff identity)
         ("GET", "/api/v1/staff/notifications", "/api/v1/staff/notifications", None, coord_token, None),
         ("GET", "/api/v1/staff/notifications/unread-count", "/api/v1/staff/notifications/unread-count", None, coord_token, None),

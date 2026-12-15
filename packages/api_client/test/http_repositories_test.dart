@@ -101,8 +101,18 @@ void main() {
         ],
       );
       addTearDown(fakeContainer.dispose);
-      expect(fakeContainer.read(authRepositoryProvider), isA<FakeApi>());
-      expect(fakeContainer.read(venuesRepositoryProvider), isA<FakeApi>());
+      expect(
+        fakeContainer.read(authRepositoryProvider),
+        isA<FakeApi>(),
+      );
+      expect(
+        fakeContainer.read(venuesRepositoryProvider),
+        isA<FakeApi>(),
+      );
+      expect(
+        fakeContainer.read(staffAiRepositoryProvider),
+        isA<FakeApi>(),
+      );
 
       final liveContainer = ProviderContainer(
         overrides: [
@@ -167,6 +177,10 @@ void main() {
       expect(
         liveContainer.read(staffRepositoryProvider),
         isA<HttpStaffRepository>(),
+      );
+      expect(
+        liveContainer.read(staffAiRepositoryProvider),
+        isA<HttpStaffAiRepository>(),
       );
       expect(
         liveContainer.read(mediaRepositoryProvider),
@@ -515,6 +529,128 @@ void main() {
               'fee_refund_paise': 1500000,
               'deposit_refund_paise': 500000,
               'total_refund_paise': 2000000,
+            },
+          );
+        }
+        if (path.endsWith('/customiser/ask')) {
+          return (
+            statusCode: 200,
+            body: {
+              'query': body?['query'] ?? '',
+              'formatted_answer': '### Confirmation needed\nConfirm activity setup.',
+              'source': 'rules',
+              'needs_clarification': true,
+              'clarifying_questions': [
+                {
+                  'id': 'activity_venue_setup',
+                  'question': 'Which activity setup?',
+                  'options': [
+                    {
+                      'label': 'Indoor Sports -> Indoor Stadium',
+                      'query_append': 'Indoor sports at Indoor Stadium',
+                      'intent': 'sports_indoor_stadium',
+                    },
+                  ],
+                },
+              ],
+              'blocks': [
+                {
+                  'kind': 'clarification',
+                  'title': 'Confirmation needed',
+                  'items': <Map<String, dynamic>>[],
+                  'badges': ['Needs confirmation'],
+                },
+              ],
+              'matches': [
+                {
+                  'venue': {
+                    'id': 'ven-stadium',
+                    'slug': 'indoor-stadium',
+                    'name': 'Indoor Stadium',
+                    'category': 'sports',
+                    'location_text': 'East Campus',
+                    'capacity': 800,
+                    'booking_mode': 'request',
+                  },
+                  'match_percent': 95,
+                  'label': 'Top Match',
+                  'reasons': ['Hardwood indoor court'],
+                  'estimated_cost_paise': 2000000,
+                  'redirect': {
+                    'venue_detail_path': '/venues/indoor-stadium',
+                    'venue_detail_label': 'View Indoor Stadium',
+                    'book_path': '/venues/indoor-stadium/book',
+                    'book_label': 'Book Indoor Stadium',
+                    'prefill': {
+                      'venue_id': 'ven-stadium',
+                      'attendees': 40,
+                      'layout': 'theatre',
+                      'event_type': 'sports',
+                    },
+                  },
+                },
+              ],
+            },
+          );
+        }
+        if (path.endsWith('/staff/ai/ask')) {
+          return (
+            statusCode: 200,
+            body: {
+              'query': body?['query'] ?? '',
+              'formatted_answer': '### Summary\nBooking VH-2026-0412 is verified.',
+              'source': 'rules',
+              'blocks': [
+                {
+                  'kind': 'summary',
+                  'title': 'Summary',
+                  'body': 'Booking VH-2026-0412 is verified.',
+                  'items': <Map<String, dynamic>>[],
+                  'badges': <String>[],
+                },
+              ],
+              'actions': [
+                {
+                  'label': 'Review VH-2026-0412',
+                  'route': '/requests/bk-001',
+                },
+              ],
+              'verified_facts': {
+                'scheduled_bookings_count': 2,
+                'window_start': '2026-02-14',
+              },
+            },
+          );
+        }
+        if (path.endsWith('/staff/ai/summarize')) {
+          return (
+            statusCode: 200,
+            body: {
+              'scope': body?['scope'] ?? 'day',
+              'period_label': '2026-02-14',
+              'formatted_answer': '### Summary\n1 event scheduled.',
+              'source': 'rules',
+              'blocks': [
+                {
+                  'kind': 'metrics',
+                  'title': '2026-02-14 Snapshot',
+                  'items': [
+                    {'label': 'Total Events', 'value': '1', 'tone': 'navy'},
+                  ],
+                  'badges': <String>[],
+                },
+              ],
+              'day_highlights': {
+                'total_events': 1,
+                'confirmed': 1,
+                'pending': 0,
+              },
+              'actions': [
+                {
+                  'label': 'Open day calendar',
+                  'route': '/calendar?date=2026-02-14',
+                },
+              ],
             },
           );
         }
@@ -1175,6 +1311,79 @@ void main() {
       expect(sent['department_code'], 'ECE');
       expect(res.getOrNull!.detail.summary.slug, 'ece-department-venue');
       expect(res.getOrNull!.rawJson['hod_name'], 'Dr. Kavitha Rao');
+    });
+
+    test('HttpCustomiserRepository.askConcierge and HttpStaffAiRepository send and decode clarification, blocks, and actions',
+        () async {
+      final customiserRepo = HttpCustomiserRepository(dio);
+      final askRes = await customiserRepo.askConcierge(
+        '40 people playing indoor games',
+        history: const [
+          {'role': 'user', 'content': 'Need a venue'},
+        ],
+        confirmedIntent: 'sports_indoor_stadium',
+      );
+      expect(askRes.isOk, isTrue);
+      final askReq = adapter.requests.last;
+      expect(askReq.path, '/customiser/ask');
+      expect(askReq.uri.toString(), 'http://localhost:8000/api/v1/customiser/ask');
+      final askBody = askReq.data as Map<String, dynamic>;
+      expect(askBody['query'], '40 people playing indoor games');
+      expect(askBody['confirmed_intent'], 'sports_indoor_stadium');
+      expect((askBody['history'] as List).length, 1);
+
+      final askDto = askRes.getOrNull!;
+      expect(askDto.needsClarification, isTrue);
+      expect(askDto.clarifyingQuestions.single.id, 'activity_venue_setup');
+      expect(
+        askDto.clarifyingQuestions.single.options.single.intent,
+        'sports_indoor_stadium',
+      );
+      expect(askDto.blocks.single['kind'], 'clarification');
+      expect(askDto.matches.single.venue.slug, 'indoor-stadium');
+
+      final staffAiRepo = HttpStaffAiRepository(dio);
+      final staffAskRes = await staffAiRepo.ask(
+        query: 'Verify VH-2026-0412',
+        date: DateTime(2026, 2, 14),
+        bookingId: 'bk-001',
+        history: const [
+          {'role': 'user', 'content': 'Hello'},
+        ],
+      );
+      expect(staffAskRes.isOk, isTrue);
+      final staffAskReq = adapter.requests.last;
+      expect(staffAskReq.path, '/staff/ai/ask');
+      expect(
+        staffAskReq.uri.toString(),
+        'http://localhost:8000/api/v1/staff/ai/ask',
+      );
+      final staffAskBody = staffAskReq.data as Map<String, dynamic>;
+      expect(staffAskBody['date'], '2026-02-14');
+      expect(staffAskBody['booking_id'], 'bk-001');
+      final staffAskDto = staffAskRes.getOrNull!;
+      expect(staffAskDto.source, 'rules');
+      expect(staffAskDto.actions.single.route, '/requests/bk-001');
+      expect(staffAskDto.verifiedFacts['scheduled_bookings_count'], 2);
+      expect(staffAskDto.blocks.single['kind'], 'summary');
+
+      final sumRes = await staffAiRepo.summarize(
+        scope: 'day',
+        date: DateTime(2026, 2, 14),
+      );
+      expect(sumRes.isOk, isTrue);
+      final sumReq = adapter.requests.last;
+      expect(sumReq.path, '/staff/ai/summarize');
+      expect(
+        sumReq.uri.toString(),
+        'http://localhost:8000/api/v1/staff/ai/summarize',
+      );
+      expect((sumReq.data as Map<String, dynamic>)['scope'], 'day');
+      expect((sumReq.data as Map<String, dynamic>)['date'], '2026-02-14');
+      final sumDto = sumRes.getOrNull!;
+      expect(sumDto.periodLabel, '2026-02-14');
+      expect(sumDto.dayHighlights['total_events'], 1);
+      expect(sumDto.actions.single.label, 'Open day calendar');
     });
   });
 }

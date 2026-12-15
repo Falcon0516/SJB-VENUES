@@ -233,6 +233,9 @@ abstract interface class AdminRepository {
     required List<HodVenueEntryDto> venues,
     String? principalPhone,
     String? adminOfficePhone,
+    List<String>? principalPhones,
+    List<String>? managementPhones,
+    List<DepartmentHodContactDto>? departmentHods,
   });
 }
 
@@ -2135,13 +2138,36 @@ class AdminApiRepository implements AdminRepository {
     required List<HodVenueEntryDto> venues,
     String? principalPhone,
     String? adminOfficePhone,
+    List<String>? principalPhones,
+    List<String>? managementPhones,
+    List<DepartmentHodContactDto>? departmentHods,
   }) async {
+    final effectivePrincipalPhones = principalPhones ??
+        (principalPhone != null && principalPhone.trim().isNotEmpty
+            ? <String>[principalPhone.trim()]
+            : const <String>[]);
+    final effectiveManagementPhones = managementPhones ??
+        (adminOfficePhone != null && adminOfficePhone.trim().isNotEmpty
+            ? <String>[adminOfficePhone.trim()]
+            : const <String>[]);
+    final effectivePrincipal = principalPhone ??
+        (effectivePrincipalPhones.isNotEmpty
+            ? effectivePrincipalPhones.first
+            : null);
+    final effectiveAdminOffice = adminOfficePhone ??
+        (effectiveManagementPhones.isNotEmpty
+            ? effectiveManagementPhones.first
+            : null);
+
     if (_useFakeApi) {
       return Result.ok(
         _fake.updateHodDirectory(
           venues: venues,
-          principalPhone: principalPhone,
-          adminOfficePhone: adminOfficePhone,
+          principalPhone: effectivePrincipal,
+          adminOfficePhone: effectiveAdminOffice,
+          principalPhones: effectivePrincipalPhones,
+          managementPhones: effectiveManagementPhones,
+          departmentHods: departmentHods,
         ),
       );
     }
@@ -2149,8 +2175,11 @@ class AdminApiRepository implements AdminRepository {
       final client = _ref.read(dioProvider);
       final payload = HodDirectoryDto(
         venues: venues,
-        principalPhone: principalPhone,
-        adminOfficePhone: adminOfficePhone,
+        principalPhone: effectivePrincipal,
+        adminOfficePhone: effectiveAdminOffice,
+        principalPhones: effectivePrincipalPhones,
+        managementPhones: effectiveManagementPhones,
+        departmentHods: departmentHods ?? const <DepartmentHodContactDto>[],
       ).toJson();
       final resp = await client.put<dynamic>(
         _v1(client, '/staff/notifications/hod-directory'),
@@ -2240,6 +2269,58 @@ class _FakeAdminStore {
   int _sentTodayCount = 4;
   String? _principalPhone = '+919845011100';
   String? _adminOfficePhone = '+918028612445';
+  List<String> _principalPhones = <String>['+919845011100'];
+  List<String> _managementPhones = <String>['+918028612445'];
+  List<DepartmentHodContactDto> _departmentHods = <DepartmentHodContactDto>[
+    const DepartmentHodContactDto(
+      departmentCode: 'CSE',
+      label: 'CSE / CSC',
+      hodName: 'Dr. Kavitha S.',
+      hodPhone: '+919845011102',
+      hodEmail: 'hod.cse@sjbit.edu.in',
+    ),
+    const DepartmentHodContactDto(
+      departmentCode: 'ISE',
+      label: 'ISE',
+      hodName: 'Dr. Raghavendra M.',
+      hodPhone: '+919845011103',
+      hodEmail: 'hod.ise@sjbit.edu.in',
+    ),
+    const DepartmentHodContactDto(
+      departmentCode: 'DEPT',
+      label: 'Dept Seminar',
+      hodName: 'Dr. Suma Rao',
+      hodPhone: '+919845011104',
+      hodEmail: 'hod.dept@sjbit.edu.in',
+    ),
+  ];
+  static const List<SmsRoutingSummaryDto> _defaultRoutingSummary =
+      <SmsRoutingSummaryDto>[
+    SmsRoutingSummaryDto(
+      ruleKey: 'all_venues',
+      scopeLabel: 'All Venues (Bookings/Approvals)',
+      recipientsLabel: 'Principal + College Management',
+    ),
+    SmsRoutingSummaryDto(
+      ruleKey: 'dept_seminars',
+      scopeLabel: 'CSC / ISE / Department Seminar Halls',
+      recipientsLabel: 'Dept HOD + Principal + College Management',
+      includesHod: true,
+    ),
+    SmsRoutingSummaryDto(
+      ruleKey: 'major_venues',
+      scopeLabel:
+          'Main Auditorium / SJBIT Gallery / Open Ground / Indoor Stadium',
+      recipientsLabel: 'Principal + College Management (No HOD)',
+      excludesHodReason: 'Major campus venues bypass HODs',
+    ),
+    SmsRoutingSummaryDto(
+      ruleKey: 'payment_refund',
+      scopeLabel: 'Detailed Payment & Refund SMS',
+      recipientsLabel: 'Principal + College Management ONLY',
+      excludesHodReason: 'Strictly excludes HODs!',
+    ),
+  ];
 
   List<ApprovalPolicySummary> get policies => List.unmodifiable(_policies);
   List<AdminVenueItem> get venues => List.unmodifiable(_venues);
@@ -3933,6 +4014,10 @@ class _FakeAdminStore {
       ],
       principalPhone: _principalPhone,
       adminOfficePhone: _adminOfficePhone,
+      principalPhones: List<String>.unmodifiable(_principalPhones),
+      managementPhones: List<String>.unmodifiable(_managementPhones),
+      departmentHods: List<DepartmentHodContactDto>.unmodifiable(_departmentHods),
+      routingSummary: _defaultRoutingSummary,
     );
   }
 
@@ -3940,14 +4025,53 @@ class _FakeAdminStore {
     required List<HodVenueEntryDto> venues,
     String? principalPhone,
     String? adminOfficePhone,
+    List<String>? principalPhones,
+    List<String>? managementPhones,
+    List<DepartmentHodContactDto>? departmentHods,
   }) {
     String? normalizeOptional(String? raw) {
       final trimmed = raw?.trim();
       return (trimmed == null || trimmed.isEmpty) ? null : trimmed;
     }
 
-    _principalPhone = normalizeOptional(principalPhone);
-    _adminOfficePhone = normalizeOptional(adminOfficePhone);
+    final cleanedPrincipalPhones = (principalPhones ?? const <String>[])
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    if (cleanedPrincipalPhones.isEmpty &&
+        normalizeOptional(principalPhone) != null) {
+      cleanedPrincipalPhones.add(normalizeOptional(principalPhone)!);
+    }
+    _principalPhones = cleanedPrincipalPhones;
+    _principalPhone =
+        cleanedPrincipalPhones.isNotEmpty ? cleanedPrincipalPhones.first : null;
+
+    final cleanedManagementPhones = (managementPhones ?? const <String>[])
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    if (cleanedManagementPhones.isEmpty &&
+        normalizeOptional(adminOfficePhone) != null) {
+      cleanedManagementPhones.add(normalizeOptional(adminOfficePhone)!);
+    }
+    _managementPhones = cleanedManagementPhones;
+    _adminOfficePhone = cleanedManagementPhones.isNotEmpty
+        ? cleanedManagementPhones.first
+        : null;
+
+    if (departmentHods != null) {
+      _departmentHods = departmentHods
+          .map(
+            (d) => d.copyWith(
+              departmentCode: d.departmentCode.trim(),
+              label: d.label.trim(),
+              hodName: normalizeOptional(d.hodName),
+              hodPhone: normalizeOptional(d.hodPhone),
+              hodEmail: normalizeOptional(d.hodEmail),
+            ),
+          )
+          .toList();
+    }
 
     final byId = {for (final entry in venues) entry.venueId: entry};
     _venues = [

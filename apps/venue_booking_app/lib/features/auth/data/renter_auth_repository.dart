@@ -7,10 +7,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:venue_booking_app/bootstrap/app_bootstrap.dart';
 import 'package:venue_booking_app/core/cms_text_utils.dart';
+import 'package:venue_booking_app/features/auth/data/demo_fill_cycler.dart';
 import 'package:venue_booking_app/features/auth/domain/auth_models.dart';
+import 'package:venue_booking_app/features/bookings/controllers/bookings_controller.dart';
 import 'package:venue_booking_app/features/profile/controllers/profile_controller.dart';
 import 'package:venue_booking_app/features/profile/data/profile_service.dart';
 import 'package:venue_booking_app/features/profile/models/profile_models.dart';
+
+export 'demo_fill_cycler.dart';
 
 /// Sanitizes any `from` redirect target so open-redirect URLs are impossible.
 String sanitizeAuthReturnRoute(String? raw, {String fallback = '/explore'}) {
@@ -137,27 +141,99 @@ class RenterAuthController extends Notifier<RenterAuthActionState> {
 
   Future<bool> signInDemoAccount() async {
     state = state.copyWith(isBusy: true, clearError: true);
-    // Uses canonical seeded renter account ('renter.org@example.com').
-    final ok = await ref.read(authControllerProvider.notifier).signInWithGoogle();
-    if (!ok) {
-      final err = ref.read(authControllerProvider).error;
-      state = state.copyWith(
-        isBusy: false,
-        errorMessage:
-            err != null ? formatFailureHumanely(err) : 'Demo sign-in failed.',
-      );
-      return false;
-    }
-    final user = ref.read(authControllerProvider).user;
-    if (user != null) {
-      await _prefs.setBool('sjb_profile_onboarded_${user.id}', true);
-    }
-    state = state.copyWith(
-      isBusy: false,
-      needsProfileOnboarding: false,
-      needsPasswordSetup: false,
+    final prevUserId = ref.read(authControllerProvider).user?.id;
+    final persona = await DemoFillCycler.advanceAndGetPersona(_prefs);
+
+    var res = await _authRepo.loginRenterWithPassword(
+      identifier: persona.email,
+      password: persona.password,
     );
-    return true;
+    if (res.isErr) {
+      res = await _authRepo.signInWithDevProvider(
+        provider: 'google',
+        identifier: persona.email,
+        renterType: persona.renterType,
+        name: persona.name,
+      );
+    }
+
+    return res.fold(
+      ok: (session) async {
+        final userId = session.user.id;
+        if (prevUserId != null && prevUserId != userId) {
+          final overrides = Map<String, RenterProfileDraft>.from(
+            ref.read(renterProfileOverridesProvider),
+          )..remove(prevUserId);
+          ref.read(renterProfileOverridesProvider.notifier).state = overrides;
+          ref.read(renterPreviewBytesProvider.notifier).state =
+              (userId: null, avatarBytes: null, bannerBytes: null);
+          await _prefs.remove('sjb_renter_profile_$prevUserId');
+        }
+
+        final validGstin = DemoFillCycler.validGstinOrEmpty(persona);
+        final seededDraft = RenterProfileDraft(
+          name: session.user.name.trim().isNotEmpty
+              ? session.user.name.trim()
+              : persona.name,
+          renterType: persona.renterType,
+          organisationName: persona.organisationName.isNotEmpty
+              ? persona.organisationName
+              : null,
+          profession: persona.profession.isNotEmpty ? persona.profession : null,
+          organisationDescription: persona.organisationDescription.isNotEmpty
+              ? persona.organisationDescription
+              : null,
+          gstin: validGstin.isNotEmpty ? validGstin : null,
+          billingAddress: persona.billingAddress.isNotEmpty
+              ? persona.billingAddress
+              : null,
+        );
+        await _prefs.setString(
+          'sjb_renter_profile_$userId',
+          jsonEncode(seededDraft.toJson()),
+        );
+        await _prefs.setBool('sjb_profile_onboarded_$userId', true);
+        final nextOverrides = Map<String, RenterProfileDraft>.from(
+          ref.read(renterProfileOverridesProvider),
+        )..[userId] = seededDraft;
+        ref.read(renterProfileOverridesProvider.notifier).state =
+            nextOverrides;
+
+        await ref.read(profileServiceProvider).saveLocalProfile(
+              RenterProfileData(
+                name: seededDraft.name,
+                email: session.user.email ?? persona.email,
+                phone: session.user.phone ?? persona.phone,
+                renterType: persona.renterType,
+                organisationName: persona.organisationName,
+                profession: persona.profession,
+                organisationDescription: persona.organisationDescription,
+                gstin: validGstin,
+                billingStateCode: persona.billingStateCode,
+                billingAddress: persona.billingAddress,
+              ),
+              userId: userId,
+            );
+
+        await _persistAndRestoreSession(session);
+        ref
+          ..invalidate(profileControllerProvider)
+          ..invalidate(bookingsListControllerProvider);
+        state = state.copyWith(
+          isBusy: false,
+          needsProfileOnboarding: false,
+          needsPasswordSetup: false,
+        );
+        return true;
+      },
+      err: (failure) {
+        state = state.copyWith(
+          isBusy: false,
+          errorMessage: formatFailureHumanely(failure),
+        );
+        return false;
+      },
+    );
   }
 
   Future<bool> requestOtp({

@@ -348,13 +348,19 @@ class HttpCustomiserRepository implements CustomiserRepository {
 
   @override
   Future<Result<CustomiserAskResponseDto, AppFailure>> askConcierge(
-    String query,
-  ) =>
+    String query, {
+    List<Map<String, String>> history = const [],
+    String? confirmedIntent,
+  }) =>
       guardHttpCall(() async {
+        final trimmedIntent = confirmedIntent?.trim();
         final res = await _dio.post<dynamic>(
           resolveV1Path(_dio, '/customiser/ask'),
           data: <String, dynamic>{
             'query': query,
+            if (history.isNotEmpty) 'history': history,
+            if (trimmedIntent != null && trimmedIntent.isNotEmpty)
+              'confirmed_intent': trimmedIntent,
           },
         );
         return mapCustomiserAskResponse(
@@ -462,6 +468,70 @@ class HttpStaffRepository implements StaffRepository {
           asJsonMap(updatedRes.data),
           originBaseUrl: originBaseUrlFromDio(_dio),
         );
+      });
+}
+
+class HttpStaffAiRepository implements StaffAiRepository {
+  HttpStaffAiRepository(this._dio);
+
+  final Dio _dio;
+
+  @override
+  Future<Result<StaffAiAskResponseDto, AppFailure>> ask({
+    required String query,
+    DateTime? date,
+    String? month,
+    String? venueId,
+    String? bookingId,
+    String? userId,
+    List<Map<String, String>> history = const [],
+  }) =>
+      guardHttpCall(() async {
+        final trimmedMonth = month?.trim();
+        final trimmedVenue = venueId?.trim();
+        final trimmedBooking = bookingId?.trim();
+        final trimmedUser = userId?.trim();
+        final res = await _dio.post<dynamic>(
+          resolveV1Path(_dio, '/staff/ai/ask'),
+          data: <String, dynamic>{
+            'query': query,
+            if (date != null) 'date': formatIstDateParam(date),
+            if (trimmedMonth != null && trimmedMonth.isNotEmpty)
+              'month': trimmedMonth,
+            if (trimmedVenue != null && trimmedVenue.isNotEmpty)
+              'venue_id': trimmedVenue,
+            if (trimmedBooking != null && trimmedBooking.isNotEmpty)
+              'booking_id': trimmedBooking,
+            if (trimmedUser != null && trimmedUser.isNotEmpty)
+              'user_id': trimmedUser,
+            if (history.isNotEmpty) 'history': history,
+          },
+        );
+        return mapStaffAiAskResponse(asJsonMap(res.data));
+      });
+
+  @override
+  Future<Result<StaffAiSummarizeResponseDto, AppFailure>> summarize({
+    required String scope,
+    DateTime? date,
+    String? month,
+    String? venueId,
+  }) =>
+      guardHttpCall(() async {
+        final trimmedMonth = month?.trim();
+        final trimmedVenue = venueId?.trim();
+        final res = await _dio.post<dynamic>(
+          resolveV1Path(_dio, '/staff/ai/summarize'),
+          data: <String, dynamic>{
+            'scope': scope,
+            if (date != null) 'date': formatIstDateParam(date),
+            if (trimmedMonth != null && trimmedMonth.isNotEmpty)
+              'month': trimmedMonth,
+            if (trimmedVenue != null && trimmedVenue.isNotEmpty)
+              'venue_id': trimmedVenue,
+          },
+        );
+        return mapStaffAiSummarizeResponse(asJsonMap(res.data));
       });
 }
 

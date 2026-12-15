@@ -171,7 +171,8 @@ class LoginPage extends ConsumerWidget {
               leadingIcon: AppIcons.explore,
               onPressed: () => context.go('/explore'),
             ),
-            if (env.useFakeApi && env.isLocal)
+            if (!env.isProduction &&
+                (env.useFakeApi || env.authMode == AuthMode.dev))
               AppTextButton(
                 label: 'Use demo account',
                 onPressed: actionState.isBusy

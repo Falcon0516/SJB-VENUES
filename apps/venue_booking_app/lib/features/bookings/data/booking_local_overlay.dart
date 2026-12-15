@@ -1,14 +1,23 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:api_client/api_client.dart';
+import 'package:auth/auth.dart';
 import 'package:core/core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:venue_booking_app/bootstrap/app_bootstrap.dart';
+import 'package:venue_booking_app/core/cms_text_utils.dart';
 
-const String kCachedBookingsKey = 'sjb.cached_bookings.v1';
-const String kCachedReviewsKey = 'sjb.booking_reviews.v1';
+const String kCachedBookingsKey = 'sjb_cached_bookings';
+const String kCachedReviewsKey = 'sjb_cached_reviews';
+
+String cachedBookingsStorageKeyForUser(String? userId) =>
+    renterCacheKey(kCachedBookingsKey, userId);
+
+String cachedReviewsStorageKeyForUser(String? userId) =>
+    renterCacheKey(kCachedReviewsKey, userId);
 
 @immutable
 class CachedBookingReview {
@@ -70,6 +79,20 @@ class BookingLocalOverlayState {
 }
 
 class BookingLocalOverlayNotifier extends Notifier<BookingLocalOverlayState> {
+  String? _lastSignedInUserId;
+
+  String? get _currentUserId {
+    try {
+      final auth = ref.read(authControllerProvider);
+      if (auth.isSignedIn && auth.user?.roleType == UserRoleType.renter) {
+        return auth.user?.id;
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   SharedPreferences? _tryPrefs() {
     try {
       return ref.read(sharedPreferencesProvider);
@@ -80,11 +103,25 @@ class BookingLocalOverlayNotifier extends Notifier<BookingLocalOverlayState> {
 
   @override
   BookingLocalOverlayState build() {
+    final userId = ref.watch(
+      authControllerProvider.select(
+        (s) => s.isSignedIn && s.user?.roleType == UserRoleType.renter
+            ? s.user?.id
+            : null,
+      ),
+    );
     final prefs = _tryPrefs();
+    final prevId = _lastSignedInUserId;
+    if (prevId != null && userId == null && prefs != null) {
+      unawaited(prefs.remove(cachedBookingsStorageKeyForUser(prevId)));
+      unawaited(prefs.remove(cachedReviewsStorageKeyForUser(prevId)));
+    }
+    _lastSignedInUserId = userId;
+
     final cached = <String, BookingDetailDto>{};
     final reviews = <String, CachedBookingReview>{};
 
-    final rawBookings = prefs?.getString(kCachedBookingsKey);
+    final rawBookings = prefs?.getString(cachedBookingsStorageKeyForUser(userId));
     if (rawBookings != null && rawBookings.isNotEmpty) {
       try {
         final decoded = jsonDecode(rawBookings);
@@ -103,7 +140,7 @@ class BookingLocalOverlayNotifier extends Notifier<BookingLocalOverlayState> {
       } catch (_) {}
     }
 
-    final rawReviews = prefs?.getString(kCachedReviewsKey);
+    final rawReviews = prefs?.getString(cachedReviewsStorageKeyForUser(userId));
     if (rawReviews != null && rawReviews.isNotEmpty) {
       try {
         final decoded = jsonDecode(rawReviews);
@@ -123,6 +160,19 @@ class BookingLocalOverlayNotifier extends Notifier<BookingLocalOverlayState> {
       cachedById: cached,
       reviewsByBookingId: reviews,
     );
+  }
+
+  /// Clears user-scoped cached bookings and reviews for [userId] (or current user).
+  Future<void> clearLocalAccountData({String? userId}) async {
+    final targetId = userId ?? _currentUserId;
+    final prefs = _tryPrefs();
+    if (prefs != null) {
+      await prefs.remove(cachedBookingsStorageKeyForUser(targetId));
+      await prefs.remove(cachedReviewsStorageKeyForUser(targetId));
+    }
+    if (targetId == _currentUserId) {
+      state = const BookingLocalOverlayState();
+    }
   }
 
   void cacheDetail(BookingDetailDto detail) {
@@ -250,9 +300,11 @@ class BookingLocalOverlayNotifier extends Notifier<BookingLocalOverlayState> {
     state = state.copyWith(reviewsByBookingId: next);
     final prefs = _tryPrefs();
     if (prefs != null) {
-      prefs.setString(
-        kCachedReviewsKey,
-        jsonEncode(next.map((k, v) => MapEntry(k, v.toJson()))),
+      unawaited(
+        prefs.setString(
+          cachedReviewsStorageKeyForUser(_currentUserId),
+          jsonEncode(next.map((k, v) => MapEntry(k, v.toJson()))),
+        ),
       );
     }
   }
@@ -294,9 +346,11 @@ class BookingLocalOverlayNotifier extends Notifier<BookingLocalOverlayState> {
   void _persistBookings(Map<String, BookingDetailDto> map) {
     final prefs = _tryPrefs();
     if (prefs == null) return;
-    prefs.setString(
-      kCachedBookingsKey,
-      jsonEncode(map.map((k, v) => MapEntry(k, _encodeDetail(v)))),
+    unawaited(
+      prefs.setString(
+        cachedBookingsStorageKeyForUser(_currentUserId),
+        jsonEncode(map.map((k, v) => MapEntry(k, _encodeDetail(v)))),
+      ),
     );
   }
 

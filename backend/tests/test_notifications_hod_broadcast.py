@@ -719,9 +719,10 @@ async def test_hod_directory_rbac_persistence_draft_publish_and_booking_sms_rout
             )
         ).scalars().all()
         sms_recipients = {row.recipient for row in sms_logs}
-        assert "+919845077773" in sms_recipients  # Venue HOD
+        # SJBIT Gallery is a campus-wide venue -> routes to Principal + Management ONLY (excludes HOD)
         assert "+919845077771" in sms_recipients  # Principal escalation
-        assert "+919845077772" in sms_recipients  # Admin office escalation
+        assert "+919845077772" in sms_recipients  # Management / Admin office escalation
+        assert "+919845077773" not in sms_recipients
 
         # 6. Clearing principal_phone to blank string clears DB setting cleanly
         clear_resp = await client.put(

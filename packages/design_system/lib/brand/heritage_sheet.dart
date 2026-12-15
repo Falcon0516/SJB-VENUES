@@ -1,6 +1,7 @@
 import 'package:design_system/brand/heritage_banner.dart';
 import 'package:design_system/brand/heritage_banner_artwork.dart';
 import 'package:design_system/brand/heritage_models.dart';
+import 'package:design_system/brand/saffron_header_theme.dart';
 import 'package:design_system/components/buttons.dart';
 import 'package:design_system/components/feedback_overlays.dart';
 import 'package:design_system/icons/app_icons.dart';
@@ -144,44 +145,73 @@ class _HeritageSlotTile extends StatelessWidget {
         : slot.displayName;
     final designation = slot.displayDesignation;
 
-    return Container(
-      padding: EdgeInsets.symmetric(horizontal: s.sm, vertical: s.xs),
-      decoration: BoxDecoration(
-        color: c.surface,
+    return Material(
+      color: c.surface,
+      borderRadius: r.smBorder,
+      child: InkWell(
         borderRadius: r.smBorder,
-        border: Border.all(color: c.line),
-      ),
-      child: Row(
-        children: [
-          HeritageMedallion(
-            image: mark.image,
-            semanticLabel: mark.label,
-            size: 48,
-            isEmblem: mark.isEmblem,
-            svgAssetPath: mark.svgAssetPath,
-            package: mark.package,
-            idleRotate: false,
+        onTap: () => showSjbHeritageViewerDialog(
+          context: context,
+          item: SjbHeritageHeaderItem(
+            id: slot.id == 'heritage_1'
+                ? 'balagangadharanatha'
+                : slot.id == 'heritage_2'
+                    ? 'nirmalanandanatha'
+                    : slot.id == 'heritage_3'
+                        ? 'prakashnath'
+                        : 'sjbit_emblem',
+            assetPath: slot.resolvedFile,
+            name: title,
+            designation:
+                designation ?? 'Sri Adichunchanagiri Shikshana Trust®',
+            isEmblem: slot.isEmblem,
           ),
-          SizedBox(width: s.sm),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: (showKannada && slot.displayKannadaName != null
-                          ? t.body.semibold.kannada
-                          : t.body.semibold)
-                      .withColor(c.ink),
+        ),
+        child: Container(
+          padding: EdgeInsets.symmetric(horizontal: s.sm, vertical: s.xs),
+          decoration: BoxDecoration(
+            borderRadius: r.smBorder,
+            border: Border.all(color: c.line),
+          ),
+          child: Row(
+            children: [
+              HeritageMedallion(
+                image: mark.image,
+                semanticLabel: mark.label,
+                size: 48,
+                isEmblem: mark.isEmblem,
+                svgAssetPath: mark.svgAssetPath,
+                package: mark.package,
+                idleRotate: false,
+              ),
+              SizedBox(width: s.sm),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: (showKannada && slot.displayKannadaName != null
+                              ? t.body.semibold.kannada
+                              : t.body.semibold)
+                          .withColor(c.ink),
+                    ),
+                    if (designation != null) ...[
+                      const SizedBox(height: 2),
+                      Text(designation, style: t.caption),
+                    ],
+                  ],
                 ),
-                if (designation != null) ...[
-                  const SizedBox(height: 2),
-                  Text(designation, style: t.caption),
-                ],
-              ],
-            ),
+              ),
+              SizedBox(width: s.xs),
+              AppIcon(
+                AppIcons.chevronRight,
+                size: 16,
+                color: c.inkMuted,
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }

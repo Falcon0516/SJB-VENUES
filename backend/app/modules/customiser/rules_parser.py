@@ -3,6 +3,7 @@
 import calendar
 import html
 import re
+from collections.abc import Sequence
 from datetime import UTC, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any
@@ -103,7 +104,7 @@ _EVENT_TYPE_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("seminar", re.compile(r"\b(?:seminar|talk|guest\s+lecture|lecture|keynote|orientation)\b", re.I)),
     ("webinar", re.compile(r"\b(?:webinar|hybrid\s+event|virtual\s+event)\b", re.I)),
     ("exhibition", re.compile(r"\b(?:exhibition|expo|showcase|fair)\b", re.I)),
-    ("sports", re.compile(r"\b(?:sports|tournament|badminton|shuttle|table\s+tennis|tt|chess|carrom|basketball|volleyball|indoor\s+games|indoor\s+sports)\b", re.I)),
+    ("sports", re.compile(r"\b(?:sports?|tournament|badminton|shuttle|table\s+tennis|tt|chess|carrom|basketball|volleyball|indoor\s+games?|indoor\s+sports?|play|playing|match|matches|game|games|athletics?)\b", re.I)),
     ("placement", re.compile(r"\b(?:placement|recruitment|campus\s+drive|interview)\b", re.I)),
     ("meeting", re.compile(r"\b(?:board\s+meeting|meeting|roundtable|review\s+session|panel)\b", re.I)),
     ("ceremony", re.compile(r"\b(?:ceremony|awards?(?:\s+night)?|inauguration|felicitation)\b", re.I)),
@@ -116,7 +117,7 @@ _ACTIVITY_KEYWORD_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("carrom", re.compile(r"\bcarrom\b", re.I)),
     ("basketball", re.compile(r"\bbasketball\b", re.I)),
     ("volleyball", re.compile(r"\bvolleyball\b", re.I)),
-    ("indoor_games", re.compile(r"\bindoor\s+(?:games?|sports?)\b", re.I)),
+    ("indoor_games", re.compile(r"\b(?:indoor\s+(?:games?|sports?)|play|playing|match|matches|game|games|athletics?)\b", re.I)),
     ("sports", re.compile(r"\bsports?\b", re.I)),
     ("tournament", re.compile(r"\btournament\b", re.I)),
     ("cultural", re.compile(r"\b(?:cultural|fest|concert|dance|music|drama|annual\s+day)\b", re.I)),
@@ -207,42 +208,115 @@ def extract_activity_keywords(text: str) -> list[str]:
     return found
 
 
+_VENUE_TYPO_REPLACEMENTS: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"\bindor\b", re.I), "indoor"),
+    (re.compile(r"\bstadiam\b", re.I), "stadium"),
+    (re.compile(r"\bauditorum\b", re.I), "auditorium"),
+    (re.compile(r"\bauditiorium\b", re.I), "auditorium"),
+    (re.compile(r"\bseminor\b", re.I), "seminar"),
+    (re.compile(r"\bgalery\b", re.I), "gallery"),
+    (re.compile(r"\bsjb\s+gallery\b", re.I), "sjbit gallery"),
+]
+
+_STOPWORD_DEPT_CODES: frozenset[str] = frozenset({"is", "in", "it", "at", "or", "to", "of", "on", "as", "by"})
+
+
 def extract_venue_name_mentions(
     text: str,
-    venue_catalog: list[tuple[str, str, str | None]],
+    venue_catalog: Sequence[tuple[str, str, str | None] | tuple[str, str, str | None, str | None]],
 ) -> list[str]:
-    """Identify specific venues mentioned by name, slug, or common alias (e.g. CSE Seminar Hall)."""
+    """Identify specific venues mentioned by name, slug, typo alias, or department code."""
     lowered = re.sub(r"\s+", " ", text.lower()).strip()
     if not lowered:
         return []
+    norm_l = lowered
+    for pat, repl in _VENUE_TYPO_REPLACEMENTS:
+        norm_l = pat.sub(repl, norm_l)
 
     exact_matches: list[str] = []
     partial_matches: list[str] = []
 
-    for name, slug, location_text in venue_catalog:
+    for entry in venue_catalog:
+        name = entry[0]
+        slug = entry[1]
+        location_text = entry[2] if len(entry) >= 3 else None
+        department_code = entry[3] if len(entry) >= 4 else None
+
         name_l = name.strip().lower()
         slug_words = slug.strip().lower().replace("-", " ")
         loc_l = (location_text or "").lower()
+        dept_l = (department_code or "").strip().lower()
 
-        if re.search(rf"\b{re.escape(name_l)}\b", lowered) or (
-            slug_words and re.search(rf"\b{re.escape(slug_words)}\b", lowered)
+        if re.search(rf"\b{re.escape(name_l)}\b", norm_l) or (
+            slug_words and re.search(rf"\b{re.escape(slug_words)}\b", norm_l)
         ):
             if name not in exact_matches:
                 exact_matches.append(name)
             continue
 
-        # Handle common campus aliases: e.g. "CSE Seminar Hall" -> "CSC Seminar Hall"
-        if "csc" in name_l and re.search(r"\b(?:cse|cs|csc)\s+seminar(?:\s+hall)?\b", lowered):
-            if name not in exact_matches:
-                exact_matches.append(name)
-            continue
-        if "computer science" in loc_l and re.search(r"\bcomputer\s+science\s+seminar\b", lowered):
-            if name not in exact_matches:
-                exact_matches.append(name)
-            continue
-        if ("dept" in slug_words or "department" in name_l) and re.search(
-            r"\b(?:dept\.?|department)\s+seminar(?:\s+hall)?\b", lowered
+        # Indoor Stadium / badminton stadium / badminton court aliases & typos
+        if (
+            "stadium" in name_l or "indoor-stadium" in slug.lower() or "arena" in name_l
+        ) and re.search(
+            r"\b(?:indoor\s+stadium|badminton\s+stadium|badminton\s+court|sports\s+stadium|sports\s+arena)\b",
+            norm_l,
         ):
+            if name not in exact_matches:
+                exact_matches.append(name)
+            continue
+
+        # CSC / CSE Seminar Hall aliases
+        if (
+            "csc" in name_l
+            or "cse" in name_l
+            or dept_l in {"csc", "cse"}
+            or "computer science" in loc_l
+        ) and re.search(
+            r"\b(?:cse|cs|csc|computer\s+science)\s+seminar(?:\s+hall)?\b",
+            norm_l,
+        ):
+            if name not in exact_matches:
+                exact_matches.append(name)
+            continue
+
+        # ISE Seminar Hall aliases
+        if (
+            "ise" in name_l
+            or "ise" in slug_words
+            or dept_l == "ise"
+            or "information science" in loc_l
+            or "information science" in name_l
+        ) and re.search(
+            r"\b(?:ise|is|information\s+science)\s+seminar(?:\s+hall)?\b",
+            norm_l,
+        ):
+            if name not in exact_matches:
+                exact_matches.append(name)
+            continue
+
+        # Department Seminar Hall alias
+        if ("dept" in slug_words or "department" in name_l or dept_l in {"dept", "department"}) and re.search(
+            r"\b(?:dept\.?|department)\s+seminar(?:\s+hall)?\b", norm_l
+        ):
+            if name not in exact_matches:
+                exact_matches.append(name)
+            continue
+
+        # Direct department_code mention (e.g. "ISE", "CSC", "ECE" paired with seminar/hall or standalone)
+        if dept_l and (
+            re.search(rf"\b{re.escape(dept_l)}\s+(?:seminar|hall|room|block)\b", norm_l)
+            or (dept_l not in _STOPWORD_DEPT_CODES and len(dept_l) >= 2 and re.search(rf"\b{re.escape(dept_l)}\b", norm_l))
+        ):
+            if name not in exact_matches:
+                exact_matches.append(name)
+            continue
+
+        # SJBIT / SJB Gallery & Main Auditorium explicit phrases
+        if "gallery" in name_l and re.search(r"\bsjbit\s+gallery\b", norm_l):
+            if name not in exact_matches:
+                exact_matches.append(name)
+            continue
+        if "main" in name_l and "auditorium" in name_l and re.search(r"\bmain\s+auditorium\b", norm_l):
             if name not in exact_matches:
                 exact_matches.append(name)
             continue
@@ -250,12 +324,12 @@ def extract_venue_name_mentions(
         # Distinctive single/two-word venue references (avoid generic "hall" alone)
         partial_checks = (
             ("auditorium", r"\bauditorium\b"),
-            ("stadium", r"\b(?:indoor\s+stadium|stadium)\b"),
-            ("gallery", r"\b(?:sjbit\s+gallery|gallery)\b"),
+            ("stadium", r"\bstadium\b"),
+            ("gallery", r"\bgallery\b"),
             ("board", r"\bboard\s*room\b"),
         )
         if any(
-            token in name_l and re.search(pattern, lowered)
+            token in name_l and re.search(pattern, norm_l)
             for token, pattern in partial_checks
         ) and name not in partial_matches:
             partial_matches.append(name)

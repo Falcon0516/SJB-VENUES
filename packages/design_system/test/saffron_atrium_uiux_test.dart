@@ -106,9 +106,9 @@ void main() {
         .widgetList<HeritageMedallion>(find.byType(HeritageMedallion))
         .toList();
     expect(medallions.length, 4);
-    expect(medallions[0].semanticLabel, 'Portrait 1');
-    expect(medallions[1].semanticLabel, 'Portrait 2');
-    expect(medallions[2].semanticLabel, 'Portrait 3');
+    expect(medallions[0].semanticLabel, contains('Balagangadharanatha'));
+    expect(medallions[1].semanticLabel, contains('Nirmalanandanatha'));
+    expect(medallions[2].semanticLabel, contains('Prakashnath'));
     expect(medallions[3].isEmblem, isTrue);
 
     final xs = <double>[

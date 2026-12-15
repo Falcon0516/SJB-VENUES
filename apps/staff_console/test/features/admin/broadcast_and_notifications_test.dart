@@ -362,6 +362,18 @@ void main() {
         expect(sent.isOk, isTrue);
         expect(sent.getOrNull!.inAppSentCount, 6);
         expect(sent.getOrNull!.smsQueuedCount, 6);
+        expect(BroadcastAudience.allHods.wireValue, 'hods');
+        expect(BroadcastAudience.fromWire('hods'), BroadcastAudience.allHods);
+        expect(
+          BroadcastAudience.fromWire('all_hods'),
+          BroadcastAudience.allHods,
+        );
+        final broadcastReq = adapter.requests
+            .firstWhere((r) => r.path == '/staff/notifications/broadcast');
+        expect(
+          (broadcastReq.data as Map<String, dynamic>)['audience'],
+          'hods',
+        );
 
         final history = await repo.listBroadcasts();
         expect(history.isOk, isTrue);
@@ -386,6 +398,26 @@ void main() {
               body: <String, dynamic>{
                 'principal_phone': '+919845011100',
                 'admin_office_phone': '+918028612445',
+                'principal_phones': ['+919845011100', '+919845011101'],
+                'management_phones': ['+918028612445'],
+                'department_hods': [
+                  <String, dynamic>{
+                    'department_code': 'CSE',
+                    'label': 'CSE / CSC',
+                    'hod_name': 'Dr. Kavitha S.',
+                    'hod_phone': '+919845011102',
+                    'hod_email': 'hod.cse@sjbit.edu.in',
+                  },
+                ],
+                'routing_summary': [
+                  <String, dynamic>{
+                    'rule_key': 'payment_refund',
+                    'scope_label': 'Detailed Payment & Refund SMS',
+                    'recipients_label': 'Principal + College Management ONLY',
+                    'includes_hod': false,
+                    'excludes_hod_reason': 'Strictly excludes HODs!',
+                  },
+                ],
                 'venues': [
                   <String, dynamic>{
                     'venue_id': 'ven-csc',
@@ -432,6 +464,11 @@ void main() {
         final dir = getRes.getOrNull!;
         expect(dir.principalPhone, '+919845011100');
         expect(dir.adminOfficePhone, '+918028612445');
+        expect(dir.principalPhones, ['+919845011100', '+919845011101']);
+        expect(dir.managementPhones, ['+918028612445']);
+        expect(dir.departmentHods, hasLength(1));
+        expect(dir.departmentHods.first.departmentCode, 'CSE');
+        expect(dir.routingSummary.first.includesHod, isFalse);
         expect(dir.venues, hasLength(1));
         expect(dir.venues.first.venueId, 'ven-csc');
         expect(dir.venues.first.hodPhone, '+919845011102');
@@ -441,9 +478,16 @@ void main() {
           venues: [updatedEntry],
           principalPhone: '+919845077777',
           adminOfficePhone: '+918028612499',
+          principalPhones: const ['+919845077777', '+919845077778'],
+          managementPhones: const ['+918028612499'],
+          departmentHods: dir.departmentHods,
         );
         expect(putRes.isOk, isTrue);
         expect(putRes.getOrNull!.principalPhone, '+919845077777');
+        expect(
+          putRes.getOrNull!.principalPhones,
+          ['+919845077777', '+919845077778'],
+        );
         expect(putRes.getOrNull!.venues.first.hodPhone, '+919845099999');
       },
     );
@@ -618,8 +662,33 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(heading, findsOneWidget);
-        expect(find.text('Principal Phone'), findsOneWidget);
-        expect(find.text('Admin Office Phone'), findsOneWidget);
+        expect(find.text('Active SMS Routing Matrix'), findsOneWidget);
+        expect(find.text('All Venues (Bookings/Approvals)'), findsOneWidget);
+        expect(
+          find.text('CSC / ISE / Department Seminar Halls'),
+          findsOneWidget,
+        );
+        expect(
+          find.text(
+            'Main Auditorium / SJBIT Gallery / Open Ground / Indoor Stadium',
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Detailed Payment & Refund SMS'), findsOneWidget);
+        expect(
+          find.textContaining('Strictly excludes HODs!'),
+          findsOneWidget,
+        );
+        expect(find.text('Principal Phone Number(s)'), findsOneWidget);
+        expect(
+          find.text('College Management Phone Number(s)'),
+          findsOneWidget,
+        );
+        expect(
+          find.text('Department HOD Contacts (CSE / CSC, ISE, Dept Seminar)'),
+          findsOneWidget,
+        );
+        expect(find.text('Per-Venue Override Table'), findsOneWidget);
         expect(find.text('Main Auditorium'), findsWidgets);
         expect(find.text('CSC Seminar Hall'), findsWidgets);
 

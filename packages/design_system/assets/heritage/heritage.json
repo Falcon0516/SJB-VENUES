@@ -62,10 +62,10 @@
       "file": "provisional/heritage_1.webp",
       "final_file": "final/heritage_1.webp",
       "position_in_banner": "left column, top",
-      "name": "TODO_CONFIRM_WITH_ADMIN",
-      "designation": "TODO",
-      "name_kn": "TODO",
-      "semanticLabel": "Portrait 1",
+      "name": "Bhairavaikya Jagadguru Padmabhushana Sri Sri Sri Dr. Balagangadharanatha Mahaswamiji",
+      "designation": "71st Pontiff, Sri Adichunchanagiri Mahasamsthana Math · Founder President, Sri Adichunchanagiri Shikshana Trust®",
+      "name_kn": "ಭೈರವೈಕ್ಯ ಜಗದ್ಗುರು ಪದ್ಮಭೂಷಣ ಶ್ರೀ ಶ್ರೀ ಶ್ರೀ ಡಾ. ಬಾಲಗಂಗಾಧರನಾಥ ಮಹಾಸ್ವಾಮೀಜಿ",
+      "semanticLabel": "Bhairavaikya Jagadguru Padmabhushana Sri Sri Sri Dr. Balagangadharanatha Mahaswamiji",
       "focal": [
         0.5,
         0.35
@@ -73,13 +73,13 @@
     },
     {
       "id": "heritage_2",
-      "file": "provisional/heritage_2.webp",
-      "final_file": "final/heritage_2.webp",
-      "position_in_banner": "left column, bottom",
-      "name": "TODO_CONFIRM_WITH_ADMIN",
-      "designation": "TODO",
-      "name_kn": "TODO",
-      "semanticLabel": "Portrait 2",
+      "file": "provisional/heritage_3.webp",
+      "final_file": "final/heritage_3.webp",
+      "position_in_banner": "right column, top",
+      "name": "Jagadguru Sri Sri Sri Dr. Nirmalanandanatha Mahaswamiji",
+      "designation": "72nd Pontiff, Sri Adichunchanagiri Mahasamsthana Math · President, Sri Adichunchanagiri Shikshana Trust®",
+      "name_kn": "ಜಗದ್ಗುರು ಶ್ರೀ ಶ್ರೀ ಶ್ರೀ ಡಾ. ನಿರ್ಮಲಾನಂದನಾಥ ಮಹಾಸ್ವಾಮೀಜಿ",
+      "semanticLabel": "Jagadguru Sri Sri Sri Dr. Nirmalanandanatha Mahaswamiji",
       "focal": [
         0.5,
         0.35
@@ -87,13 +87,13 @@
     },
     {
       "id": "heritage_3",
-      "file": "provisional/heritage_3.webp",
-      "final_file": "final/heritage_3.webp",
-      "position_in_banner": "right column, top",
-      "name": "TODO_CONFIRM_WITH_ADMIN",
-      "designation": "TODO",
-      "name_kn": "TODO",
-      "semanticLabel": "Portrait 3",
+      "file": "provisional/heritage_2.webp",
+      "final_file": "final/heritage_2.webp",
+      "position_in_banner": "left column, bottom",
+      "name": "Revered Sri Sri Dr. Prakashnath Swamiji",
+      "designation": "Managing Director, BGS & SJB Group of Institutions",
+      "name_kn": "ಪೂಜ್ಯ ಶ್ರೀ ಶ್ರೀ ಡಾ. ಪ್ರಕಾಶನಾಥ ಸ್ವಾಮೀಜಿ",
+      "semanticLabel": "Revered Sri Sri Dr. Prakashnath Swamiji",
       "focal": [
         0.5,
         0.35

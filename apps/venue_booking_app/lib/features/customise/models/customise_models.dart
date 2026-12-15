@@ -7,6 +7,8 @@ import 'package:flutter/foundation.dart';
 class CustomiseState {
   const CustomiseState({
     this.query = '',
+    this.history = const <Map<String, String>>[],
+    this.confirmedIntent,
     this.isAsking = false,
     this.response,
     this.isOffline = false,
@@ -14,6 +16,8 @@ class CustomiseState {
   });
 
   final String query;
+  final List<Map<String, String>> history;
+  final String? confirmedIntent;
   final bool isAsking;
   final CustomiserAskResponseDto? response;
   final bool isOffline;
@@ -21,6 +25,9 @@ class CustomiseState {
 
   CustomiseState copyWith({
     String? query,
+    List<Map<String, String>>? history,
+    String? confirmedIntent,
+    bool clearConfirmedIntent = false,
     bool? isAsking,
     CustomiserAskResponseDto? response,
     bool clearResponse = false,
@@ -30,6 +37,10 @@ class CustomiseState {
   }) {
     return CustomiseState(
       query: query ?? this.query,
+      history: history ?? this.history,
+      confirmedIntent: clearConfirmedIntent
+          ? null
+          : (confirmedIntent ?? this.confirmedIntent),
       isAsking: isAsking ?? this.isAsking,
       response: clearResponse ? null : (response ?? this.response),
       isOffline: isOffline ?? this.isOffline,
@@ -41,6 +52,7 @@ class CustomiseState {
 /// Canonical natural-language example prompts shown directly below the AI Concierge input.
 const List<String> kCustomiserExamplePrompts = [
   'Venue suitable for indoor badminton or table tennis tournament for 60 participants',
+  'Indoor stadium for 60 people who will be playing',
   'CSE Seminar Hall or 120-seat AC hall with projector for a tech workshop this Friday',
   'Auditorium for 900 students with stage lighting and green rooms under Rs. 50,000',
   'What are the occupancy limits and footwear or food rules for Indoor Stadium?',

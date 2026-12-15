@@ -3,12 +3,14 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:api_client/src/http/http_common.dart';
+import 'package:api_client/src/models/demo_personas.dart';
 import 'package:api_client/src/models/models.dart';
 import 'package:api_client/src/repositories/repositories.dart';
 import 'package:core/core.dart';
 
 /// Deterministic, in-memory realistic FakeApi mirroring all 6 venues, 10 add-ons,
-/// worked GST/surcharge pricing math, all 11 booking statuses, dynamic forms, and staff RBAC.
+/// worked GST/surcharge pricing math, all 11 booking statuses, dynamic forms,
+/// 5 demo renter personas, multi-turn AI concierge, and Principal/Staff AI.
 class FakeApi
     implements
         AuthRepository,
@@ -20,6 +22,7 @@ class FakeApi
         CustomiserRepository,
         FormsRepository,
         StaffRepository,
+        StaffAiRepository,
         MediaRepository,
         ProfileRepository,
         AdminApi {
@@ -39,10 +42,16 @@ class FakeApi
   late final List<BookingDetailDto> _bookings;
   late final List<DocumentRecordDto> _documents;
   final Map<String, BookingDetailDto> _idempotentBookings = {};
+  final Map<String, AuthUserDto> _renterUsers = {};
+  final Map<String, UserProfileDto> _renterProfiles = {};
+  final Map<String, String> _renterPasswords = {};
+  final Map<String, String> _bookingOwnerIds = {};
   late StaffMeDto _currentStaffMe;
-  late AuthUserDto _currentRenter;
-  late UserProfileDto _currentProfile;
+  late String _currentRenterId;
   int _venueSeq = 7;
+
+  AuthUserDto get _currentRenter => _renterUsers[_currentRenterId]!;
+  UserProfileDto get _currentProfile => _renterProfiles[_currentRenterId]!;
 
   Future<void> _pause() async {
     if (simulatedDelay > Duration.zero) {
@@ -51,37 +60,41 @@ class FakeApi
   }
 
   void _seedInitialData() {
-    _currentRenter = const AuthUserDto(
-      id: 'usr-renter-001',
-      name: 'Meera Kulkarni',
-      email: 'meera.kulkarni@rotarykengeri.org',
-      phone: '+919845012345',
-      roleType: UserRoleType.renter,
-      renterType: RenterType.externalOrganisation,
-      isVerified: true,
-      locale: 'en',
-      organisationName: 'Rotary Club of Kengeri',
-      profession: 'Programme Convenor',
-      billingStateCode: '29',
-    );
-
-    _currentProfile = UserProfileDto(
-      id: _currentRenter.id,
-      name: _currentRenter.name,
-      email: _currentRenter.email,
-      phone: _currentRenter.phone,
-      renterType: _currentRenter.renterType ?? RenterType.externalOrganisation,
-      organisationName: _currentRenter.organisationName,
-      profession: _currentRenter.profession,
-      organisationDescription:
-          'Community service and civic leadership chapter serving West Bengaluru.',
-      gstin: _currentRenter.gstin,
-      billingStateCode: _currentRenter.billingStateCode,
-      billingStateName: 'Karnataka',
-      photoUrl: 'asset://assets/decor/objects/pass_card@card.webp',
-      locale: _currentRenter.locale,
-      isVerified: _currentRenter.isVerified,
-    );
+    for (final persona in kDemoRenterPersonas) {
+      final user = AuthUserDto(
+        id: persona.id,
+        name: persona.name,
+        email: persona.email,
+        phone: persona.phone,
+        roleType: UserRoleType.renter,
+        renterType: persona.renterType,
+        isVerified: true,
+        locale: 'en',
+        organisationName: persona.organisationName,
+        profession: persona.profession,
+        gstin: persona.gstin.isEmpty ? null : persona.gstin,
+        billingStateCode: persona.billingStateCode,
+      );
+      _renterUsers[persona.id] = user;
+      _renterProfiles[persona.id] = UserProfileDto(
+        id: persona.id,
+        name: persona.name,
+        email: persona.email,
+        phone: persona.phone,
+        renterType: persona.renterType,
+        organisationName: persona.organisationName,
+        profession: persona.profession,
+        organisationDescription: persona.organisationDescription,
+        gstin: persona.gstin.isEmpty ? null : persona.gstin,
+        billingStateCode: persona.billingStateCode,
+        billingStateName: persona.billingStateName,
+        billingAddress: persona.billingAddress,
+        photoUrl: 'asset://assets/decor/objects/pass_card@card.webp',
+        isVerified: true,
+      );
+      _renterPasswords[persona.id] = persona.password;
+    }
+    _currentRenterId = kDemoRenterPersonas.first.id;
 
     final seededDocAt = _clock.nowUtc().subtract(const Duration(days: 6));
     _documents = [
@@ -538,8 +551,8 @@ class FakeApi
         ref: 'VH-2026-0413',
         venueIndex: 1,
         eventName: 'IEEE Southern Region Architecture Expo',
-        renterName: 'Ananya Deshmukh',
-        org: 'IEEE Bangalore Section',
+        renterName: 'Arjun Mehta',
+        org: 'SJBIT IEEE Student Branch',
         startsAt: now.add(const Duration(days: 4)),
         endsAt: now.add(const Duration(days: 4, hours: 6)),
         attendees: 130,
@@ -553,8 +566,8 @@ class FakeApi
         ref: 'VH-2026-0414',
         venueIndex: 2,
         eventName: 'Bengaluru Cloud Systems Symposium',
-        renterName: 'Karthik Hegde',
-        org: 'Cloud Native Kengeri',
+        renterName: 'Dr. Kavitha Shetty',
+        org: 'CSE Research & Dev Forum',
         startsAt: now.add(const Duration(days: 7)),
         endsAt: now.add(const Duration(days: 7, hours: 5)),
         attendees: 110,
@@ -568,8 +581,8 @@ class FakeApi
         ref: 'VH-2026-0415',
         venueIndex: 3,
         eventName: 'Faculty & Industry Roundtable',
-        renterName: 'Meera Kulkarni',
-        org: 'Rotary Club of Kengeri',
+        renterName: 'Dr. Kavitha Shetty',
+        org: 'CSE Research & Dev Forum',
         startsAt: now.add(const Duration(days: 3)),
         endsAt: now.add(const Duration(days: 3, hours: 3)),
         attendees: 45,
@@ -583,8 +596,8 @@ class FakeApi
         ref: 'VH-2026-0401',
         venueIndex: 5,
         eventName: 'Quarterly Advisory Board Review',
-        renterName: 'Raghavendra Rao',
-        org: 'Mysore Road Chamber',
+        renterName: 'Arjun Mehta',
+        org: 'SJBIT IEEE Student Branch',
         startsAt: now.subtract(const Duration(days: 12)),
         endsAt: now.subtract(const Duration(days: 12, hours: -4)),
         attendees: 18,
@@ -598,8 +611,8 @@ class FakeApi
         ref: 'VH-2026-0408',
         venueIndex: 4,
         eventName: 'Inter-Club Badminton Invitational',
-        renterName: 'Suresh Gowda',
-        org: 'West Bengaluru Sports Trust',
+        renterName: 'Vikram Hegde',
+        org: 'Bengaluru District Sports Academy',
         startsAt: now.add(const Duration(days: 10)),
         endsAt: now.add(const Duration(days: 10, hours: 8)),
         attendees: 450,
@@ -614,8 +627,8 @@ class FakeApi
         ref: 'VH-2026-0404',
         venueIndex: 2,
         eventName: 'Weekend Robotics Boot Camp',
-        renterName: 'Priya Nair',
-        org: 'Kengeri Makerspace',
+        renterName: 'Arjun Mehta',
+        org: 'SJBIT IEEE Student Branch',
         startsAt: now.add(const Duration(days: 14)),
         endsAt: now.add(const Duration(days: 14, hours: 4)),
         attendees: 80,
@@ -629,8 +642,8 @@ class FakeApi
         ref: 'VH-2026-0392',
         venueIndex: 1,
         eventName: 'Evening Jazz Recital',
-        renterName: 'Deepak Menon',
-        org: 'External Individual',
+        renterName: 'Ananya Rao',
+        org: 'Kengeri Fine Arts Collective',
         startsAt: now.subtract(const Duration(days: 3)),
         endsAt: now.subtract(const Duration(days: 3, hours: -3)),
         attendees: 140,
@@ -638,14 +651,15 @@ class FakeApi
         status: BookingStatus.rejected,
         needsPrincipal: false,
         createdAt: now.subtract(const Duration(days: 9)),
+        rejectionReason: 'Acoustic amplification exceeded gallery evening decibel cap.',
       ),
       _buildSampleBooking(
         id: 'bk-009',
         ref: 'VH-2026-0388',
         venueIndex: 5,
-        eventName: 'Startup Pitch Practice',
-        renterName: 'Meera Kulkarni',
-        org: 'Rotary Club of Kengeri',
+        eventName: 'Acoustic Ensemble Rehearsal',
+        renterName: 'Ananya Rao',
+        org: 'Kengeri Fine Arts Collective',
         startsAt: now.subtract(const Duration(days: 5)),
         endsAt: now.subtract(const Duration(days: 5, hours: -2)),
         attendees: 16,
@@ -659,8 +673,8 @@ class FakeApi
         ref: 'VH-2026-0395',
         venueIndex: 3,
         eventName: 'Design Critique Draft',
-        renterName: 'Meera Kulkarni',
-        org: 'Rotary Club of Kengeri',
+        renterName: 'Ananya Rao',
+        org: 'Kengeri Fine Arts Collective',
         startsAt: now.add(const Duration(days: 18)),
         endsAt: now.add(const Duration(days: 18, hours: 3)),
         attendees: 30,
@@ -673,9 +687,9 @@ class FakeApi
         id: 'bk-011',
         ref: 'VH-2026-0381',
         venueIndex: 3,
-        eventName: 'Unpaid Seminar Hold',
-        renterName: 'Meera Kulkarni',
-        org: 'Rotary Club of Kengeri',
+        eventName: 'District Chess Qualifiers Hold',
+        renterName: 'Vikram Hegde',
+        org: 'Bengaluru District Sports Academy',
         startsAt: now.subtract(const Duration(days: 1)),
         endsAt: now.subtract(const Duration(days: 1, hours: -2)),
         attendees: 40,
@@ -685,6 +699,20 @@ class FakeApi
         createdAt: now.subtract(const Duration(days: 4)),
       ),
     ];
+
+    _bookingOwnerIds.addAll(const {
+      'bk-001': 'usr-renter-005',
+      'bk-002': 'usr-renter-001',
+      'bk-003': 'usr-renter-003',
+      'bk-004': 'usr-renter-003',
+      'bk-005': 'usr-renter-001',
+      'bk-006': 'usr-renter-004',
+      'bk-007': 'usr-renter-001',
+      'bk-008': 'usr-renter-002',
+      'bk-009': 'usr-renter-002',
+      'bk-010': 'usr-renter-002',
+      'bk-011': 'usr-renter-004',
+    });
   }
 
   BookingDetailDto _buildSampleBooking({
@@ -703,6 +731,7 @@ class FakeApi
     required DateTime createdAt,
     String? escalationReason,
     String? purpose,
+    String? rejectionReason,
   }) {
     final v = _venues[venueIndex].summary;
     return BookingDetailDto(
@@ -766,9 +795,47 @@ class FakeApi
         ),
       ],
       qrPayload: status == BookingStatus.confirmed ? 'SJB:$ref:$id' : null,
+      rejectionReason: rejectionReason,
       paymentDeadlineUtc: status == BookingStatus.approved
           ? createdAt.add(const Duration(hours: 24))
           : null,
+    );
+  }
+
+  static String _normalizePhone(String raw) {
+    final digits = raw.replaceAll(RegExp('[^0-9]'), '');
+    if (digits.length > 10) {
+      return digits.substring(digits.length - 10);
+    }
+    return digits;
+  }
+
+  String? _findPersonaUserId(String identifier) {
+    final trimmed = identifier.trim();
+    if (trimmed.isEmpty) return null;
+    final lower = trimmed.toLowerCase();
+    final phoneNorm = _normalizePhone(trimmed);
+    for (final entry in _renterUsers.entries) {
+      final user = entry.value;
+      if (user.email != null && user.email!.toLowerCase() == lower) {
+        return entry.key;
+      }
+      if (phoneNorm.length >= 8 &&
+          user.phone != null &&
+          _normalizePhone(user.phone!) == phoneNorm) {
+        return entry.key;
+      }
+    }
+    return null;
+  }
+
+  TokenSessionDto _issueRenterSession(AuthUserDto user) {
+    final now = _clock.nowUtc();
+    return TokenSessionDto(
+      accessToken: 'fake_access_renter_${user.id}_${now.millisecondsSinceEpoch}',
+      refreshToken: 'fake_refresh_renter_${user.id}',
+      expiresAt: now.add(const Duration(minutes: 30)),
+      user: user,
     );
   }
 
@@ -783,6 +850,52 @@ class FakeApi
     await _pause();
     final trimmed = identifier.trim();
     final lowerProvider = provider.trim().toLowerCase();
+    final matchedId = _findPersonaUserId(trimmed);
+
+    if (matchedId != null) {
+      _currentRenterId = matchedId;
+      final existing = _renterUsers[matchedId]!;
+      final cleanName = name?.trim();
+      if (cleanName != null && cleanName.isNotEmpty) {
+        final updated = AuthUserDto(
+          id: existing.id,
+          name: cleanName,
+          email: existing.email,
+          phone: existing.phone,
+          roleType: existing.roleType,
+          renterType: renterType ?? existing.renterType,
+          isVerified: existing.isVerified,
+          locale: existing.locale,
+          organisationName: existing.organisationName,
+          profession: existing.profession,
+          gstin: existing.gstin,
+          billingStateCode: existing.billingStateCode,
+        );
+        _renterUsers[matchedId] = updated;
+        final existingProfile = _renterProfiles[matchedId]!;
+        _renterProfiles[matchedId] = UserProfileDto(
+          id: existingProfile.id,
+          name: cleanName,
+          email: existingProfile.email,
+          phone: existingProfile.phone,
+          renterType: renterType ?? existingProfile.renterType,
+          organisationName: existingProfile.organisationName,
+          profession: existingProfile.profession,
+          organisationDescription: existingProfile.organisationDescription,
+          gstin: existingProfile.gstin,
+          billingStateCode: existingProfile.billingStateCode,
+          billingStateName: existingProfile.billingStateName,
+          billingAddress: existingProfile.billingAddress,
+          photoUrl: existingProfile.photoUrl,
+          bannerUrl: existingProfile.bannerUrl,
+          locale: existingProfile.locale,
+          isVerified: existingProfile.isVerified,
+          extra: existingProfile.extra,
+        );
+      }
+      return Result.ok(_issueRenterSession(_currentRenter));
+    }
+
     final isEmail = trimmed.contains('@') ||
         lowerProvider == 'google' ||
         lowerProvider == 'firebase_google' ||
@@ -790,34 +903,64 @@ class FakeApi
     final isPhone = !isEmail &&
         (lowerProvider == 'phone' || lowerProvider == 'firebase_phone');
     final resolvedType = renterType ??
-        (trimmed.toLowerCase() == 'renter.ind@example.com'
+        (trimmed.toLowerCase() == 'renter.ind@example.com' ||
+                trimmed.toLowerCase() == 'renter.person@example.com'
             ? RenterType.externalIndividual
             : RenterType.externalOrganisation);
 
-    _currentRenter = AuthUserDto(
-      id: _currentRenter.id,
-      name: name ??
-          (trimmed.toLowerCase() == 'renter.org@example.com'
-              ? 'Dr. Kavita Rao'
-              : _currentRenter.name),
-      email: isEmail ? trimmed : _currentRenter.email,
-      phone: isPhone ? trimmed : _currentRenter.phone,
+    final customId = 'usr-renter-custom-${trimmed.toLowerCase().hashCode.abs()}';
+    final cleanName = name?.trim();
+    final resolvedName = (cleanName != null && cleanName.isNotEmpty)
+        ? cleanName
+        : (isEmail && trimmed.contains('@')
+            ? trimmed.split('@').first
+            : 'Guest Renter');
+    final customUser = AuthUserDto(
+      id: customId,
+      name: resolvedName,
+      email: isEmail ? trimmed : null,
+      phone: isPhone ? trimmed : null,
       roleType: UserRoleType.renter,
       renterType: resolvedType,
       isVerified: true,
       locale: 'en',
       organisationName: resolvedType == RenterType.externalOrganisation
-          ? (_currentRenter.organisationName ?? 'Rotary Club of Kengeri')
+          ? 'External Organisation'
           : null,
+      billingStateCode: '29',
     );
-    return Result.ok(
-      TokenSessionDto(
-        accessToken: 'fake_access_renter_${_clock.nowUtc().millisecondsSinceEpoch}',
-        refreshToken: 'fake_refresh_renter_token_123456',
-        expiresAt: _clock.nowUtc().add(const Duration(minutes: 30)),
-        user: _currentRenter,
-      ),
+    _renterUsers[customId] = customUser;
+    _renterProfiles[customId] = UserProfileDto(
+      id: customId,
+      name: customUser.name,
+      email: customUser.email,
+      phone: customUser.phone,
+      renterType: resolvedType,
+      organisationName: customUser.organisationName,
+      billingStateCode: '29',
+      billingStateName: 'Karnataka',
+      photoUrl: 'asset://assets/decor/objects/pass_card@card.webp',
+      isVerified: true,
     );
+    _currentRenterId = customId;
+    return Result.ok(_issueRenterSession(customUser));
+  }
+
+  String _extractIdentifierFromDevToken(String? idToken, String fallback) {
+    final token = idToken?.trim() ?? '';
+    if (token.startsWith('dev:')) {
+      final parts = token.split(':');
+      if (parts.length >= 3 && parts.sublist(2).join(':').trim().isNotEmpty) {
+        return parts.sublist(2).join(':').trim();
+      }
+    }
+    final emailMatch = RegExp(
+      r'[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}',
+    ).firstMatch(token);
+    if (emailMatch != null) {
+      return emailMatch.group(0)!;
+    }
+    return fallback;
   }
 
   @override
@@ -828,7 +971,10 @@ class FakeApi
   }) =>
       signInWithDevProvider(
         provider: 'google',
-        identifier: 'renter.org@example.com',
+        identifier: _extractIdentifierFromDevToken(
+          idToken,
+          kDemoRenterPersonas.first.email,
+        ),
         renterType: renterType,
         name: name,
       );
@@ -846,13 +992,22 @@ class FakeApi
     String? accessToken,
     RenterType? renterType,
     String? name,
-  }) =>
-      signInWithDevProvider(
-        provider: 'google',
-        identifier: 'renter.org@example.com',
-        renterType: renterType,
-        name: name,
-      );
+    String? emailHint,
+  }) {
+    final hint = emailHint?.trim();
+    final identifier = (hint != null && hint.isNotEmpty)
+        ? hint
+        : _extractIdentifierFromDevToken(
+            idToken,
+            kDemoRenterPersonas.first.email,
+          );
+    return signInWithDevProvider(
+      provider: 'google',
+      identifier: identifier,
+      renterType: renterType,
+      name: name,
+    );
+  }
 
   @override
   Future<Result<void, AppFailure>> requestEmailOtp(String email) async {
@@ -876,10 +1031,11 @@ class FakeApi
         ),
       );
     }
+    final matchedId = _findPersonaUserId(email);
     return signInWithDevProvider(
-      provider: 'google',
+      provider: 'email',
       identifier: email,
-      renterType: renterType,
+      renterType: matchedId != null ? null : renterType,
       name: name,
     );
   }
@@ -906,10 +1062,11 @@ class FakeApi
         ),
       );
     }
+    final matchedId = _findPersonaUserId(phone);
     return signInWithDevProvider(
       provider: 'phone',
       identifier: phone,
-      renterType: renterType,
+      renterType: matchedId != null ? null : renterType,
       name: name,
     );
   }
@@ -918,8 +1075,24 @@ class FakeApi
   Future<Result<TokenSessionDto, AppFailure>> loginRenterWithPassword({
     required String identifier,
     required String password,
-  }) =>
-      signInWithDevProvider(provider: 'google', identifier: identifier);
+  }) async {
+    await _pause();
+    if (password.trim().isEmpty) {
+      return const Result.err(
+        ValidationFailure(message: 'Password is required.'),
+      );
+    }
+    final matchedId = _findPersonaUserId(identifier);
+    if (matchedId == null || _renterPasswords[matchedId] != password) {
+      return const Result.err(
+        UnauthenticatedFailure(
+          message: 'Invalid email, phone, or password.',
+        ),
+      );
+    }
+    _currentRenterId = matchedId;
+    return Result.ok(_issueRenterSession(_currentRenter));
+  }
 
   @override
   Future<Result<StaffLoginChallengeDto, AppFailure>> loginStaff({
@@ -1061,6 +1234,13 @@ class FakeApi
       return const Result.err(
         ForbiddenFailure(message: 'Renter token cannot be used in staff scope.'),
       );
+    }
+    if (!isStaff && refreshToken.startsWith('fake_refresh_renter_')) {
+      final tokenUserId =
+          refreshToken.substring('fake_refresh_renter_'.length);
+      if (_renterUsers.containsKey(tokenUserId)) {
+        _currentRenterId = tokenUserId;
+      }
     }
     return Result.ok(
       TokenSessionDto(
@@ -1397,6 +1577,7 @@ class FakeApi
       purpose: purpose,
     );
     _bookings.insert(0, detail);
+    _bookingOwnerIds[detail.summary.id] = _currentRenterId;
     _idempotentBookings[idempotencyKey] = detail;
     return Result.ok(detail);
   }
@@ -1455,6 +1636,940 @@ class FakeApi
     return Result.ok(updated);
   }
 
+  // --- StaffAiRepository ---
+  static const Set<String> _staffStopwords = <String>{
+    'a',
+    'an',
+    'and',
+    'approve',
+    'are',
+    'at',
+    'available',
+    'booking',
+    'bookings',
+    'can',
+    'check',
+    'college',
+    'could',
+    'date',
+    'details',
+    'do',
+    'event',
+    'events',
+    'for',
+    'free',
+    'from',
+    'how',
+    'in',
+    'internal',
+    'is',
+    'it',
+    'me',
+    'my',
+    'need',
+    'of',
+    'on',
+    'or',
+    'please',
+    'principal',
+    'record',
+    'reliable',
+    'request',
+    'requested',
+    'requester',
+    'review',
+    'schedule',
+    'should',
+    'slot',
+    'slots',
+    'status',
+    'tell',
+    'the',
+    'this',
+    'to',
+    'track',
+    'user',
+    'venue',
+    'venues',
+    'what',
+    'when',
+    'which',
+    'who',
+    'with',
+    'would',
+  };
+
+  Set<String> _tokenizeMeaningful(String text) => RegExp('[A-Za-z0-9]{3,}')
+      .allMatches(text)
+      .map((m) => m.group(0)!.toLowerCase())
+      .where((t) => !_staffStopwords.contains(t))
+      .toSet();
+
+  String _formatDateIso(DateTime wallDate) {
+    final y = wallDate.year.toString().padLeft(4, '0');
+    final m = wallDate.month.toString().padLeft(2, '0');
+    final d = wallDate.day.toString().padLeft(2, '0');
+    return '$y-$m-$d';
+  }
+
+  String _formatHm(int minutesFromMidnight) {
+    final hh = (minutesFromMidnight ~/ 60).toString().padLeft(2, '0');
+    final mm = (minutesFromMidnight % 60).toString().padLeft(2, '0');
+    return '$hh:$mm';
+  }
+
+  List<Map<String, dynamic>> _computeFakeFreeWindows({
+    required List<VenueDetailDto> venues,
+    required List<DateTime> daysIstWall,
+  }) {
+    final windows = <Map<String, dynamic>>[];
+    for (final day in daysIstWall) {
+      if (day.weekday == DateTime.sunday) continue;
+      final dateStr = _formatDateIso(day);
+      for (final venue in venues) {
+        final openMin =
+            venue.summary.slug == 'indoor-stadium' ? 6 * 60 : 8 * 60;
+        const closeMin = 20 * 60;
+
+        final busy = <(int, int)>[];
+        for (final b in _bookings) {
+          if (b.summary.venueId != venue.summary.id) continue;
+          if (!b.summary.status.isSlotBlocking) continue;
+          final sIst = toIstWallClock(b.summary.startsAtUtc);
+          final eIst = toIstWallClock(b.summary.endsAtUtc);
+          final sDay = DateTime.utc(sIst.year, sIst.month, sIst.day);
+          final eDay = DateTime.utc(eIst.year, eIst.month, eIst.day);
+          final targetDay = DateTime.utc(day.year, day.month, day.day);
+          if (eDay.isBefore(targetDay) || sDay.isAfter(targetDay)) continue;
+
+          final startM = sDay.isBefore(targetDay)
+              ? openMin
+              : (sIst.hour * 60 + sIst.minute);
+          final endM = eDay.isAfter(targetDay)
+              ? closeMin
+              : (eIst.hour * 60 + eIst.minute);
+          final clampedS = startM < openMin ? openMin : startM;
+          final clampedE = endM > closeMin ? closeMin : endM;
+          if (clampedE > clampedS) {
+            busy.add((clampedS, clampedE));
+          }
+        }
+        busy.sort((a, b) => a.$1.compareTo(b.$1));
+
+        var cursor = openMin;
+        for (final slot in busy) {
+          if (slot.$2 <= cursor) continue;
+          if (slot.$1 >= closeMin) break;
+          if (slot.$1 - cursor >= 60) {
+            final gapEnd = slot.$1 < closeMin ? slot.$1 : closeMin;
+            final hrs = ((gapEnd - cursor) / 60.0 * 10).round() / 10.0;
+            final wStr = '${_formatHm(cursor)}–${_formatHm(gapEnd)} IST';
+            windows.add(<String, dynamic>{
+              'venue_id': venue.summary.id,
+              'venue_name': venue.summary.name,
+              'venue_slug': venue.summary.slug,
+              'capacity': venue.summary.capacity,
+              'date': dateStr,
+              'start': _formatHm(cursor),
+              'end': _formatHm(gapEnd),
+              'window': wStr,
+              'hours': hrs,
+            });
+          }
+          if (slot.$2 > cursor) cursor = slot.$2;
+        }
+        if (closeMin - cursor >= 60) {
+          final hrs = ((closeMin - cursor) / 60.0 * 10).round() / 10.0;
+          final wStr = '${_formatHm(cursor)}–${_formatHm(closeMin)} IST';
+          windows.add(<String, dynamic>{
+            'venue_id': venue.summary.id,
+            'venue_name': venue.summary.name,
+            'venue_slug': venue.summary.slug,
+            'capacity': venue.summary.capacity,
+            'date': dateStr,
+            'start': _formatHm(cursor),
+            'end': _formatHm(closeMin),
+            'window': wStr,
+            'hours': hrs,
+          });
+        }
+      }
+    }
+    return windows;
+  }
+
+  BookingDetailDto? _resolveFakeTargetBooking({
+    required String query,
+    String? bookingId,
+    String? venueId,
+    String? userId,
+  }) {
+    if (bookingId != null && bookingId.trim().isNotEmpty) {
+      for (final b in _bookings) {
+        if (b.summary.id == bookingId.trim() ||
+            b.summary.referenceCode.toLowerCase() ==
+                bookingId.trim().toLowerCase()) {
+          return b;
+        }
+      }
+      return null;
+    }
+
+    final refMatch = RegExp(
+      r'\b(?:VH|SJB|BK)-[A-Z0-9-]{3,20}\b',
+      caseSensitive: false,
+    ).firstMatch(query);
+    if (refMatch != null) {
+      final refUpper = refMatch.group(0)!.toUpperCase();
+      for (final b in _bookings) {
+        if (b.summary.referenceCode.toUpperCase() == refUpper) {
+          return b;
+        }
+      }
+    }
+
+    final qTokens = _tokenizeMeaningful(query);
+    if (qTokens.isEmpty && userId == null) return null;
+
+    BookingDetailDto? best;
+    var bestScore = 0;
+    final lowerQ = query.toLowerCase();
+    final asksBooking = lowerQ.contains('booking') ||
+        lowerQ.contains('request') ||
+        lowerQ.contains('approve') ||
+        lowerQ.contains('approval') ||
+        lowerQ.contains('document');
+
+    for (final b in _bookings) {
+      if (venueId != null && b.summary.venueId != venueId) continue;
+      if (userId != null && _bookingOwnerIds[b.summary.id] != userId) continue;
+      final eventTokens = _tokenizeMeaningful(
+        '${b.summary.eventName} ${b.purpose}',
+      );
+      final userTokens = _tokenizeMeaningful(
+        '${b.summary.renterName} ${b.summary.organisationName}',
+      );
+      final venueTokens = _tokenizeMeaningful(b.summary.venueName);
+
+      final eventOverlap = qTokens.intersection(eventTokens).length;
+      final userOverlap = qTokens.intersection(userTokens).length;
+      final venueOverlap = qTokens.intersection(venueTokens).length;
+      final score = eventOverlap * 20 + userOverlap * 12 + venueOverlap * 8;
+
+      if (score > bestScore &&
+          (eventOverlap >= 1 ||
+              (asksBooking &&
+                  (venueOverlap >= 1 || userOverlap >= 1 || userId != null)))) {
+        bestScore = score;
+        best = b;
+      }
+    }
+    return best;
+  }
+
+  UserProfileDto? _resolveFakeTargetUser({
+    required String query,
+    String? userId,
+    BookingDetailDto? matchedBooking,
+  }) {
+    if (userId != null && userId.trim().isNotEmpty) {
+      return _renterProfiles[userId.trim()];
+    }
+    if (matchedBooking != null) {
+      final ownerId = _bookingOwnerIds[matchedBooking.summary.id];
+      if (ownerId != null && _renterProfiles.containsKey(ownerId)) {
+        return _renterProfiles[ownerId];
+      }
+      for (final p in _renterProfiles.values) {
+        if (p.name.toLowerCase() ==
+            matchedBooking.summary.renterName.toLowerCase()) {
+          return p;
+        }
+      }
+    }
+
+    final emailMatch = RegExp(
+      r'\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b',
+    ).firstMatch(query);
+    if (emailMatch != null) {
+      final emailLower = emailMatch.group(0)!.toLowerCase();
+      for (final p in _renterProfiles.values) {
+        if (p.email?.toLowerCase() == emailLower) return p;
+      }
+    }
+
+    final qTokens = _tokenizeMeaningful(query);
+    if (qTokens.isEmpty) return null;
+
+    UserProfileDto? best;
+    var bestOverlap = 0;
+    for (final p in _renterProfiles.values) {
+      final candTokens = _tokenizeMeaningful(
+        '${p.name} ${p.organisationName ?? ''}',
+      );
+      final overlap = qTokens.intersection(candTokens).length;
+      if (overlap > bestOverlap) {
+        bestOverlap = overlap;
+        best = p;
+      }
+    }
+    return bestOverlap >= 1 ? best : null;
+  }
+
+  Map<String, dynamic> _buildFakeUserTrackRecord(UserProfileDto profile) {
+    final userBookings = _bookings.where((b) {
+      final ownerId = _bookingOwnerIds[b.summary.id];
+      return ownerId == profile.id ||
+          (ownerId == null &&
+              b.summary.renterName.toLowerCase() == profile.name.toLowerCase());
+    }).toList(growable: false);
+
+    final completed = userBookings
+        .where((b) => b.summary.status == BookingStatus.completed)
+        .length;
+    final confirmed = userBookings
+        .where((b) => b.summary.status == BookingStatus.confirmed)
+        .length;
+    final pending = userBookings
+        .where(
+          (b) => const {
+            BookingStatus.requested,
+            BookingStatus.underReview,
+            BookingStatus.needsChanges,
+            BookingStatus.approved,
+            BookingStatus.paymentPending,
+          }.contains(b.summary.status),
+        )
+        .length;
+    final cancelled = userBookings
+        .where((b) => b.summary.status == BookingStatus.cancelled)
+        .length;
+    final rejected = userBookings
+        .where((b) => b.summary.status == BookingStatus.rejected)
+        .length;
+
+    final totalSpendPaise = userBookings
+        .where(
+          (b) =>
+              b.summary.status == BookingStatus.confirmed ||
+              b.summary.status == BookingStatus.completed,
+        )
+        .fold<int>(0, (acc, b) => acc + b.summary.totalPayablePaise);
+
+    final recentEvents = userBookings
+        .take(8)
+        .map(
+          (b) => <String, dynamic>{
+            'booking_id': b.summary.id,
+            'reference': b.summary.referenceCode,
+            'title': b.summary.eventName,
+            'venue_name': b.summary.venueName,
+            'status': b.summary.status.wireValue,
+            'date': _formatDateIso(toIstWallClock(b.summary.startsAtUtc)),
+          },
+        )
+        .toList(growable: false);
+
+    final reasons = <String>[
+      for (final b in userBookings)
+        if (b.rejectionReason != null && b.rejectionReason!.trim().isNotEmpty)
+          '${b.summary.referenceCode} (${b.summary.status.wireValue}): ${b.rejectionReason}',
+    ];
+
+    return <String, dynamic>{
+      'user_id': profile.id,
+      'name': profile.name,
+      'email': profile.email,
+      'phone': profile.phone,
+      'renter_type': profile.renterType.wireValue,
+      'is_verified': profile.isVerified,
+      'is_blocked': false,
+      'organisation': profile.organisationName,
+      'gstin': profile.gstin,
+      'total_bookings': userBookings.length,
+      'completed': completed,
+      'confirmed': confirmed,
+      'pending': pending,
+      'cancelled': cancelled,
+      'rejected': rejected,
+      'total_spend_paise': totalSpendPaise,
+      'total_spend_inr': formatInrFromPaise(totalSpendPaise),
+      'recent_event_titles': recentEvents,
+      'cancellation_or_rejection_reasons': reasons,
+    };
+  }
+
+  @override
+  Future<Result<StaffAiAskResponseDto, AppFailure>> ask({
+    required String query,
+    DateTime? date,
+    String? month,
+    String? venueId,
+    String? bookingId,
+    String? userId,
+    List<Map<String, String>> history = const [],
+  }) async {
+    await _pause();
+    final trimmed = query.trim();
+    final nowIst = _clock.nowIst();
+
+    final List<DateTime> daysIst;
+    final DateTime rangeStartDay;
+    if (date != null) {
+      final parsedDate = formatIstDateParam(date).split('-').map(int.parse).toList();
+      rangeStartDay = DateTime.utc(parsedDate[0], parsedDate[1], parsedDate[2]);
+      daysIst = [rangeStartDay];
+    } else if (month != null && RegExp(r'^\d{4}-\d{2}$').hasMatch(month.trim())) {
+      final parts = month.trim().split('-').map(int.parse).toList();
+      rangeStartDay = DateTime.utc(parts[0], parts[1]);
+      final nextMonth = DateTime.utc(parts[0], parts[1] + 1);
+      final nDays = nextMonth.difference(rangeStartDay).inDays;
+      daysIst = [
+        for (var i = 0; i < (nDays < 14 ? nDays : 14); i++)
+          rangeStartDay.add(Duration(days: i)),
+      ];
+    } else {
+      rangeStartDay = DateTime.utc(nowIst.year, nowIst.month, nowIst.day);
+      daysIst = [for (var i = 0; i < 7; i++) rangeStartDay.add(Duration(days: i))];
+    }
+
+    var targetVenues = _venues;
+    if (venueId != null && venueId.trim().isNotEmpty) {
+      final filtered = _venues
+          .where((v) => v.summary.id == venueId.trim() || v.summary.slug == venueId.trim())
+          .toList(growable: false);
+      if (filtered.isNotEmpty) targetVenues = filtered;
+    } else {
+      final lowerQ = trimmed.toLowerCase();
+      final mentioned = _venues
+          .where((v) => lowerQ.contains(v.summary.name.toLowerCase()))
+          .toList(growable: false);
+      if (mentioned.isNotEmpty) targetVenues = mentioned;
+    }
+
+    final freeWindows = _computeFakeFreeWindows(
+      venues: targetVenues,
+      daysIstWall: daysIst,
+    );
+
+    final matchedBooking = _resolveFakeTargetBooking(
+      query: trimmed,
+      bookingId: bookingId,
+      venueId: venueId,
+      userId: userId,
+    );
+    final targetUser = _resolveFakeTargetUser(
+      query: trimmed,
+      userId: userId,
+      matchedBooking: matchedBooking,
+    );
+    final userTrackRecord =
+        targetUser != null ? _buildFakeUserTrackRecord(targetUser) : null;
+
+    Map<String, dynamic>? bookingFact;
+    final actions = <StaffAiActionDto>[];
+    if (matchedBooking != null) {
+      final b = matchedBooking;
+      final bDateIst = _formatDateIso(toIstWallClock(b.summary.startsAtUtc));
+      bookingFact = <String, dynamic>{
+        'id': b.summary.id,
+        'reference': b.summary.referenceCode,
+        'status': b.summary.status.wireValue,
+        'venue_id': b.summary.venueId,
+        'venue_name': b.summary.venueName,
+        'starts_at_ist': formatDateTimeRangeIst(
+          b.summary.startsAtUtc,
+          b.summary.endsAtUtc,
+        ),
+        'date_ist': bDateIst,
+        'attendees': b.summary.attendees,
+        'total_paise': b.summary.totalPayablePaise,
+        'total_inr': formatInrFromPaise(b.summary.totalPayablePaise),
+        'needs_principal': b.summary.needsPrincipal,
+        'renter_name': b.summary.renterName,
+        'organisation': b.summary.organisationName,
+        'event_details': <String, dynamic>{
+          'title': b.summary.eventName,
+          'purpose': b.purpose,
+        },
+        'automatic_checks': <Map<String, dynamic>>[
+          for (final c in b.checks)
+            <String, dynamic>{
+              'status': c.passed ? 'pass' : (c.isWarning ? 'warn' : 'fail'),
+              'title': c.label,
+              'explanation': c.explanation,
+            },
+        ],
+      };
+      actions.addAll([
+        StaffAiActionDto(
+          label: 'Review ${b.summary.referenceCode}',
+          route: '/requests/${b.summary.id}',
+        ),
+        StaffAiActionDto(
+          label: 'Open ${b.summary.venueName} calendar',
+          route: '/calendar?venue=${b.summary.venueId}&date=$bDateIst',
+        ),
+      ]);
+    } else if (targetVenues.isNotEmpty) {
+      final primaryV = targetVenues.first.summary;
+      final startStr = _formatDateIso(daysIst.first);
+      actions.addAll([
+        StaffAiActionDto(
+          label: 'Open ${primaryV.name} calendar',
+          route: '/calendar?venue=${primaryV.id}&date=$startStr',
+        ),
+        StaffAiActionDto(
+          label: 'Create internal event',
+          route: '/calendar?venue=${primaryV.id}&date=$startStr&action=internal',
+        ),
+      ]);
+    }
+
+    final windowStart = _formatDateIso(daysIst.first);
+    final windowEnd = _formatDateIso(daysIst.last);
+
+    final verifiedFacts = <String, dynamic>{
+      'window_start': windowStart,
+      'window_end': windowEnd,
+      'venues_checked': [for (final v in targetVenues) v.summary.name],
+      'free_windows': freeWindows.take(20).toList(growable: false),
+      'scheduled_bookings_count': _bookings.length,
+      'active_blocks_count': 0,
+      'booking': bookingFact,
+      'user_track_record': userTrackRecord,
+    };
+
+    final summaryParts = <String>[];
+    if (bookingFact != null) {
+      summaryParts.add(
+        'Booking **${bookingFact['reference']}** (**${matchedBooking!.summary.eventName}**) '
+        'for **${bookingFact['venue_name']}** (${matchedBooking.purpose}) is currently '
+        '**${matchedBooking.summary.status.wireValue.replaceAll('_', ' ')}** '
+        '(${matchedBooking.summary.attendees} attendees · ${bookingFact['total_inr']}).',
+      );
+    }
+    if (userTrackRecord != null) {
+      summaryParts.add(
+        'Requester **${userTrackRecord['name']}** '
+        '(${userTrackRecord['organisation'] ?? 'External'}) has '
+        '**${userTrackRecord['total_bookings']}** total booking(s): '
+        '${userTrackRecord['completed']} completed, ${userTrackRecord['confirmed']} confirmed, '
+        '${userTrackRecord['cancelled']} cancelled, ${userTrackRecord['rejected']} rejected '
+        '(spend ${userTrackRecord['total_spend_inr']}).',
+      );
+    }
+    if (freeWindows.isNotEmpty) {
+      summaryParts.add(
+        'Found **${freeWindows.length}** verified open slot window(s) between **$windowStart** and **$windowEnd**.',
+      );
+    }
+
+    final mdLines = <String>[
+      '### Summary',
+      summaryParts.join(' '),
+      if (freeWindows.isNotEmpty) ...[
+        '',
+        '### Available Free Windows',
+        for (final w in freeWindows.take(8))
+          '- **${w['venue_name']} (${w['date']}):** ${w['window']} (${w['hours']}h free)',
+      ],
+    ];
+
+    final blocks = <Map<String, dynamic>>[
+      <String, dynamic>{
+        'kind': 'summary',
+        'title': 'Summary',
+        'body': summaryParts.join(' '),
+        'items': const <Map<String, dynamic>>[],
+        'badges': const <String>[],
+      },
+    ];
+    if (bookingFact != null) {
+      blocks.add(<String, dynamic>{
+        'kind': 'metrics',
+        'title': 'Live Verification Metrics',
+        'items': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'label': 'Reference',
+            'value': bookingFact['reference'],
+            'tone': 'navy',
+          },
+          <String, dynamic>{
+            'label': 'Status',
+            'value': matchedBooking!.summary.status.wireValue,
+            'tone': 'amber',
+          },
+          <String, dynamic>{
+            'label': 'Attendees',
+            'value': '${matchedBooking.summary.attendees}',
+            'tone': 'navy',
+          },
+          <String, dynamic>{
+            'label': 'Total',
+            'value': bookingFact['total_inr'],
+            'tone': 'navy',
+          },
+        ],
+        'badges': const <String>[],
+      });
+    } else if (userTrackRecord != null) {
+      blocks.add(<String, dynamic>{
+        'kind': 'metrics',
+        'title': 'Live Verification Metrics',
+        'items': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'label': 'Total Bookings',
+            'value': '${userTrackRecord['total_bookings']}',
+            'tone': 'navy',
+          },
+          <String, dynamic>{
+            'label': 'Completed',
+            'value': '${userTrackRecord['completed']}',
+            'tone': 'green',
+          },
+          <String, dynamic>{
+            'label': 'Cancelled/Rejected',
+            'value':
+                '${(userTrackRecord['cancelled'] as int) + (userTrackRecord['rejected'] as int)}',
+            'tone': 'amber',
+          },
+          <String, dynamic>{
+            'label': 'Total Spend',
+            'value': userTrackRecord['total_spend_inr'],
+            'tone': 'navy',
+          },
+        ],
+        'badges': const <String>[],
+      });
+    }
+    if (userTrackRecord != null) {
+      blocks.add(<String, dynamic>{
+        'kind': 'profile_card',
+        'title': 'Verified Requester Profile',
+        'badges': <String>[
+          if (userTrackRecord['is_verified'] == true) 'Verified' else 'Unverified',
+        ],
+        'items': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'label': 'Requester',
+            'value': userTrackRecord['name'],
+            'tone': 'green',
+          },
+          if (userTrackRecord['organisation'] != null)
+            <String, dynamic>{
+              'label': 'Organisation',
+              'value': userTrackRecord['organisation'],
+              'tone': 'navy',
+            },
+          <String, dynamic>{
+            'label': 'History',
+            'value':
+                '${userTrackRecord['completed']} completed · ${userTrackRecord['confirmed']} confirmed · ${userTrackRecord['pending']} pending',
+            'detail':
+                '${userTrackRecord['cancelled']} cancelled, ${userTrackRecord['rejected']} rejected · Spend ${userTrackRecord['total_spend_inr']}',
+            'tone': 'navy',
+          },
+        ],
+      });
+    }
+    if (freeWindows.isNotEmpty) {
+      blocks.add(<String, dynamic>{
+        'kind': 'slot_list',
+        'title': 'Verified Free Time Windows (IST)',
+        'items': <Map<String, dynamic>>[
+          for (final w in freeWindows.take(10))
+            <String, dynamic>{
+              'label': w['venue_name'],
+              'venue': w['venue_name'],
+              'window': w['window'],
+              'value': w['window'],
+              'detail': '${w['date']} · ${w['hours']}h open · Cap ${w['capacity']}',
+              'badge': 'Free',
+              'tone': 'green',
+            },
+        ],
+        'badges': const <String>[],
+      });
+    }
+    if (actions.isNotEmpty) {
+      blocks.add(<String, dynamic>{
+        'kind': 'actions',
+        'title': 'Recommended Actions',
+        'items': <Map<String, dynamic>>[
+          for (final a in actions)
+            <String, dynamic>{'label': a.label, 'route': a.route, 'tone': 'navy'},
+        ],
+        'badges': const <String>[],
+      });
+    }
+
+    return Result.ok(
+      StaffAiAskResponseDto(
+        query: query,
+        formattedAnswer: mdLines.join('\n'),
+        source: 'rules',
+        blocks: blocks,
+        actions: actions,
+        verifiedFacts: verifiedFacts,
+      ),
+    );
+  }
+
+  @override
+  Future<Result<StaffAiSummarizeResponseDto, AppFailure>> summarize({
+    required String scope,
+    DateTime? date,
+    String? month,
+    String? venueId,
+  }) async {
+    await _pause();
+    final nowIst = _clock.nowIst();
+    final List<DateTime> daysIst;
+    final String periodLabel;
+
+    if (scope == 'day') {
+      final target = date != null
+          ? formatIstDateParam(date).split('-').map(int.parse).toList()
+          : [nowIst.year, nowIst.month, nowIst.day];
+      final dayWall = DateTime.utc(target[0], target[1], target[2]);
+      daysIst = [dayWall];
+      periodLabel = _formatDateIso(dayWall);
+    } else {
+      final int yr;
+      final int mo;
+      if (month != null && RegExp(r'^\d{4}-\d{2}$').hasMatch(month.trim())) {
+        final parts = month.trim().split('-').map(int.parse).toList();
+        yr = parts[0];
+        mo = parts[1];
+      } else if (date != null) {
+        final parts = formatIstDateParam(date).split('-').map(int.parse).toList();
+        yr = parts[0];
+        mo = parts[1];
+      } else {
+        yr = nowIst.year;
+        mo = nowIst.month;
+      }
+      final firstDay = DateTime.utc(yr, mo);
+      final nDays = DateTime.utc(yr, mo + 1).difference(firstDay).inDays;
+      daysIst = [for (var i = 0; i < nDays; i++) firstDay.add(Duration(days: i))];
+      periodLabel = '${yr.toString().padLeft(4, '0')}-${mo.toString().padLeft(2, '0')}';
+    }
+
+    final windowStart = daysIst.first;
+    final windowEnd = daysIst.last;
+
+    final filteredVenues = (venueId != null && venueId.trim().isNotEmpty)
+        ? _venues.where((v) => v.summary.id == venueId.trim()).toList(growable: false)
+        : _venues;
+
+    final matchingBookings = _bookings.where((b) {
+      if (venueId != null &&
+          venueId.trim().isNotEmpty &&
+          b.summary.venueId != venueId.trim()) {
+        return false;
+      }
+      final sIst = toIstWallClock(b.summary.startsAtUtc);
+      final eIst = toIstWallClock(b.summary.endsAtUtc);
+      final sDay = DateTime.utc(sIst.year, sIst.month, sIst.day);
+      final eDay = DateTime.utc(eIst.year, eIst.month, eIst.day);
+      return !eDay.isBefore(windowStart) && !sDay.isAfter(windowEnd);
+    }).toList(growable: false);
+
+    final freeWindows = _computeFakeFreeWindows(
+      venues: filteredVenues,
+      daysIstWall: daysIst,
+    );
+
+    final confirmedCount = matchingBookings
+        .where(
+          (b) =>
+              b.summary.status == BookingStatus.confirmed ||
+              b.summary.status == BookingStatus.completed,
+        )
+        .length;
+    final pendingCount = matchingBookings
+        .where(
+          (b) => const {
+            BookingStatus.requested,
+            BookingStatus.underReview,
+            BookingStatus.needsChanges,
+            BookingStatus.approved,
+            BookingStatus.paymentPending,
+          }.contains(b.summary.status),
+        )
+        .length;
+    final totalAttendees = matchingBookings.fold<int>(
+      0,
+      (acc, b) => acc + b.summary.attendees,
+    );
+    final freeVenuesOrDays = scope == 'day'
+        ? freeWindows.map((w) => w['venue_name']).toSet().length
+        : freeWindows.map((w) => w['date']).toSet().length;
+
+    final eventsSummary = matchingBookings
+        .take(25)
+        .map(
+          (b) => <String, dynamic>{
+            'booking_id': b.summary.id,
+            'reference': b.summary.referenceCode,
+            'title': b.summary.eventName,
+            'venue_name': b.summary.venueName,
+            'renter_name': b.summary.renterName,
+            'status': b.summary.status.wireValue,
+            'is_internal': false,
+            'attendees': b.summary.attendees,
+            'starts_at_ist': formatDateTimeRangeIst(
+              b.summary.startsAtUtc,
+              b.summary.endsAtUtc,
+            ),
+          },
+        )
+        .toList(growable: false);
+
+    final dayHighlights = <String, dynamic>{
+      'scope': scope,
+      'period_label': periodLabel,
+      'total_events': matchingBookings.length,
+      'confirmed': confirmedCount,
+      'pending': pendingCount,
+      'internal': 0,
+      'blocks': 0,
+      'free_venues_or_days': freeVenuesOrDays,
+      'total_attendees': totalAttendees,
+      'events': eventsSummary,
+      'block_items': const <Map<String, dynamic>>[],
+      'free_windows_sample': freeWindows.take(15).toList(growable: false),
+    };
+
+    final summaryBody =
+        'For **$periodLabel** ($scope summary), there are **${matchingBookings.length}** event(s) '
+        '(**$confirmedCount** confirmed/completed, **$pendingCount** pending), '
+        '**$totalAttendees** total attendees, and **$freeVenuesOrDays** '
+        '${scope == 'day' ? 'venue(s) with open slots' : 'day(s) with open availability'}.';
+
+    final actions = <StaffAiActionDto>[
+      StaffAiActionDto(
+        label: 'Open $scope calendar',
+        route: scope == 'day'
+            ? '/calendar?date=$periodLabel'
+            : '/calendar?month=$periodLabel',
+      ),
+      if (pendingCount > 0)
+        StaffAiActionDto(
+          label: 'Review $pendingCount pending request(s)',
+          route: '/requests',
+        ),
+    ];
+
+    final blocks = <Map<String, dynamic>>[
+      <String, dynamic>{
+        'kind': 'summary',
+        'title': 'Summary',
+        'body': summaryBody,
+        'items': const <Map<String, dynamic>>[],
+        'badges': const <String>[],
+      },
+      <String, dynamic>{
+        'kind': 'metrics',
+        'title': '$periodLabel Operational Snapshot',
+        'items': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'label': 'Total Events',
+            'value': '${matchingBookings.length}',
+            'tone': 'navy',
+          },
+          <String, dynamic>{
+            'label': 'Confirmed',
+            'value': '$confirmedCount',
+            'tone': 'green',
+          },
+          <String, dynamic>{
+            'label': 'Pending',
+            'value': '$pendingCount',
+            'tone': pendingCount > 0 ? 'amber' : 'green',
+          },
+          <String, dynamic>{
+            'label': scope == 'day' ? 'Free Venues' : 'Open Days',
+            'value': '$freeVenuesOrDays',
+            'tone': freeVenuesOrDays > 0 ? 'green' : 'red',
+          },
+          <String, dynamic>{
+            'label': 'Attendees',
+            'value': '$totalAttendees',
+            'tone': 'navy',
+          },
+        ],
+        'badges': const <String>[],
+      },
+      if (eventsSummary.isNotEmpty)
+        <String, dynamic>{
+          'kind': 'bullets',
+          'title': 'Scheduled Events',
+          'items': <Map<String, dynamic>>[
+            for (final ev in eventsSummary.take(10))
+              <String, dynamic>{
+                'label': ev['title'],
+                'badge': ev['reference'],
+                'detail': '${ev['venue_name']} · ${ev['starts_at_ist']} · ${ev['attendees']} attendees',
+                'tone': 'navy',
+              },
+          ],
+          'badges': const <String>[],
+        },
+      if (freeWindows.isNotEmpty)
+        <String, dynamic>{
+          'kind': 'slot_list',
+          'title': 'Open Availability Highlights (IST)',
+          'items': <Map<String, dynamic>>[
+            for (final w in freeWindows.take(10))
+              <String, dynamic>{
+                'label': w['venue_name'],
+                'venue': w['venue_name'],
+                'window': w['window'],
+                'value': w['window'],
+                'detail': '${w['date']} · ${w['hours']}h open',
+                'badge': 'Free',
+                'tone': 'green',
+              },
+          ],
+          'badges': const <String>[],
+        },
+      <String, dynamic>{
+        'kind': 'actions',
+        'title': 'Actions',
+        'items': <Map<String, dynamic>>[
+          for (final a in actions)
+            <String, dynamic>{'label': a.label, 'route': a.route, 'tone': 'navy'},
+        ],
+        'badges': const <String>[],
+      },
+    ];
+
+    final mdLines = <String>[
+      '### Summary',
+      summaryBody,
+      if (eventsSummary.isNotEmpty) ...[
+        '',
+        '### Scheduled Events',
+        for (final ev in eventsSummary.take(10))
+          '- **${ev['title']}** (${ev['reference']} · ${ev['venue_name']}) — ${ev['starts_at_ist']}',
+      ],
+    ];
+
+    return Result.ok(
+      StaffAiSummarizeResponseDto(
+        scope: scope,
+        periodLabel: periodLabel,
+        formattedAnswer: mdLines.join('\n'),
+        source: 'rules',
+        blocks: blocks,
+        dayHighlights: dayHighlights,
+        actions: actions,
+      ),
+    );
+  }
+
   // --- CustomiserRepository ---
   @override
   Future<Result<Map<String, dynamic>, AppFailure>> parseDescription(
@@ -1499,23 +2614,128 @@ class FakeApi
     ]);
   }
 
+  List<Map<String, dynamic>> _buildConciergeBlocks({
+    required String summaryBody,
+    required List<CustomiserAskMatchDto> matches,
+    required bool needsClarification,
+    required List<ClarifyingQuestionDto> clarifyingQuestions,
+  }) {
+    final blocks = <Map<String, dynamic>>[];
+    if (needsClarification && clarifyingQuestions.isNotEmpty) {
+      blocks.add(<String, dynamic>{
+        'kind': 'clarification',
+        'title': 'Confirmation needed',
+        'body': 'Confirm your activity setup and timing before locking in a venue:',
+        'badges': const <String>['Needs confirmation'],
+        'items': <Map<String, dynamic>>[
+          for (final q in clarifyingQuestions)
+            for (final opt in q.options)
+              <String, dynamic>{
+                'label': opt.label,
+                'detail': q.question,
+                'badge': opt.intent,
+                'intent': opt.intent,
+                'query_append': opt.queryAppend,
+                'tone': 'amber',
+              },
+        ],
+      });
+    }
+    blocks.add(<String, dynamic>{
+      'kind': 'summary',
+      'title': 'Summary',
+      'body': summaryBody,
+      'items': const <Map<String, dynamic>>[],
+      'badges': const <String>[],
+    });
+    if (matches.isNotEmpty) {
+      blocks.add(<String, dynamic>{
+        'kind': 'bullets',
+        'title': needsClarification ? 'Options & Venue Preview' : 'Why This Matches',
+        'items': <Map<String, dynamic>>[
+          for (final m in matches.take(3))
+            <String, dynamic>{
+              'label': m.venue.name,
+              'badge': '${m.matchPercent}% match',
+              'detail':
+                  'Capacity ${m.venue.capacity} · Est. ${formatInrFromPaise(m.estimatedCostPaise)}'
+                  '${m.reasons.isNotEmpty ? ' · ${m.reasons.first}' : ''}',
+              'tone': m.matchPercent >= 80 ? 'green' : 'navy',
+            },
+        ],
+        'badges': const <String>[],
+      });
+      final top = matches.first;
+      blocks.add(<String, dynamic>{
+        'kind': 'actions',
+        'title': 'Recommended Actions',
+        'items': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'label': 'View ${top.redirectTarget.name}',
+            'route': top.redirectTarget.detailPath,
+            'tone': 'navy',
+          },
+          <String, dynamic>{
+            'label': 'Book ${top.redirectTarget.name}',
+            'route': top.redirectTarget.bookPath,
+            'tone': 'green',
+          },
+        ],
+        'badges': const <String>[],
+      });
+    }
+    return blocks;
+  }
+
   @override
   Future<Result<CustomiserAskResponseDto, AppFailure>> askConcierge(
-    String query,
-  ) async {
+    String query, {
+    List<Map<String, String>> history = const [],
+    String? confirmedIntent,
+  }) async {
     await _pause();
     final trimmed = query.trim();
+    final priorUserMsgs = history
+        .where((m) => (m['role'] ?? '').trim().toLowerCase() == 'user')
+        .map((m) => (m['content'] ?? '').trim())
+        .where((c) => c.isNotEmpty)
+        .toList(growable: false);
+    final combined = <String>[...priorUserMsgs, trimmed].join(' ').trim();
     final lower = trimmed.toLowerCase();
+    final combinedLower = combined.toLowerCase();
 
-    final guestMatch = RegExp(
-      r'\b(\d{2,4})\s*(?:guests?|people|attendees?|participants?|students?|seats?|seat|pax)?\b',
-    ).firstMatch(lower);
-    final parsedGuests = guestMatch != null ? int.tryParse(guestMatch.group(1)!) : null;
+    final guestRe = RegExp(
+      r'\b(\d{1,4})\s*(?:guests?|people|attendees?|participants?|players?|students?|seats?|seat|pax)?\b',
+    );
+    final guestMatch =
+        guestRe.firstMatch(lower) ?? guestRe.firstMatch(combinedLower);
+    final parsedGuests =
+        guestMatch != null ? int.tryParse(guestMatch.group(1)!) : null;
 
-    final budgetMatch = RegExp(r'(?:rs\.?|₹|inr)\s*([\d,]+)').firstMatch(lower);
+    final budgetRe = RegExp(r'(?:rs\.?|₹|inr)\s*([\d,]+)');
+    final budgetMatch =
+        budgetRe.firstMatch(lower) ?? budgetRe.firstMatch(combinedLower);
     final parsedBudgetPaise = budgetMatch != null
         ? (int.tryParse(budgetMatch.group(1)!.replaceAll(',', '')) ?? 0) * 100
         : null;
+
+    final hasDateOrDuration = RegExp(
+      r'\b(?:today|tomorrow|saturday|sunday|monday|tuesday|wednesday|thursday|friday|'
+      r'next\s+\w+|half[\s-]*day|full[\s-]*day|\d+\s*(?:hours?|hrs?)|'
+      r'\d{1,2}\s*(?:am|pm)|morning|afternoon|evening|\d{4}-\d{2}-\d{2})\b',
+    ).hasMatch(combinedLower);
+
+    final durationHours = combinedLower.contains('full day') ||
+            combinedLower.contains('full-day') ||
+            (confirmedIntent ?? '').toLowerCase().contains('full_day')
+        ? 8
+        : (combinedLower.contains('half day') ||
+                combinedLower.contains('half-day') ||
+                combinedLower.contains('morning') ||
+                combinedLower.contains('4 hour') ||
+                (confirmedIntent ?? '').toLowerCase().contains('half_day')
+            ? 4
+            : null);
 
     VenueDetailDto bySlug(String slug) => _venues.firstWhere(
           (v) => v.summary.slug == slug,
@@ -1535,6 +2755,9 @@ class FakeApi
           coverUrl: d.summary.coverMedia.cardUrl,
         );
 
+    final intentLower = (confirmedIntent ?? '').trim().toLowerCase();
+    final hasConfirmedIntent = intentLower.isNotEmpty;
+
     final isRulesQuestion = lower.contains('rule') ||
         lower.contains('footwear') ||
         lower.contains('shoe') ||
@@ -1543,28 +2766,47 @@ class FakeApi
         lower.contains('occupancy') ||
         lower.contains('policy');
 
-    final isIndoorStadiumQuery = lower.contains('indoor stadium') ||
-        lower.contains('badminton') ||
-        lower.contains('table tennis') ||
-        lower.contains('sport') ||
-        lower.contains('tournament') ||
-        lower.contains('court');
+    final sportsPattern = RegExp(
+      r'\b(?:indoor\s+stadium|indor\s+stadium|badminton|table\s+tennis|tt|'
+      'play|playing|game|games|sports?|tournament|match|matches|court|'
+      r'athletics?|indoor\s+games?)\b',
+    );
+    final mentionsIndoorStadiumOrSports =
+        sportsPattern.hasMatch(combinedLower);
 
-    final isSeminarQuery = lower.contains('cse') ||
-        lower.contains('csc') ||
-        lower.contains('seminar') ||
-        lower.contains('workshop') ||
-        lower.contains('tech') ||
-        lower.contains('120');
+    final isIndoorStadiumIntent = intentLower.contains('sports') ||
+        intentLower.contains('stadium');
+    final isSeminarIntent = intentLower.contains('seminar');
+    final isAuditoriumIntent = intentLower.contains('auditorium');
 
-    final isAuditoriumQuery = lower.contains('auditorium') ||
-        lower.contains('900') ||
-        lower.contains('stage lighting') ||
-        lower.contains('green room') ||
-        lower.contains('cultural') ||
-        (parsedGuests != null && parsedGuests >= 400);
+    final isIndoorStadiumQuery = isIndoorStadiumIntent ||
+        (!isSeminarIntent && !isAuditoriumIntent && mentionsIndoorStadiumOrSports);
 
-    if (isIndoorStadiumQuery && isRulesQuestion && !lower.contains('tournament')) {
+    final isSeminarQuery = isSeminarIntent ||
+        (!isIndoorStadiumQuery &&
+            !isAuditoriumIntent &&
+            (combinedLower.contains('cse') ||
+                combinedLower.contains('csc') ||
+                combinedLower.contains('seminar') ||
+                combinedLower.contains('workshop') ||
+                combinedLower.contains('tech') ||
+                combinedLower.contains('120')));
+
+    final isAuditoriumQuery = isAuditoriumIntent ||
+        (!isIndoorStadiumQuery &&
+            !isSeminarQuery &&
+            (combinedLower.contains('auditorium') ||
+                combinedLower.contains('900') ||
+                combinedLower.contains('stage lighting') ||
+                combinedLower.contains('green room') ||
+                combinedLower.contains('cultural') ||
+                (parsedGuests != null && parsedGuests >= 400)));
+
+    if (isIndoorStadiumQuery &&
+        isRulesQuestion &&
+        !combinedLower.contains('tournament') &&
+        !combinedLower.contains('play') &&
+        !combinedLower.contains('game')) {
       final stadium = bySlug('indoor-stadium');
       final match = CustomiserAskMatchDto(
         venue: stadium.summary,
@@ -1582,20 +2824,121 @@ class FakeApi
         prefillEventType: 'sports',
         prefillLayout: 'theatre',
       );
+      const answer =
+          'Here are the occupancy limits and campus rules for **Indoor Stadium**:\n'
+          '• **Occupancy limit:** Up to 800 total participants and gallery spectators.\n'
+          '• **Footwear policy:** Non-marking athletic footwear is strictly mandatory on the hardwood court surface.\n'
+          '• **Food & beverages:** No food, snacks, or open beverages are allowed on the playing court; refreshments must stay in the spectator concourse.\n'
+          '• **Operating hours:** Mon–Sat, 06:00 am to 08:00 pm IST (cleaning fee ₹1,800).';
       return Result.ok(
         CustomiserAskResponseDto(
-          answer:
-              'Here are the occupancy limits and campus rules for **Indoor Stadium**:\n'
-              '• **Occupancy limit:** Up to 800 total participants and gallery spectators.\n'
-              '• **Footwear policy:** Non-marking athletic footwear is strictly mandatory on the hardwood court surface.\n'
-              '• **Food & beverages:** No food, snacks, or open beverages are allowed on the playing court; refreshments must stay in the spectator concourse.\n'
-              '• **Operating hours:** Mon–Sat, 06:00 am to 08:00 pm IST (cleaning fee ₹1,800).',
+          answer: answer,
           matches: [match],
           redirectTargets: [match.redirectTarget],
           source: 'rules',
           extractedFields: const {'venue_slug': 'indoor-stadium'},
+          blocks: _buildConciergeBlocks(
+            summaryBody:
+                'Indoor Stadium holds up to 800 participants & spectators (Mon–Sat, 06:00 am–08:00 pm IST). Non-marking footwear is mandatory.',
+            matches: [match],
+            needsClarification: false,
+            clarifyingQuestions: const [],
+          ),
         ),
       );
+    }
+
+    final smallHeadcountTension = parsedGuests != null && parsedGuests <= 120;
+    final missingCoreDetails = parsedGuests == null || !hasDateOrDuration;
+    final shouldClarify = !hasConfirmedIntent &&
+        priorUserMsgs.isEmpty &&
+        !isRulesQuestion &&
+        (isIndoorStadiumQuery || isAuditoriumQuery) &&
+        (smallHeadcountTension || missingCoreDetails);
+
+    final clarifyingQuestions = <ClarifyingQuestionDto>[];
+    if (shouldClarify) {
+      final occLabel = parsedGuests ?? (isIndoorStadiumQuery ? 60 : 100);
+      if (isIndoorStadiumQuery) {
+        clarifyingQuestions.add(
+          ClarifyingQuestionDto(
+            id: 'activity_venue_setup',
+            question:
+                'How many participants & what activity setup should I lock in?',
+            options: [
+              ClarifyingOptionDto(
+                label:
+                    '~$occLabel players for Indoor Sports / Badminton -> Indoor Stadium',
+                queryAppend:
+                    'Indoor sports or badminton at Indoor Stadium for $occLabel players',
+                intent: 'sports_indoor_stadium',
+              ),
+              ClarifyingOptionDto(
+                label:
+                    '~$occLabel attendees for a Technical Seminar / Meeting -> CSC Seminar Hall/Department Seminar Hall',
+                queryAppend:
+                    'Technical seminar or meeting at CSC Seminar Hall for $occLabel attendees',
+                intent: 'seminar_hall',
+              ),
+              const ClarifyingOptionDto(
+                label: 'Keep open & add event date + hours',
+                queryAppend: 'next Saturday from 9am to 1pm (4 hours)',
+                intent: 'add_details',
+              ),
+            ],
+          ),
+        );
+      } else {
+        clarifyingQuestions.add(
+          ClarifyingQuestionDto(
+            id: 'activity_venue_setup',
+            question:
+                'How many participants & what activity setup should I lock in?',
+            options: [
+              ClarifyingOptionDto(
+                label:
+                    '~$occLabel guests for Stage / Cultural / Convocation -> Main Auditorium',
+                queryAppend:
+                    'Stage event at Main Auditorium for $occLabel guests',
+                intent: 'auditorium',
+              ),
+              ClarifyingOptionDto(
+                label:
+                    '~$occLabel attendees for a Technical Seminar / Meeting -> CSC Seminar Hall/Department Seminar Hall',
+                queryAppend:
+                    'Technical seminar or meeting at CSC Seminar Hall for $occLabel attendees',
+                intent: 'seminar_hall',
+              ),
+              const ClarifyingOptionDto(
+                label: 'Keep open & add event date + hours',
+                queryAppend: 'next Saturday from 9am to 1pm (4 hours)',
+                intent: 'add_details',
+              ),
+            ],
+          ),
+        );
+      }
+
+      if (!hasDateOrDuration) {
+        clarifyingQuestions.add(
+          const ClarifyingQuestionDto(
+            id: 'schedule_details',
+            question: 'What date and time window do you need?',
+            options: [
+              ClarifyingOptionDto(
+                label: 'Half-day morning (9:00 AM – 1:00 PM IST)',
+                queryAppend: 'next Saturday morning 9am to 1pm (4 hours)',
+                intent: 'schedule_half_day',
+              ),
+              ClarifyingOptionDto(
+                label: 'Full-day (9:00 AM – 5:00 PM IST)',
+                queryAppend: 'next Saturday full day 9am to 5pm (8 hours)',
+                intent: 'schedule_full_day',
+              ),
+            ],
+          ),
+        );
+      }
     }
 
     if (isIndoorStadiumQuery) {
@@ -1607,11 +2950,13 @@ class FakeApi
           venue: stadium.summary,
           matchPercent: 96,
           reasons: [
-            'Purpose-built championship hardwood indoor court ideal for badminton and table tennis.',
-            'Comfortably hosts $attendees participants plus up to 800 spectators.',
+            'Purpose-built championship hardwood indoor court ideal for badminton, table tennis, and indoor games.',
+            'Comfortably hosts $attendees players plus up to 800 spectators.',
             'Includes electronic scoreboard and tournament-grade overhead lighting.',
           ],
-          estimatedCostPaise: stadium.summary.halfDayRatePaise,
+          estimatedCostPaise: durationHours == 8
+              ? stadium.summary.fullDayRatePaise
+              : stadium.summary.halfDayRatePaise,
           rulesNote:
               'Non-marking athletic footwear mandatory on court surface. No food or open drinks on the court.',
           redirectTarget: redirectFor(stadium),
@@ -1627,62 +2972,88 @@ class FakeApi
             '60-seat instant-booking hall suitable for player briefings or indoor table-tennis side draws.',
           ],
           estimatedCostPaise: deptHall.summary.halfDayRatePaise,
-          rulesNote: 'Instant booking holds the slot for 15 minutes during checkout.',
+          rulesNote:
+              'Instant booking holds the slot for 15 minutes during checkout.',
           redirectTarget: redirectFor(deptHall),
           prefillAttendees: attendees.clamp(1, 60),
           prefillEventType: 'sports',
           prefillLayout: 'classroom',
         ),
       ];
-      return Result.ok(
-        CustomiserAskResponseDto(
-          answer:
-              'For an indoor badminton or table tennis tournament with **$attendees participants**, **Indoor Stadium** is the best campus fit:\n'
+      final summaryText = shouldClarify
+          ? 'Your request for $attendees participants could match Indoor Stadium for sports/playing or a seminar hall. Please confirm your setup and schedule below.'
+          : 'Indoor Stadium is the top campus fit for indoor sports/playing with $attendees participants.';
+      final answer = shouldClarify
+          ? '### Confirmation needed\n'
+              'Your request for **$attendees people** could match multiple venue setups. '
+              'Please confirm your activity type and schedule before locking in the final venue:\n\n'
+              '1. **Indoor Stadium** (96% match · Capacity 800 · Est. ${formatInrFromPaise(matches.first.estimatedCostPaise)})\n'
+              '2. **Department Seminar Hall** (72% match · Capacity 60 · Est. ${formatInrFromPaise(matches[1].estimatedCostPaise)})'
+          : 'For indoor games or sports with **$attendees participants**, **Indoor Stadium** is the best campus fit:\n'
               '• **Court & equipment fit:** Hardwood indoor courts with tournament lighting and an electronic scoreboard.\n'
               '• **Capacity:** Handles $attendees active players easily with gallery seating for up to 800 spectators.\n'
-              '• **Important rule:** All players must wear non-marking athletic footwear on the court surface.',
+              '• **Important rule:** All players must wear non-marking athletic footwear on the court surface.';
+      return Result.ok(
+        CustomiserAskResponseDto(
+          answer: answer,
           matches: matches,
           redirectTargets: matches.map((m) => m.redirectTarget).toList(),
           source: 'rules',
           extractedFields: {
             'event_type': 'sports',
             'occupancy': attendees,
+            if (durationHours != null) 'duration_hours': durationHours,
           },
+          needsClarification: shouldClarify,
+          clarifyingQuestions: clarifyingQuestions,
+          blocks: _buildConciergeBlocks(
+            summaryBody: summaryText,
+            matches: matches,
+            needsClarification: shouldClarify,
+            clarifyingQuestions: clarifyingQuestions,
+          ),
         ),
       );
     }
 
     if (isSeminarQuery) {
+      final preferDept = intentLower.contains('dept') ||
+          (parsedGuests != null && parsedGuests <= 60 && !combinedLower.contains('csc') && !combinedLower.contains('cse'));
       final csc = bySlug('csc-seminar-hall');
       final dept = bySlug('department-seminar-hall');
-      final attendees = parsedGuests ?? 120;
+      final primary = preferDept ? dept : csc;
+      final secondary = preferDept ? csc : dept;
+      final attendees = parsedGuests ?? (preferDept ? 60 : 120);
       final matches = [
         CustomiserAskMatchDto(
-          venue: csc.summary,
+          venue: primary.summary,
           matchPercent: 97,
-          reasons: const [
-            'Exact 120-seat AC tiered seminar hall in the Computer Science Block.',
-            'Equipped with dual 4K laser projection and Gigabit campus Wi-Fi for tech workshops.',
-            'Half-day rental ₹8,000 · Full-day ₹14,500 (before GST & cleaning fee).',
+          reasons: [
+            '${primary.summary.capacity}-seat AC seminar hall at ${primary.summary.campusLocation}.',
+            'Equipped with projection, podium mic, and campus Wi-Fi for technical workshops.',
+            'Half-day rental ${formatInrFromPaise(primary.summary.halfDayRatePaise)} · Full-day ${formatInrFromPaise(primary.summary.fullDayRatePaise)}.',
           ],
-          estimatedCostPaise: csc.summary.halfDayRatePaise,
-          rulesNote: 'Technical AV setup check is available 45 minutes prior to start time.',
-          redirectTarget: redirectFor(csc),
+          estimatedCostPaise: durationHours == 8
+              ? primary.summary.fullDayRatePaise
+              : primary.summary.halfDayRatePaise,
+          rulesNote:
+              'Technical AV setup check is available 45 minutes prior to start time.',
+          redirectTarget: redirectFor(primary),
           suggestedAddonIds: const ['addon-wireless-mic', 'addon-podium'],
-          prefillAttendees: attendees.clamp(1, 120),
+          prefillAttendees: attendees.clamp(1, primary.summary.capacity),
           prefillEventType: 'workshop',
           prefillLayout: 'classroom',
         ),
         CustomiserAskMatchDto(
-          venue: dept.summary,
-          matchPercent: 81,
-          reasons: const [
-            '60-seat AC seminar hall with instant booking if your workshop cohort is smaller.',
+          venue: secondary.summary,
+          matchPercent: 84,
+          reasons: [
+            '${secondary.summary.capacity}-seat AC seminar hall (${secondary.summary.bookingMode.wireValue} booking).',
           ],
-          estimatedCostPaise: dept.summary.halfDayRatePaise,
-          rulesNote: 'Instant bookings hold the slot for 15 minutes during payment.',
-          redirectTarget: redirectFor(dept),
-          prefillAttendees: attendees.clamp(1, 60),
+          estimatedCostPaise: secondary.summary.halfDayRatePaise,
+          rulesNote: secondary.rules.isNotEmpty ? secondary.rules.first : null,
+          redirectTarget: redirectFor(secondary),
+          prefillAttendees: attendees.clamp(1, secondary.summary.capacity),
           prefillEventType: 'workshop',
           prefillLayout: 'classroom',
         ),
@@ -1690,17 +3061,25 @@ class FakeApi
       return Result.ok(
         CustomiserAskResponseDto(
           answer:
-              '**CSC Seminar Hall** directly matches your tech workshop brief:\n'
-              '• **Capacity & comfort:** 120 tiered seats with central air conditioning.\n'
-              '• **AV & connectivity:** Dual 4K laser projectors, podium mic system, and Gigabit campus Wi-Fi.\n'
-              '• **Pricing:** Half-day base rate ₹8,000 or full-day ₹14,500 (+ ₹800 cleaning fee & GST).',
+              '**${primary.summary.name}** directly matches your tech workshop or seminar brief:\n'
+              '• **Capacity & comfort:** ${primary.summary.capacity} seats with central air conditioning.\n'
+              '• **AV & connectivity:** High-lumen projection, podium mic system, and Gigabit campus Wi-Fi.\n'
+              '• **Pricing:** Half-day base rate ${formatInrFromPaise(primary.summary.halfDayRatePaise)} or full-day ${formatInrFromPaise(primary.summary.fullDayRatePaise)}.',
           matches: matches,
           redirectTargets: matches.map((m) => m.redirectTarget).toList(),
           source: 'rules',
           extractedFields: {
             'event_type': 'workshop',
             'occupancy': attendees,
+            if (durationHours != null) 'duration_hours': durationHours,
           },
+          blocks: _buildConciergeBlocks(
+            summaryBody:
+                '${primary.summary.name} (${primary.summary.capacity} seats) is the strongest match for $attendees attendees.',
+            matches: matches,
+            needsClarification: false,
+            clarifyingQuestions: const [],
+          ),
         ),
       );
     }
@@ -1715,26 +3094,33 @@ class FakeApi
         venue: aud.summary,
         matchPercent: withinBudget ? 95 : 88,
         reasons: [
-          '1,000-seat flagship hall comfortably accommodates $attendees students.',
+          '1,000-seat flagship hall comfortably accommodates $attendees guests.',
           'Includes full proscenium stage, stage lighting, line-array sound, and 2 backstage green rooms.',
           'Half-day rental ₹30,000 fits well under a ₹50,000 ceiling; full-day base is ₹52,000.',
         ],
-        estimatedCostPaise: aud.summary.halfDayRatePaise,
+        estimatedCostPaise: durationHours == 8
+            ? aud.summary.fullDayRatePaise
+            : aud.summary.halfDayRatePaise,
         rulesNote:
             'Events over 500 guests require Principal approval. No food inside tiered seating; external AV rigs must be inspected 2 hours prior.',
         redirectTarget: redirectFor(aud),
-        suggestedAddonIds: const ['addon-wireless-mic', 'addon-spotlight'],
+        suggestedAddonIds: const ['addon-wireless-mic', 'addon-lighting'],
         prefillAttendees: attendees.clamp(1, 1000),
         prefillEventType: 'cultural',
         prefillLayout: 'theatre',
       );
+      final summaryText = shouldClarify
+          ? 'Main Auditorium fits up to 1,000 guests; please confirm whether you need a stage event or a smaller seminar hall and your schedule.'
+          : 'Main Auditorium (1,000 seats) is the top campus match for $attendees guests with stage lighting and green rooms.';
       return Result.ok(
         CustomiserAskResponseDto(
-          answer:
-              '**Main Auditorium** is the ideal campus venue for **$attendees students** with stage lighting and green rooms:\n'
-              '• **Seating & stage:** 1,000-seat acoustic auditorium with full proscenium stage and 2 backstage green rooms.\n'
-              '• **Budget guidance:** Half-day rental is ₹30,000 (+ ₹2,000 cleaning & GST, under ₹50,000); full-day base rental is ₹52,000.\n'
-              '• **Approval & rules:** Attendance above 500 triggers Principal review; no food or open drinks inside the tiered seating.',
+          answer: shouldClarify
+              ? '### Confirmation needed\n'
+                  'Your request for **$attendees guests** could match **Main Auditorium** or a smaller seminar hall. Confirm your activity setup and schedule below.'
+              : '**Main Auditorium** is the ideal campus venue for **$attendees students** with stage lighting and green rooms:\n'
+                  '• **Seating & stage:** 1,000-seat acoustic auditorium with full proscenium stage and 2 backstage green rooms.\n'
+                  '• **Budget guidance:** Half-day rental is ₹30,000 (+ ₹2,000 cleaning & GST, under ₹50,000); full-day base rental is ₹52,000.\n'
+                  '• **Approval & rules:** Attendance above 500 triggers Principal review; no food or open drinks inside the tiered seating.',
           matches: [match],
           redirectTargets: [match.redirectTarget],
           source: 'rules',
@@ -1742,16 +3128,27 @@ class FakeApi
             'event_type': 'cultural',
             'occupancy': attendees,
             if (parsedBudgetPaise != null) 'budget_paise': parsedBudgetPaise,
+            if (durationHours != null) 'duration_hours': durationHours,
           },
+          needsClarification: shouldClarify,
+          clarifyingQuestions: clarifyingQuestions,
+          blocks: _buildConciergeBlocks(
+            summaryBody: summaryText,
+            matches: [match],
+            needsClarification: shouldClarify,
+            clarifyingQuestions: clarifyingQuestions,
+          ),
         ),
       );
     }
 
     // General smart fallback across seeded venues
     final attendees = parsedGuests ?? 100;
-    final candidates = _venues.where((v) => v.summary.capacity >= attendees).toList();
+    final candidates =
+        _venues.where((v) => v.summary.capacity >= attendees).toList();
     final ordered = candidates.isNotEmpty
-        ? (candidates..sort((a, b) => a.summary.capacity.compareTo(b.summary.capacity)))
+        ? (candidates
+          ..sort((a, b) => a.summary.capacity.compareTo(b.summary.capacity)))
         : _venues;
     final top = ordered.take(2).toList();
     final matches = [
@@ -1763,7 +3160,9 @@ class FakeApi
             'Fits up to ${top[i].summary.capacity} guests at ${top[i].summary.campusLocation}.',
             'Operating hours: ${top[i].operatingHoursLabel}.',
           ],
-          estimatedCostPaise: top[i].summary.halfDayRatePaise,
+          estimatedCostPaise: durationHours == 8
+              ? top[i].summary.fullDayRatePaise
+              : top[i].summary.halfDayRatePaise,
           rulesNote: top[i].rules.isNotEmpty ? top[i].rules.join(' ') : null,
           redirectTarget: redirectFor(top[i]),
           prefillAttendees: attendees.clamp(1, top[i].summary.capacity),
@@ -1782,6 +3181,13 @@ class FakeApi
         redirectTargets: matches.map((m) => m.redirectTarget).toList(),
         source: 'rules',
         extractedFields: {'occupancy': attendees},
+        blocks: _buildConciergeBlocks(
+          summaryBody:
+              '${top.first.summary.name} (${top.first.summary.capacity} seats) is the top campus match for ~$attendees guests.',
+          matches: matches,
+          needsClarification: false,
+          clarifyingQuestions: const [],
+        ),
       ),
     );
   }
@@ -2115,7 +3521,7 @@ class FakeApi
     Map<String, dynamic>? extra,
   }) async {
     await _pause();
-    _currentProfile = UserProfileDto(
+    final updatedProfile = UserProfileDto(
       id: _currentProfile.id,
       name: name ?? _currentProfile.name,
       email: email ?? _currentProfile.email,
@@ -2135,7 +3541,22 @@ class FakeApi
       isVerified: _currentProfile.isVerified,
       extra: extra ?? _currentProfile.extra,
     );
-    return Result.ok(_currentProfile);
+    _renterProfiles[_currentRenterId] = updatedProfile;
+    _renterUsers[_currentRenterId] = AuthUserDto(
+      id: _currentRenter.id,
+      name: updatedProfile.name,
+      email: updatedProfile.email,
+      phone: updatedProfile.phone,
+      roleType: _currentRenter.roleType,
+      renterType: updatedProfile.renterType,
+      isVerified: updatedProfile.isVerified,
+      locale: updatedProfile.locale,
+      organisationName: updatedProfile.organisationName,
+      profession: updatedProfile.profession,
+      gstin: updatedProfile.gstin,
+      billingStateCode: updatedProfile.billingStateCode,
+    );
+    return Result.ok(updatedProfile);
   }
 
   @override

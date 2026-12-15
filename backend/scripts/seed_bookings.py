@@ -21,7 +21,7 @@ from app.core.enums import (
     ReviewStatus,
     StaffRoleName,
 )
-from app.core.models.auth import User
+from app.core.models.auth import Profile, User
 from app.core.models.bookings import Approval, Block, Booking, BookingAddon, BookingEvent
 from app.core.models.content import CallbackRequest, Review
 from app.core.models.payments import (
@@ -35,6 +35,7 @@ from app.core.models.payments import (
 from app.core.models.venues import Addon, ApprovalPolicy, RateCard, Venue, VenueAddon
 from app.core.money import amount_in_words_inr
 from app.core.time import IST, build_pg_tstzrange, ensure_utc, financial_year_label, to_ist, utc_now
+from app.modules.bookings.pricing_bridge import derive_booking_ai_summary_and_keyword
 from app.modules.pricing.calculator import (
     AddonPricingInput,
     RateCardInput,
@@ -84,6 +85,12 @@ async def run_seed_bookings(db: AsyncSession) -> dict[str, int]:
 
     org_renter = users["renter.org@example.com"]
     ind_renter = users["renter.person@example.com"]
+    cse_renter = users.get("renter.cse@example.com", org_renter)
+    sports_renter = users.get("renter.sports@example.com", org_renter)
+    club_renter = users.get("renter.club@example.com", org_renter)
+    profiles_by_uid = {
+        p.user_id: p for p in (await db.execute(select(Profile))).scalars().all()
+    }
     principal_user = users["principal@sjbit.edu.in"]
     admin_user = principal_user
     finance_user = users["finance@sjbit.edu.in"]
@@ -189,12 +196,13 @@ async def run_seed_bookings(db: AsyncSession) -> dict[str, int]:
         {
             "seed_key": "demo-completed-auditorium",
             "venue": venues["main-auditorium"],
-            "user": org_renter,
+            "user": club_renter,
             "renter_cat": RenterCategory.EXTERNAL_ORGANISATION,
             "slot": _ist_slot(-14, 9, 15),
             "status": BookingStatus.COMPLETED.value,
             "attendees": 750,
             "title": "Bengaluru Civic Leadership Conclave",
+            "purpose": "Civic leadership keynote summit with municipal planners and educators",
             "event_type": "conference",
             "addons": [("chairs", 25), ("wireless-mic", 2)],
             "needs_principal": True,
@@ -211,6 +219,7 @@ async def run_seed_bookings(db: AsyncSession) -> dict[str, int]:
             "status": BookingStatus.COMPLETED.value,
             "attendees": 95,
             "title": "Kengeri Architectural Design Showcase",
+            "purpose": "Curated architectural studio jury and regional design exhibition",
             "event_type": "exhibition",
             "addons": [("tables", 10), ("projector", 1)],
             "needs_principal": False,
@@ -221,12 +230,13 @@ async def run_seed_bookings(db: AsyncSession) -> dict[str, int]:
         {
             "seed_key": "demo-confirmed-future-dept",
             "venue": venues["dept-seminar-hall"],
-            "user": ind_renter,
-            "renter_cat": RenterCategory.EXTERNAL_INDIVIDUAL,
+            "user": cse_renter,
+            "renter_cat": RenterCategory.EXTERNAL_ORGANISATION,
             "slot": _ist_slot(4, 10, 13),
             "status": BookingStatus.CONFIRMED.value,
             "attendees": 45,
             "title": "Embedded Systems Alumni Masterclass",
+            "purpose": "Hands-on firmware & edge IoT mentoring session by CSE alumni",
             "event_type": "seminar",
             "addons": [("wireless-mic", 1)],
             "needs_principal": False,
@@ -235,12 +245,13 @@ async def run_seed_bookings(db: AsyncSession) -> dict[str, int]:
         {
             "seed_key": "demo-confirmed-past-boardroom",
             "venue": venues["board-room"],
-            "user": org_renter,
+            "user": club_renter,
             "renter_cat": RenterCategory.EXTERNAL_ORGANISATION,
             "slot": _ist_slot(-4, 14, 17),
             "status": BookingStatus.CONFIRMED.value,
             "attendees": 18,
             "title": "Rotary Quarterly Executive Board Review",
+            "purpose": "Quarterly Rotary district community grants and CSR review meeting",
             "event_type": "meeting",
             "addons": [],
             "needs_principal": False,
@@ -255,6 +266,7 @@ async def run_seed_bookings(db: AsyncSession) -> dict[str, int]:
             "status": BookingStatus.REQUESTED.value,
             "attendees": 850,
             "title": "South India Inter-Collegiate Robotics Finals",
+            "purpose": "Inter-collegiate autonomous robotics finals with 42 engineering teams",
             "event_type": "conference",
             "addons": [("chairs", 40), ("live-stream", 6), ("stage-extension", 1)],
             "needs_principal": True,
@@ -263,12 +275,13 @@ async def run_seed_bookings(db: AsyncSession) -> dict[str, int]:
         {
             "seed_key": "demo-under-review-csc",
             "venue": venues["csc-seminar-hall"],
-            "user": org_renter,
+            "user": cse_renter,
             "renter_cat": RenterCategory.EXTERNAL_ORGANISATION,
             "slot": _ist_slot(6, 10, 16),
             "status": BookingStatus.UNDER_REVIEW.value,
             "attendees": 110,
             "title": "Cloud Native Developer Workshop",
+            "purpose": "Full-day Kubernetes and cloud-native observability lab for developers",
             "event_type": "seminar",
             "addons": [("wireless-mic", 2), ("registration-desk", 1)],
             "needs_principal": False,
@@ -276,12 +289,13 @@ async def run_seed_bookings(db: AsyncSession) -> dict[str, int]:
         {
             "seed_key": "demo-needs-changes-gallery",
             "venue": venues["sjbit-gallery"],
-            "user": org_renter,
-            "renter_cat": RenterCategory.EXTERNAL_ORGANISATION,
+            "user": ind_renter,
+            "renter_cat": RenterCategory.EXTERNAL_INDIVIDUAL,
             "slot": _ist_slot(10, 10, 15),
             "status": BookingStatus.NEEDS_CHANGES.value,
             "attendees": 120,
             "title": "Regional Handloom & Craft Exhibition",
+            "purpose": "Artisan handloom showcase featuring Karnataka weaving collectives",
             "event_type": "exhibition",
             "addons": [("tables", 15)],
             "needs_principal": False,
@@ -289,12 +303,13 @@ async def run_seed_bookings(db: AsyncSession) -> dict[str, int]:
         {
             "seed_key": "demo-approved-pay-now-stadium",
             "venue": venues["indoor-stadium"],
-            "user": org_renter,
+            "user": sports_renter,
             "renter_cat": RenterCategory.EXTERNAL_ORGANISATION,
             "slot": _ist_slot(12, 8, 18),
             "status": BookingStatus.APPROVED.value,
             "attendees": 600,
             "title": "Bengaluru District Badminton Open",
+            "purpose": "District-level inter-club badminton championship across 4 courts",
             "event_type": "sports",
             "addons": [("speakers", 2), ("registration-desk", 2)],
             "needs_principal": True,
@@ -309,6 +324,7 @@ async def run_seed_bookings(db: AsyncSession) -> dict[str, int]:
             "status": BookingStatus.PAYMENT_PENDING.value,
             "attendees": 16,
             "title": "Startup Advisory Strategy Session",
+            "purpose": "Seed-stage founder mentorship and quarterly roadmap review",
             "event_type": "meeting",
             "addons": [("projector", 1)],
             "needs_principal": False,
@@ -317,12 +333,13 @@ async def run_seed_bookings(db: AsyncSession) -> dict[str, int]:
         {
             "seed_key": "demo-draft-dept",
             "venue": venues["dept-seminar-hall"],
-            "user": org_renter,
+            "user": cse_renter,
             "renter_cat": RenterCategory.EXTERNAL_ORGANISATION,
             "slot": _ist_slot(15, 14, 18),
             "status": BookingStatus.DRAFT.value,
             "attendees": 50,
             "title": "Healthcare AI Round Table (Draft)",
+            "purpose": "Clinical diagnostics AI faculty and industry research roundtable",
             "event_type": "seminar",
             "addons": [("podium", 1)],
             "needs_principal": False,
@@ -336,6 +353,7 @@ async def run_seed_bookings(db: AsyncSession) -> dict[str, int]:
             "status": BookingStatus.REJECTED.value,
             "attendees": 700,
             "title": "Commercial Concert Night",
+            "purpose": "Evening ticketed music performance with external sound rig",
             "event_type": "cultural",
             "addons": [],
             "needs_principal": True,
@@ -343,12 +361,13 @@ async def run_seed_bookings(db: AsyncSession) -> dict[str, int]:
         {
             "seed_key": "demo-expired-csc",
             "venue": venues["csc-seminar-hall"],
-            "user": ind_renter,
-            "renter_cat": RenterCategory.EXTERNAL_INDIVIDUAL,
+            "user": org_renter,
+            "renter_cat": RenterCategory.EXTERNAL_ORGANISATION,
             "slot": _ist_slot(-6, 10, 14),
             "status": BookingStatus.EXPIRED.value,
             "attendees": 80,
             "title": "Unpaid Hackathon Briefing",
+            "purpose": "24-hour IEEE student hackathon orientation and problem briefing",
             "event_type": "seminar",
             "addons": [],
             "needs_principal": False,
@@ -356,12 +375,13 @@ async def run_seed_bookings(db: AsyncSession) -> dict[str, int]:
         {
             "seed_key": "demo-cancelled-with-refund",
             "venue": venues["sjbit-gallery"],
-            "user": org_renter,
-            "renter_cat": RenterCategory.EXTERNAL_ORGANISATION,
+            "user": ind_renter,
+            "renter_cat": RenterCategory.EXTERNAL_INDIVIDUAL,
             "slot": _ist_slot(16, 10, 16),
             "status": BookingStatus.CANCELLED.value,
             "attendees": 100,
             "title": "Annual Alumni Photography Salon",
+            "purpose": "Curated alumni documentary photography exhibition and talk",
             "event_type": "exhibition",
             "addons": [("tables", 8)],
             "needs_principal": False,
@@ -381,6 +401,23 @@ async def run_seed_bookings(db: AsyncSession) -> dict[str, int]:
         submitted_at = sc.get("submitted_at_override") or (
             None if sc["status"] == BookingStatus.DRAFT.value else now - timedelta(hours=12)
         )
+        sc_prof = profiles_by_uid.get(sc["user"].id)
+        sc_org = (sc_prof.organisation if sc_prof and sc_prof.organisation else None) or sc["user"].name
+        raw_ed = {
+            "seed_key": sc["seed_key"],
+            "title": sc["title"],
+            "event_type": sc["event_type"],
+            "purpose": sc.get("purpose") or f"Institutional community event: {sc['title']}",
+            "organisation": sc_org,
+        }
+        ai_summary, ai_keyword = derive_booking_ai_summary_and_keyword(
+            raw_ed,
+            venue_name=venue.name,
+            attendees=sc["attendees"],
+            organisation=sc_org,
+        )
+        raw_ed["ai_summary"] = ai_summary
+        raw_ed["ai_keyword"] = ai_keyword
 
         booking = Booking(
             user_id=sc["user"].id,
@@ -394,12 +431,7 @@ async def run_seed_bookings(db: AsyncSession) -> dict[str, int]:
             version=1,
             price_snapshot=snap,
             total_paise=total_paise,
-            event_details={
-                "seed_key": sc["seed_key"],
-                "title": sc["title"],
-                "event_type": sc["event_type"],
-                "purpose": f"Institutional community event: {sc['title']}",
-            },
+            event_details=raw_ed,
             attendees=sc["attendees"],
             approval_policy_snapshot=(
                 {

@@ -61,6 +61,13 @@ class StaffConsoleShell extends ConsumerWidget {
         ),
       if (auth.hasPermission(PermissionCode.bookingsView)) ...[
         CommandPaletteItem(
+          title: 'Principal AI Advisor',
+          category: 'Workspace',
+          subtitle: '/assistant',
+          icon: AppIcons.customise,
+          onSelected: () => onNavigate('/assistant'),
+        ),
+        CommandPaletteItem(
           title: 'Mobile quick view',
           category: 'Workspace',
           subtitle: StaffConsoleRoutes.mobile,
@@ -179,6 +186,13 @@ class StaffConsoleShell extends ConsumerWidget {
                     .read(staffRealtimeControllerProvider.notifier)
                     .reconnect(),
               ),
+              if (auth.hasPermission(PermissionCode.bookingsView)) ...[
+                SizedBox(width: context.space.xs),
+                _AiAdvisorChip(
+                  compact: context.isCompact,
+                  onPressed: () => onNavigate('/assistant'),
+                ),
+              ],
               SizedBox(width: context.space.xs),
               _NotificationBellButton(
                 unreadCount: unreadCount,
@@ -372,6 +386,56 @@ class _StaffAutoRefreshHostState extends ConsumerState<_StaffAutoRefreshHost>
         },
       );
     return widget.child;
+  }
+}
+
+class _AiAdvisorChip extends StatelessWidget {
+  const _AiAdvisorChip({
+    required this.compact,
+    required this.onPressed,
+  });
+
+  final bool compact;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final r = context.radii;
+    final t = context.text;
+    final s = context.space;
+
+    return Tooltip(
+      message: 'Principal AI Advisor',
+      child: InkWell(
+        key: const ValueKey('staff-ai-advisor-btn'),
+        onTap: onPressed,
+        borderRadius: r.fullBorder,
+        child: Container(
+          height: 32,
+          padding: EdgeInsets.symmetric(horizontal: compact ? s.xs : s.sm),
+          decoration: SjbSaffronHeaderTokens.navyChipDecoration(r.fullBorder),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const AppIcon(
+                AppIcons.customise,
+                size: 14,
+                color: SjbSaffronHeaderTokens.marigold,
+              ),
+              if (!compact) ...[
+                SizedBox(width: s.xxs),
+                Text(
+                  'AI Advisor',
+                  style: t.caption.semibold.withColor(
+                    SjbSaffronHeaderTokens.cream,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 

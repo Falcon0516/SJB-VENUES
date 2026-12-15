@@ -227,6 +227,7 @@ def _venue_searchable_corpus(cand: VenueCandidateData) -> str:
         cand.venue.name,
         cand.venue.slug.replace("-", " "),
         cand.category or "",
+        cand.venue.department_code or "",
         cand.venue.location_text,
         " ".join(cand.tags),
         cand.description or strip_html_text(cand.venue.description),
@@ -242,12 +243,46 @@ def _is_sports_venue(cand: VenueCandidateData, corpus: str) -> bool:
     cat = (cand.category or "").lower()
     if cat in {"sports", "arena", "stadium"}:
         return True
-    sports_markers = {"sports", "arena", "stadium", "court", "hardwood", "changing-rooms", "changing_rooms"}
+    sports_markers = {"sports", "arena", "stadium", "court", "hardwood", "changing-rooms", "changing_rooms", "indoor_games"}
     tag_set = {t.lower() for t in cand.tags}
     fac_set = {s.lower() for s in cand.facility_slugs}
     if tag_set & sports_markers or fac_set & sports_markers:
         return True
-    return any(tok in corpus for tok in ("hardwood court", "indoor multipurpose arena", "sports meet", "bleachers"))
+    return any(
+        tok in corpus
+        for tok in (
+            "hardwood court",
+            "indoor multipurpose arena",
+            "sports meet",
+            "bleachers",
+            "badminton",
+            "table tennis",
+            "indoor stadium",
+        )
+    )
+
+
+def _matches_preferred_venue(venue: Venue, preferred_lower: set[str]) -> bool:
+    if not preferred_lower:
+        return False
+    name_l = venue.name.strip().lower()
+    slug_l = venue.slug.strip().lower()
+    dept_l = (venue.department_code or "").strip().lower()
+    if name_l in preferred_lower or slug_l in preferred_lower:
+        return True
+    if dept_l and dept_l in preferred_lower:
+        return True
+    if any("ise" in p for p in preferred_lower) and (
+        dept_l == "ise" or "ise" in name_l or "information science" in name_l
+    ):
+        return True
+    if any(tok in p for p in preferred_lower for tok in ("csc", "cse")) and (
+        dept_l in {"csc", "cse"} or "csc" in name_l or "cse" in name_l
+    ):
+        return True
+    return any("department" in p or "dept" in p for p in preferred_lower) and (
+        "department" in name_l or "dept" in slug_l or dept_l in {"dept", "department"}
+    )
 
 
 def compute_activity_suitability(
@@ -764,8 +799,15 @@ def score_candidates(
 
         # Deterministic score components
         cap_score = compute_capacity_fit(venue.capacity, attendees if attendees > 0 else None)
-        if is_sports_query and attendees > 0 and venue.capacity >= attendees and _is_sports_venue(cand, _venue_searchable_corpus(cand)):
-            cap_score = max(0.80, cap_score)
+        corpus = _venue_searchable_corpus(cand)
+        is_sports_cand = _is_sports_venue(cand, corpus)
+        is_preferred_venue = _matches_preferred_venue(venue, preferred_lower)
+        wants_indoor_stadium = any("stadium" in p for p in preferred_lower)
+        if (
+            (is_sports_query and is_sports_cand)
+            or (is_preferred_venue and (is_sports_cand or wants_indoor_stadium))
+        ) and (attendees <= 0 or venue.capacity >= attendees):
+            cap_score = max(0.85, cap_score)
 
         bud_score = compute_budget_fit(estimate.estimated_cost_paise, budget_paise)
         avail_score = compute_availability_fit(
@@ -784,7 +826,6 @@ def score_candidates(
             event_type=event_type,
             activity_keywords=activity_keywords,
         )
-        is_preferred_venue = venue.name.strip().lower() in preferred_lower
 
         weighted_base = (
             norm_w["capacity"] * cap_score
@@ -893,6 +934,7 @@ def score_candidates(
             "activity_reasons": activity_reasons,
             "rules_note": cand.rules_text or None,
             "is_preferred_venue": is_preferred_venue,
+            "is_sports_venue": is_sports_cand,
         }
 
         prefill = BookingPrefill(
@@ -961,6 +1003,7 @@ def score_candidates(
     results.sort(
         key=lambda r: (
             bool(r.reasons_facts.get("is_preferred_venue")),
+            bool(is_sports_query and r.reasons_facts.get("is_sports_venue")),
             r.match_percent,
             -r.estimated_cost_paise,
         ),

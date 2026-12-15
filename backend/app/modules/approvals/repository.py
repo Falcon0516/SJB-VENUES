@@ -239,6 +239,12 @@ async def query_staff_bookings(
                 Venue.name.ilike(pattern),
                 Profile.organisation.ilike(pattern),
                 func.coalesce(Booking.event_details["title"].astext, "").ilike(pattern),
+                func.coalesce(Booking.event_details["event_name"].astext, "").ilike(pattern),
+                func.coalesce(Booking.event_details["organisation"].astext, "").ilike(pattern),
+                func.coalesce(Booking.event_details["billing_name"].astext, "").ilike(pattern),
+                func.coalesce(Booking.event_details["ai_keyword"].astext, "").ilike(pattern),
+                func.coalesce(Booking.event_details["ai_summary"].astext, "").ilike(pattern),
+                func.coalesce(Booking.event_details["purpose"].astext, "").ilike(pattern),
             )
         )
 

@@ -13,6 +13,7 @@ export 'brand/heritage_reveal.dart';
 export 'brand/heritage_sheet.dart';
 export 'brand/saffron_header_theme.dart';
 // Components
+export 'components/ai_structured_response.dart';
 export 'components/buttons.dart';
 export 'components/cards.dart';
 export 'components/chips.dart';

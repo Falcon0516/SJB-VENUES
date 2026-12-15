@@ -225,13 +225,49 @@ class HodVenueContactUpdate(BaseModel):
     hod_email: str | None = Field(default=None, max_length=200)
 
 
+class DepartmentHodContactRead(BaseModel):
+    department_code: str
+    label: str
+    hod_name: str | None = None
+    hod_phone: str | None = None
+    hod_email: str | None = None
+
+
+class DepartmentHodContactUpdate(BaseModel):
+    department_code: str = Field(min_length=1, max_length=40)
+    label: str | None = Field(default=None, max_length=120)
+    hod_name: str | None = Field(default=None, max_length=120)
+    hod_phone: str | None = Field(default=None, max_length=32)
+    hod_email: str | None = Field(default=None, max_length=200)
+
+
+class SmsRoutingSummaryRead(BaseModel):
+    scope: str
+    venue_id: uuid.UUID | None = None
+    venue_slug: str | None = None
+    venue_name: str
+    classification: str
+    department_code: str | None = None
+    principal_phones: list[str] = Field(default_factory=list)
+    management_phones: list[str] = Field(default_factory=list)
+    hod_phones: list[str] = Field(default_factory=list)
+    recipients_description: str
+
+
 class HodDirectoryResponse(BaseModel):
     venues: list[HodVenueContactRead]
     principal_phone: str | None = None
     admin_office_phone: str | None = None
+    principal_phones: list[str] = Field(default_factory=list)
+    management_phones: list[str] = Field(default_factory=list)
+    department_hods: list[DepartmentHodContactRead] = Field(default_factory=list)
+    routing_summary: list[SmsRoutingSummaryRead] = Field(default_factory=list)
 
 
 class HodDirectoryUpdateRequest(BaseModel):
     venues: list[HodVenueContactUpdate] = Field(default_factory=list)
     principal_phone: str | None = Field(default=None, max_length=32)
     admin_office_phone: str | None = Field(default=None, max_length=32)
+    principal_phones: list[str] | None = Field(default=None, max_length=20)
+    management_phones: list[str] | None = Field(default=None, max_length=20)
+    department_hods: list[DepartmentHodContactUpdate] = Field(default_factory=list)

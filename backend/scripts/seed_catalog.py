@@ -761,21 +761,68 @@ async def seed_coordinator_and_profile_updates(db: AsyncSession) -> None:
         )
         await db.flush()
 
-    # Ensure demo org renter has sample GSTIN & Rotary Club details for invoice demo
-    org_renter = (
-        await db.execute(select(User).where(User.email == "renter.org@example.com"))
-    ).scalar_one_or_none()
-    if org_renter is not None:
-        prof = (
-            await db.execute(select(Profile).where(Profile.user_id == org_renter.id))
+    # Ensure all 5 demo renter profiles have distinct realistic organisations, professions, GSTINs, and addresses
+    demo_profile_defaults: dict[str, dict[str, str | None]] = {
+        "renter.org@example.com": {
+            "organisation": "SJBIT IEEE Student Branch",
+            "profession": "Chair, Student Chapter",
+            "gstin": "29AAACI4321F1Z2",
+            "billing_address": "IEEE Student Chapter Office, Academic Block A, Kengeri, Bengaluru 560060",
+        },
+        "renter.person@example.com": {
+            "organisation": "Kengeri Fine Arts Collective",
+            "profession": "Event Curator",
+            "gstin": None,
+            "billing_address": "No. 42, 4th Main, Kengeri Satellite Town, Bengaluru 560060",
+        },
+        "renter.cse@example.com": {
+            "organisation": "CSE Research & Dev Forum",
+            "profession": "Faculty Convener",
+            "gstin": "29AAACS5521B1Z9",
+            "billing_address": "Dept. of Computer Science & Engineering, SJBIT Campus, Bengaluru 560060",
+        },
+        "renter.sports@example.com": {
+            "organisation": "Bengaluru District Sports Academy",
+            "profession": "Tournament Director",
+            "gstin": "29AABCB8821D1Z4",
+            "billing_address": "No. 14, Sports Complex Road, Rajarajeshwari Nagar, Bengaluru 560098",
+        },
+        "renter.club@example.com": {
+            "organisation": "Rotary Club of Kengeri",
+            "profession": "Programme Convenor",
+            "gstin": "29AABCR1234F1Z5",
+            "billing_address": "No. 18, Mysore Road, Kengeri Satellite Town, Bengaluru 560060",
+        },
+    }
+    for email, meta in demo_profile_defaults.items():
+        renter_user = (
+            await db.execute(select(User).where(User.email == email))
         ).scalar_one_or_none()
-        if prof is not None and not prof.gstin:
-            prof.organisation = "Rotary Club of Kengeri"
-            prof.gstin = "29AABCR1234F1Z5"
+        if renter_user is None:
+            continue
+        prof = (
+            await db.execute(select(Profile).where(Profile.user_id == renter_user.id))
+        ).scalar_one_or_none()
+        if prof is None:
+            prof = Profile(user_id=renter_user.id)
+            db.add(prof)
+        is_legacy_org_stamp = email == "renter.org@example.com" and (
+            prof.organisation in {"Rotary Club of Kengeri", "Karnataka Tech Association"}
+            or prof.gstin == "29AABCR1234F1Z5"
+        )
+        if is_legacy_org_stamp or not prof.organisation:
+            prof.organisation = meta["organisation"]
+        if is_legacy_org_stamp or not prof.profession:
+            prof.profession = meta["profession"]
+        if (is_legacy_org_stamp or not prof.gstin) and meta["gstin"] is not None:
+            prof.gstin = meta["gstin"]
+        if is_legacy_org_stamp or not prof.billing_address:
+            prof.billing_address = meta["billing_address"]
+        if not prof.billing_state_code:
             prof.billing_state_code = "29"
+        if not prof.billing_state_name:
             prof.billing_state_name = "Karnataka"
-            prof.billing_address = "No. 18, Mysore Road, Kengeri Satellite Town, Bengaluru 560060"
-            await db.flush()
+    await db.flush()
 
 
 async def seed_facilities_and_addons(
