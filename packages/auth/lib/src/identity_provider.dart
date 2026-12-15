@@ -1,6 +1,7 @@
 import 'package:api_client/api_client.dart';
 import 'package:core/core.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:google_sign_in/google_sign_in.dart';
 
 export 'package:google_sign_in/google_sign_in.dart'
@@ -61,10 +62,11 @@ class PluginGoogleOAuthSignInClient implements GoogleOAuthSignInClient {
   static bool _hasInitialized = false;
 
   Future<void> _ensureInitialized(String clientId) async {
+    final trimmed = clientId.trim();
     if (_initFuture == null) {
       final future = GoogleSignIn.instance.initialize(
-        clientId: kIsWeb ? clientId : null,
-        serverClientId: kIsWeb ? null : clientId,
+        clientId: kIsWeb ? trimmed : null,
+        serverClientId: kIsWeb ? null : trimmed,
       );
       _initFuture = future;
       try {
@@ -255,20 +257,15 @@ class GoogleOAuthIdentityProvider implements IdentityProvider {
         name: name ?? tokens.displayName,
       );
     } on GoogleSignInException catch (exc) {
-      final message = switch (exc.code) {
-        GoogleSignInExceptionCode.canceled => 'Google sign-in was cancelled.',
-        GoogleSignInExceptionCode.clientConfigurationError =>
-          'Google OAuth Client ID is invalid or not authorized for this origin/app.',
-        GoogleSignInExceptionCode.uiUnavailable =>
-          'Allow the Google sign-in popup in your browser and try again.',
-        _ => exc.description ?? 'Unable to complete Google sign-in.',
-      };
+      return Result.err(_mapGoogleSignInException(exc));
+    } on PlatformException catch (exc) {
+      final detail = exc.message?.trim();
       return Result.err(
-        exc.code == GoogleSignInExceptionCode.canceled ||
-                exc.code == GoogleSignInExceptionCode.clientConfigurationError ||
-                exc.code == GoogleSignInExceptionCode.uiUnavailable
-            ? ValidationFailure(message: message)
-            : UnauthenticatedFailure(message: message),
+        UnauthenticatedFailure(
+          message: detail != null && detail.isNotEmpty
+              ? 'Google sign-in failed (${exc.code}): $detail'
+              : 'Google sign-in could not be completed. Please try again.',
+        ),
       );
     } catch (_) {
       return const Result.err(
@@ -277,6 +274,72 @@ class GoogleOAuthIdentityProvider implements IdentityProvider {
         ),
       );
     }
+  }
+
+  /// Maps SDK-level [GoogleSignInException] failures, separating genuine user
+  /// dismissals from Android Play Services / OAuth SHA-1 configuration errors.
+  AppFailure _mapGoogleSignInException(GoogleSignInException exc) {
+    final desc = exc.description?.trim() ?? '';
+    final details = exc.details?.toString().trim() ?? '';
+    final rawDiag = desc.isNotEmpty ? desc : details;
+    final lower = '$desc $details'.toLowerCase();
+
+    final isCooldown =
+        lower.contains('28436') || lower.contains('temporarily blocked');
+    if (isCooldown) {
+      return const ValidationFailure(
+        message:
+            'Google sign-in prompt was temporarily blocked by Google Play Services on this device. Clear Play Services cache or wait briefly, or use email/phone sign-in.',
+      );
+    }
+
+    final isConfigIssue = lower.contains('28444') ||
+        lower.contains('developer') ||
+        lower.contains('sha-1') ||
+        lower.contains('sha1') ||
+        lower.contains('10:') ||
+        lower.contains('16:') ||
+        lower.contains('12500') ||
+        lower.contains('no credential') ||
+        lower.contains('cannot find') ||
+        lower.contains('reauth') ||
+        lower.contains('configured') ||
+        lower.contains('configuration');
+
+    if (exc.code == GoogleSignInExceptionCode.canceled && !isConfigIssue) {
+      return const ValidationFailure(message: 'Google sign-in was cancelled.');
+    }
+
+    if (exc.code == GoogleSignInExceptionCode.clientConfigurationError ||
+        (isConfigIssue &&
+            (exc.code == GoogleSignInExceptionCode.canceled ||
+                exc.code == GoogleSignInExceptionCode.unknownError))) {
+      final suffix = rawDiag.isNotEmpty ? ' ($rawDiag)' : '';
+      return ValidationFailure(
+        message:
+            "Android Google Sign-In failed OAuth verification. Ensure an Android OAuth Client ID for edu.sjbit.venuehub.venue_booking_app with this APK's SHA-1 fingerprint exists in Google Cloud Console$suffix.",
+      );
+    }
+
+    return switch (exc.code) {
+      GoogleSignInExceptionCode.providerConfigurationError =>
+        ValidationFailure(
+          message:
+              'Google Play Services Credential Manager is unavailable or outdated on this device${rawDiag.isNotEmpty ? ' ($rawDiag)' : ''}. Update Google Play Services or sign in with email/phone.',
+        ),
+      GoogleSignInExceptionCode.uiUnavailable => const ValidationFailure(
+          message:
+              'Allow the Google sign-in prompt or popup and try again.',
+        ),
+      GoogleSignInExceptionCode.interrupted => const UnauthenticatedFailure(
+          message: 'Google sign-in was interrupted. Please try again.',
+        ),
+      _ => UnauthenticatedFailure(
+          message: desc.isNotEmpty
+              ? desc
+              : 'Unable to complete Google sign-in.',
+        ),
+    };
   }
 
   @override

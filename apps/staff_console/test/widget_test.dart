@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:staff_console/app.dart';
 import 'package:staff_console/bootstrap/app_bootstrap.dart';
+import 'package:staff_console/features/auth_staff/presentation/staff_login_screen.dart';
 import 'package:staff_console/features/dashboard/presentation/staff_dashboard_screen.dart';
 import 'package:staff_console/features/shell/presentation/staff_navigation.dart';
 import 'package:staff_console/features/shell/presentation/staff_shell.dart';
@@ -203,5 +204,78 @@ void main() {
     await tester.drag(mobileBodyFinder, const Offset(0, 280));
     await tester.pumpAndSettle();
     expect(tester.getTopLeft(mobileBodyFinder).dy, greaterThanOrEqualTo(52));
+  });
+
+  testWidgets(
+      'StaffLoginScreen laptop header spans end-to-end and card centers in right pane',
+      (tester) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final container = ProviderContainer(
+      overrides: [
+        staffSharedPreferencesProvider.overrideWithValue(prefs),
+        tokenStorageProvider.overrideWithValue(MemoryTokenStorage()),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: AppTheme.light(isDesktop: true),
+          home: const StaffLoginScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    final medallions = find.byType(HeritageMedallion);
+    expect(medallions, findsNWidgets(4));
+    final xs = [
+      for (var i = 0; i < 4; i++) tester.getRect(medallions.at(i)),
+    ];
+    final minLeft = xs.map((r) => r.left).reduce((a, b) => a < b ? a : b);
+    final maxRight = xs.map((r) => r.right).reduce((a, b) => a > b ? a : b);
+    expect(minLeft, lessThan(48));
+    expect(maxRight, greaterThan(1392));
+
+    // Confirm Staff sign-in card is centered horizontally & vertically in right pane (flex 6 of 11).
+    final cardTitleRect = tester.getRect(find.text('Staff sign in'));
+    final cardRect = tester.getRect(
+      find
+          .ancestor(
+            of: find.text('Staff sign in'),
+            matching: find.byType(ConstrainedBox),
+          )
+          .first,
+    );
+    const rightPaneLeft = 1440.0 * (5 / 11);
+    final leftGap = cardRect.left - rightPaneLeft;
+    final rightGap = 1440.0 - cardRect.right;
+    expect(leftGap, closeTo(rightGap, 2.0));
+    expect(cardTitleRect.top, greaterThan(maxRight * 0 + 100));
+
+    // Verify compact mobile renders cleanly with zero overflow.
+    tester.view.physicalSize = const Size(390, 844);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const StaffLoginScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
   });
 }

@@ -243,6 +243,27 @@ jobs:
           (cd apps/venue_booking_app && flutter gen-l10n)
           (cd apps/staff_console && flutter gen-l10n)
 
+      - name: Configure deterministic Android release signing (optional secret)
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [[ -n "${KEYSTORE_B64}" && -n "${KEYSTORE_PASS}" && -n "${KEY_ALIAS}" ]]; then
+            KEYSTORE_FILE="${{ runner.temp }}/sjb-release.jks"
+            printf '%s' "${KEYSTORE_B64}" | tr -d '[:space:]' | base64 --decode > "${KEYSTORE_FILE}"
+            {
+              echo "ANDROID_KEYSTORE_PATH=${KEYSTORE_FILE}"
+              echo "ANDROID_KEYSTORE_PASSWORD=${KEYSTORE_PASS}"
+              echo "ANDROID_KEY_ALIAS=${KEY_ALIAS}"
+              echo "ANDROID_KEY_PASSWORD=${KEY_PASS:-${KEYSTORE_PASS}}"
+            } >> "${GITHUB_ENV}"
+            echo "Release keystore configured for deterministic APK SHA-1."
+          else
+            echo "::warning::ANDROID_KEYSTORE_BASE64 secret not set; falling back to ephemeral debug keystore (Google Sign-In SHA-1 will change every build)."
+          fi
+
       - name: Build Renter APKs (ARM64 + ARM32)
         working-directory: apps/venue_booking_app
         run: |
@@ -274,6 +295,10 @@ jobs:
           cp apps/venue_booking_app/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk dist-apks/sjb-venue-booking-arm32.apk
           cp apps/staff_console/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk dist-apks/sjb-staff-console-arm64.apk
           cp apps/staff_console/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk dist-apks/sjb-staff-console-arm32.apk
+          if command -v keytool >/dev/null 2>&1; then
+            echo "=== Renter APK signing certificate (register SHA-1 for edu.sjbit.venuehub.venue_booking_app in Google Cloud Console) ==="
+            keytool -printcert -jarfile dist-apks/sjb-venue-booking-arm64.apk | grep -E "SHA1:|SHA256:" || true
+          fi
           python3 - << 'PYEOF'
           import json
           from datetime import datetime, timezone

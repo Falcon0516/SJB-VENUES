@@ -2,6 +2,7 @@ import 'package:api_client/api_client.dart';
 import 'package:auth/auth.dart';
 import 'package:core/core.dart';
 import 'package:design_system/design_system.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:staff_console/features/shell/data/staff_console_repository.dart';
@@ -419,7 +420,7 @@ class _StaffLoginScreenState extends ConsumerState<StaffLoginScreen> {
               children: [
                 const HeritageBannerArtwork(),
                 SizedBox(
-                  height: isMedium ? 210 : 148,
+                  height: isMedium ? 210 : 180,
                   child: const _StaffLoginArchitecturalPanel(bannerMode: true),
                 ),
                 Center(
@@ -440,10 +441,7 @@ class _StaffLoginScreenState extends ConsumerState<StaffLoginScreen> {
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const HeritageBannerArtwork(
-            maxWidth: 680,
-            padding: EdgeInsets.symmetric(horizontal: 24, vertical: 8),
-          ),
+          const _StaffLoginFullWidthHeader(),
           Expanded(
             child: Row(
               children: [
@@ -457,7 +455,7 @@ class _StaffLoginScreenState extends ConsumerState<StaffLoginScreen> {
                     child: SingleChildScrollView(
                       padding: EdgeInsets.symmetric(
                         horizontal: s.xl,
-                        vertical: s.md,
+                        vertical: s.lg,
                       ),
                       child: formWidget,
                     ),
@@ -728,6 +726,9 @@ class _StaffLoginArchitecturalPanelState
   }
 
   Future<void> _initVideo() async {
+    // Avoid unclipped HTML5 <video> PlatformView bleeding outside its bounds
+    // on Flutter Web; the high-resolution stone atrium poster still renders.
+    if (kIsWeb) return;
     try {
       final controller = VideoPlayerController.asset(
         'assets/videos/staff_login_timeline_loop.mp4',
@@ -762,82 +763,227 @@ class _StaffLoginArchitecturalPanelState
         ? AppDecorAssets.atriumDawnPortrait.fullImage()
         : AppDecorAssets.atriumDawnLandscape.fullImage();
 
-    return DecoratedBox(
-      decoration: const BoxDecoration(gradient: AppColors.gradIndigoNight),
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          Opacity(
-            opacity: 0.48,
-            child: Image(
-              image: backdropAsset,
-              fit: BoxFit.cover,
-              errorBuilder: (_, __, ___) => Image(
-                image: AppDecorAssets.stoneWallNavy.cardImage(),
+    return ClipRect(
+      child: DecoratedBox(
+        decoration: const BoxDecoration(gradient: AppColors.gradIndigoNight),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Opacity(
+              opacity: 0.48,
+              child: Image(
+                image: backdropAsset,
                 fit: BoxFit.cover,
-              ),
-            ),
-          ),
-          if (_videoReady && !reduceMotion && _controller != null)
-            IgnorePointer(
-              child: Opacity(
-                opacity: 0.35,
-                child: FittedBox(
+                errorBuilder: (_, __, ___) => Image(
+                  image: AppDecorAssets.stoneWallNavy.cardImage(),
                   fit: BoxFit.cover,
-                  child: SizedBox(
-                    width: _controller!.value.size.width > 0
-                        ? _controller!.value.size.width
-                        : 1280,
-                    height: _controller!.value.size.height > 0
-                        ? _controller!.value.size.height
-                        : 720,
-                    child: VideoPlayer(_controller!),
-                  ),
                 ),
               ),
             ),
-          const DecoratedBox(
-            decoration: BoxDecoration(gradient: AppColors.gradScrimWarmDark),
-          ),
-          CustomPaint(
-            painter: _HairlineTimeGridPainter(
-              lineColor: c.lineOnDark.withValues(alpha: 0.32),
-            ),
-          ),
-          Padding(
-            padding: EdgeInsets.all(widget.bannerMode ? s.lg : s.xxl),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const BrandWordmark(
-                  onDark: true,
-                  showMark: true,
-                  animateRule: true,
-                ),
-                const Spacer(),
-                if (!widget.bannerMode) ...[
-                  Text(
-                    '“Light of the Sacred Self”',
-                    style: t.brandInvocation.withColor(c.saffron300),
+            if (!kIsWeb && _videoReady && !reduceMotion && _controller != null)
+              IgnorePointer(
+                child: Opacity(
+                  opacity: 0.35,
+                  child: FittedBox(
+                    fit: BoxFit.cover,
+                    child: SizedBox(
+                      width: _controller!.value.size.width > 0
+                          ? _controller!.value.size.width
+                          : 1280,
+                      height: _controller!.value.size.height > 0
+                          ? _controller!.value.size.height
+                          : 720,
+                      child: VideoPlayer(_controller!),
+                    ),
                   ),
-                  SizedBox(height: s.sm),
-                  const DrawRule(),
-                  SizedBox(height: s.md),
-                ],
-                Text(
-                  'SJB Institute of Technology',
-                  style: (widget.bannerMode ? t.h3 : t.h2).withColor(c.onNavy),
                 ),
-                SizedBox(height: s.xxs),
-                Text(
-                  'Staff Console · Kengeri, Bengaluru',
-                  style: (widget.bannerMode ? t.caption : t.body)
-                      .withColor(c.onNavyMuted),
-                ),
-              ],
+              ),
+            const DecoratedBox(
+              decoration: BoxDecoration(gradient: AppColors.gradScrimWarmDark),
             ),
+            CustomPaint(
+              painter: _HairlineTimeGridPainter(
+                lineColor: c.lineOnDark.withValues(alpha: 0.32),
+              ),
+            ),
+            Padding(
+              padding: widget.bannerMode
+                  ? EdgeInsets.symmetric(horizontal: s.lg, vertical: s.md)
+                  : EdgeInsets.all(s.xxl),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const BrandWordmark(
+                    onDark: true,
+                    showMark: true,
+                    animateRule: true,
+                  ),
+                  const Spacer(),
+                  if (!widget.bannerMode) ...[
+                    Text(
+                      '“Light of the Sacred Self”',
+                      style: t.brandInvocation.withColor(c.saffron300),
+                    ),
+                    SizedBox(height: s.sm),
+                    const DrawRule(),
+                    SizedBox(height: s.md),
+                  ],
+                  Text(
+                    'SJB Institute of Technology',
+                    style: (widget.bannerMode ? t.h3 : t.h2).withColor(c.onNavy),
+                  ),
+                  SizedBox(height: s.xxs),
+                  Text(
+                    'Staff Console · Kengeri, Bengaluru',
+                    style: (widget.bannerMode ? t.caption : t.body)
+                        .withColor(c.onNavyMuted),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Full-width institutional header bar for laptop Staff Sign-In viewports,
+/// extending the 2+2 medallion columns cleanly from the left edge to the
+/// right edge in the same compact vertical band height.
+class _StaffLoginFullWidthHeader extends StatelessWidget {
+  const _StaffLoginFullWidthHeader();
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final content = HeritageContent.of(context);
+    final bandColor =
+        dark ? AppColors.heritageSurfaceDark : AppColors.heritageSurfaceLight;
+    final hairlineColor = dark ? c.lineOnDark : c.line;
+
+    final leftTop = content.slots[0];
+    final leftBottom = content.slots[1];
+    final rightTop = content.slots[2];
+    final rightBottom = content.emblem;
+
+    Widget medallion(HeritageSlot slot) => HeritageMedallion(
+          image: slot.toImageProvider(),
+          semanticLabel: slot.semanticLabel,
+          size: 48,
+          isEmblem: slot.isEmblem,
+          svgAssetPath: slot.isSvg ? slot.resolvedFile : null,
+          package: slot.package,
+          idleRotate: false,
+        );
+
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: bandColor,
+          border: Border(bottom: BorderSide(color: hairlineColor)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 10),
+          child: Row(
+            children: [
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  medallion(leftTop),
+                  const SizedBox(height: 8),
+                  medallion(leftBottom),
+                ],
+              ),
+              const SizedBox(width: 24),
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '|| Jai Sri Gurudev ||',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontFamily: AppTypography.serifFontFamily,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: dark ? c.saffron300 : const Color(0xFF9B1C1C),
+                        height: 1.2,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Sri Adichunchanagiri Shikshana Trust \u00AE',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontFamily: AppTypography.serifFontFamily,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: dark ? c.onNavy : const Color(0xFF1D1B18),
+                        height: 1.2,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'SJB INSTITUTE OF TECHNOLOGY',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontFamily: AppTypography.serifFontFamily,
+                        fontSize: 23,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.6,
+                        color: dark
+                            ? SjbSaffronHeaderTokens.cream
+                            : const Color(0xFF0B1FA8),
+                        height: 1.15,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Kengeri, Bengaluru - 560 060',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontFamily: AppTypography.serifFontFamily,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: dark ? c.onNavyMuted : const Color(0xFF2D2A26),
+                        height: 1.2,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 420),
+                      child: Container(
+                        height: 1.2,
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: <Color>[
+                              Colors.transparent,
+                              (dark ? c.saffron400 : const Color(0xFFE87A24))
+                                  .withValues(alpha: 0.75),
+                              Colors.transparent,
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 24),
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  medallion(rightTop),
+                  const SizedBox(height: 8),
+                  medallion(rightBottom),
+                ],
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }

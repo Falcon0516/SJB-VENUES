@@ -253,5 +253,79 @@ void main() {
       expect(res.isErr, isTrue);
       expect(res.errorOrNull?.message, 'Google sign-in was cancelled.');
     });
+
+    test('surfaces Play Services SHA-1 / OAuth config diagnostics instead of cancelled when error [28444] occurs',
+        () async {
+      final repo = FakeApi();
+      final fakeGoogle = _FakeGoogleClient(
+        (_) async => throw const GoogleSignInException(
+          code: GoogleSignInExceptionCode.canceled,
+          description: '[28444] Developer console is not set up correctly.',
+        ),
+      );
+      const liveEnv = AppEnv(
+        apiBaseUrl: 'http://127.0.0.1:8000/api/v1',
+        environment: AppEnvMode.production,
+        authMode: AuthMode.firebase,
+        useFakeApi: false,
+        googleOauthClientId: 'prod-web-client.apps.googleusercontent.com',
+      );
+      final identity = GoogleOAuthIdentityProvider(
+        authRepository: repo,
+        env: liveEnv,
+        signInClient: fakeGoogle,
+      );
+
+      final res = await identity.signInWithGoogle(emailHint: 'unused@example.com');
+      expect(res.isErr, isTrue);
+      expect(
+        res.errorOrNull?.message,
+        contains('edu.sjbit.venuehub.venue_booking_app'),
+      );
+      expect(res.errorOrNull?.message, contains('SHA-1'));
+    });
+
+    test('surfaces Play Services cooldown and provider configuration errors clearly',
+        () async {
+      final repo = FakeApi();
+      const liveEnv = AppEnv(
+        apiBaseUrl: 'http://127.0.0.1:8000/api/v1',
+        environment: AppEnvMode.production,
+        authMode: AuthMode.firebase,
+        useFakeApi: false,
+        googleOauthClientId: 'prod-web-client.apps.googleusercontent.com',
+      );
+
+      final cooldownIdentity = GoogleOAuthIdentityProvider(
+        authRepository: repo,
+        env: liveEnv,
+        signInClient: _FakeGoogleClient(
+          (_) async => throw const GoogleSignInException(
+            code: GoogleSignInExceptionCode.canceled,
+            description:
+                '[28436] Caller has been temporarily blocked due to too many canceled sign-in prompts.',
+          ),
+        ),
+      );
+      final cooldownRes =
+          await cooldownIdentity.signInWithGoogle(emailHint: 'unused@example.com');
+      expect(cooldownRes.isErr, isTrue);
+      expect(cooldownRes.errorOrNull?.message, contains('temporarily blocked'));
+
+      final providerIdentity = GoogleOAuthIdentityProvider(
+        authRepository: repo,
+        env: liveEnv,
+        signInClient: _FakeGoogleClient(
+          (_) async => throw const GoogleSignInException(
+            code: GoogleSignInExceptionCode.providerConfigurationError,
+            description: 'Credential provider unavailable',
+          ),
+        ),
+      );
+      final providerRes =
+          await providerIdentity.signInWithGoogle(emailHint: 'unused@example.com');
+      expect(providerRes.isErr, isTrue);
+      expect(providerRes.errorOrNull?.message, contains('Credential Manager'));
+    });
   });
 }
