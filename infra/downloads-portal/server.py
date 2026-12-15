@@ -211,7 +211,7 @@ def _fetch_github_status() -> dict[str, Any]:
                     "publish_job_status": pub_job.get("status") if pub_job else None,
                     "publish_job_conclusion": pub_job.get("conclusion") if pub_job else None,
                 }
-                if run.get("status") in ("queued", "in_progress"):
+                if run.get("status") in ("queued", "in_progress", "waiting", "pending"):
                     result["pending_spawn"] = False
                 break
     except Exception as exc:
@@ -297,7 +297,7 @@ class DownloadsHandler(BaseHTTPRequestHandler):
         gh = _fetch_github_status()
         active = gh.get("latest_apk_run")
         if gh.get("pending_spawn") or (
-            active and active.get("status") in ("queued", "in_progress")
+            active and active.get("status") in ("queued", "in_progress", "waiting", "pending")
         ):
             self._send_json(
                 HTTPStatus.CONFLICT,

@@ -190,7 +190,7 @@ jobs:
       !failure() && !cancelled() &&
       needs.build-web.result == 'success'
     runs-on: [self-hosted, sjb-vps]
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - name: Download Web bundles
         uses: actions/download-artifact@v4
@@ -294,6 +294,7 @@ jobs:
         with:
           name: sjb-android-apks
           path: dist-apks/*
+          compression-level: 0
           retention-days: 7
 
   publish-apks:
@@ -303,17 +304,95 @@ jobs:
       !failure() && !cancelled() &&
       needs.build-apks.result == 'success'
     runs-on: [self-hosted, sjb-vps]
-    timeout-minutes: 10
+    timeout-minutes: 45
     steps:
-      - name: Download APKs
-        uses: actions/download-artifact@v4
-        with:
-          name: sjb-android-apks
-          path: ${{ runner.temp }}/sjb-android-apks
+      - name: Download APKs (parallel chunks for large bundles)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          DEST="${{ runner.temp }}/sjb-android-apks"
+          rm -rf "$DEST" /tmp/sjb-apks-dl.zip
+          mkdir -p "$DEST"
+
+          python3 - << 'PYEOF'
+          import concurrent.futures, json, os, urllib.error, urllib.request, zipfile
+
+          token = os.environ["GH_TOKEN"]
+          repo = os.environ["GITHUB_REPOSITORY"]
+          run_id = os.environ["RUN_ID"]
+          dest = os.path.join(os.environ["RUNNER_TEMP"], "sjb-android-apks")
+          zip_path = "/tmp/sjb-apks-dl.zip"
+
+          req = urllib.request.Request(
+              f"https://api.github.com/repos/{repo}/actions/runs/{run_id}/artifacts",
+              headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json", "User-Agent": "sjb-ci"},
+          )
+          with urllib.request.urlopen(req, timeout=30) as r:
+              artifacts = json.loads(r.read().decode("utf-8")).get("artifacts", [])
+          art = next(a for a in artifacts if a["name"] == "sjb-android-apks")
+          dl_api = art["archive_download_url"]
+
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  return None
+
+          opener = urllib.request.build_opener(NoRedirect())
+          try:
+              opener.open(urllib.request.Request(dl_api, headers={"Authorization": f"Bearer {token}", "User-Agent": "sjb-ci"}), timeout=30)
+              raise RuntimeError("Expected redirect for artifact download")
+          except urllib.error.HTTPError as e:
+              if e.code not in (301, 302, 303, 307, 308):
+                  raise
+              signed_url = e.headers["Location"]
+
+          with urllib.request.urlopen(urllib.request.Request(signed_url, method="HEAD"), timeout=30) as hr:
+              total = int(hr.headers["Content-Length"])
+              accept_ranges = hr.headers.get("Accept-Ranges", "")
+
+          print(f"Downloading artifact {art['id']} ({total / (1024*1024):.1f} MB, Accept-Ranges={accept_ranges})...")
+          if "bytes" in accept_ranges.lower() and total > 16 * 1024 * 1024:
+              workers = 8
+              chunk = 16 * 1024 * 1024
+              ranges = [(s, min(s + chunk - 1, total - 1)) for s in range(0, total, chunk)]
+              with open(zip_path, "wb") as f:
+                  f.truncate(total)
+
+              def fetch_range(rng):
+                  s, e = rng
+                  for attempt in range(3):
+                      try:
+                          r = urllib.request.Request(signed_url, headers={"Range": f"bytes={s}-{e}"})
+                          with urllib.request.urlopen(r, timeout=300) as resp:
+                              return s, resp.read()
+                      except Exception:
+                          if attempt == 2:
+                              raise
+
+              with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
+                  for offset, data in ex.map(fetch_range, ranges):
+                      with open(zip_path, "r+b") as f:
+                          f.seek(offset)
+                          f.write(data)
+          else:
+              with urllib.request.urlopen(signed_url, timeout=1800) as resp, open(zip_path, "wb") as f:
+                  while True:
+                      buf = resp.read(1024 * 1024)
+                      if not buf:
+                          break
+                      f.write(buf)
+
+          with zipfile.ZipFile(zip_path, "r") as zf:
+              zf.extractall(dest)
+          os.remove(zip_path)
+          print("Extracted:", os.listdir(dest))
+          PYEOF
 
       - name: Publish to /downloads/
         run: |
           set -euo pipefail
           mkdir -p "$VPS_APP_DIR/www/downloads"
+          cp -f "$VPS_APP_DIR/infra/downloads-portal/index.html" "$VPS_APP_DIR/www/downloads/index.html"
           rsync -a "${{ runner.temp }}/sjb-android-apks/" "$VPS_APP_DIR/www/downloads/"
           rm -rf "${{ runner.temp }}/sjb-android-apks"

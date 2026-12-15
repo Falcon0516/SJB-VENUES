@@ -423,33 +423,41 @@
         repoMeta.innerHTML = metaParts.join("");
 
         const run = data.latest_apk_run;
-        const isRunning = Boolean(data.pending_spawn || (run && (run.status === "queued" || run.status === "in_progress")));
+        const activeStatuses = ["queued", "in_progress", "waiting", "pending"];
+        const isRunning = Boolean(data.pending_spawn || (run && activeStatuses.includes(run.status)));
 
         buildBtn.disabled = isRunning;
         buildBtn.textContent = isRunning ? "Building APKs..." : "Build Latest APKs";
 
         if (isRunning) {
           lastWasRunning = true;
-          const stepText = data.pending_spawn
+          let stepText = data.pending_spawn
             ? "Dispatching GitHub Actions build..."
             : (run?.active_step || `Status: ${run?.status || "queued"}`);
+          if (run?.publish_job_status === "in_progress") {
+            stepText = "Syncing compiled APKs to VPS /downloads/...";
+          }
           const link = run?.html_url
             ? ` · <a class="inline" href="${escapeHtml(run.html_url)}" target="_blank" rel="noopener">View build logs</a>`
             : "";
-          showBanner("running", `<span class="spinner"></span> <strong>APK build in progress</strong> (${escapeHtml(stepText)})${link}. Page updates automatically when ready (~5–7 min).`);
+          showBanner("running", `<span class="spinner"></span> <strong>APK build in progress</strong> (${escapeHtml(stepText)})${link}. Page updates automatically when ready.`);
           schedulePoll(8000);
           return;
         }
 
+        const latestBuildFailed = run && run.conclusion && run.conclusion !== "success" && (!builtSha || run.created_at > (data.manifest?.built_at || ""));
+
         if (lastWasRunning && run && run.conclusion === "success") {
           lastWasRunning = false;
           showBanner("success", `<strong>Latest ARM64 &amp; ARM32 APKs are ready!</strong> Built from <code>${escapeHtml(run.head_sha)}</code>. You can download them below.`);
-        } else if (run && run.conclusion && run.conclusion !== "success" && lastWasRunning) {
+        } else if (latestBuildFailed) {
           lastWasRunning = false;
           const link = run.html_url ? ` <a class="inline" href="${escapeHtml(run.html_url)}" target="_blank" rel="noopener">Inspect logs</a>` : "";
-          showBanner("error", `Last APK build finished with <strong>${escapeHtml(run.conclusion)}</strong>.${link}`);
+          showBanner("error", `Latest APK build (${escapeHtml(run.head_sha)}) finished with <strong>${escapeHtml(run.conclusion)}</strong>.${link}`);
         } else if (data.error) {
           showBanner("error", `Status note: ${escapeHtml(data.error)}`);
+        } else {
+          hideBanner();
         }
 
         schedulePoll(30000);
