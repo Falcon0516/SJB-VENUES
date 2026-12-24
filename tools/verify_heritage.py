@@ -5,7 +5,7 @@ import json, sys, pathlib
 require_final = "--require-final" in sys.argv
 root = pathlib.Path(__file__).resolve().parent.parent / "packages" / "design_system" / "assets" / "heritage"
 cfg = json.loads((root / "heritage.json").read_text(encoding="utf-8"))
-EXPECT = ["heritage_1", "heritage_2", "heritage_3", "college_emblem"]
+EXPECT = ["heritage_1", "heritage_2", "heritage_3", "college_emblem", "silver_jubilee_25"]
 fail = 0
 try:
     from PIL import Image
@@ -14,7 +14,8 @@ except ImportError:
 
 if cfg["order"] != EXPECT:
     print("FAIL order must be", EXPECT, "got", cfg["order"]); fail = 1
-ids = [s["id"] for s in cfg["slots"]] + [cfg["emblem"]["id"]]
+extras = [cfg["emblem"]] + ([cfg["silver_jubilee"]] if "silver_jubilee" in cfg else [])
+ids = [s["id"] for s in cfg["slots"]] + [e["id"] for e in extras]
 if ids != EXPECT:
     print("FAIL slot order mismatch", ids); fail = 1
 
@@ -41,7 +42,7 @@ for bp in ("desktop", "mobile"):
 
 # ---- medallions ----
 print("-- medallions")
-items = cfg["slots"] + [cfg["emblem"]]
+items = cfg["slots"] + extras
 final_ready = True
 for it in items:
     fin, prov = root / it["final_file"], root / it["file"]
@@ -54,7 +55,7 @@ for it in items:
     if Image and path.suffix.lower() in (".png", ".webp", ".jpg"):
         w, h = Image.open(path).size
         msg += f" {w}x{h}"
-        if kind == "FINAL" and it["id"] != "college_emblem" and min(w, h) < 1200:
+        if kind == "FINAL" and it["id"] not in ("college_emblem", "silver_jubilee_25") and min(w, h) < 1200:
             print("FAIL", it["id"], "final portrait must be >= 1200 px"); fail = 1
     print(msg)
 names_ok = True
