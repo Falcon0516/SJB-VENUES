@@ -1416,7 +1416,7 @@ class _FakeSuperAdminStore {
     _audit = const [
       AuditLogItem(
         id: 'aud-1',
-        actorLabel: 'Dr. Puttaraju K.',
+        actorLabel: 'Dr. Mahendra Prashanth',
         actorRole: 'principal',
         action: 'booking.approved',
         entity: 'booking',

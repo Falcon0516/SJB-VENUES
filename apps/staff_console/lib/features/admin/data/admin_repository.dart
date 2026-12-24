@@ -3221,7 +3221,7 @@ class _FakeAdminStore {
       ),
       AdminUserAccount(
         id: 'usr-staff-principal',
-        name: 'Dr. Puttaraju K.',
+        name: 'Dr. Mahendra Prashanth',
         email: 'principal@sjbit.edu.in',
         phone: '+918028612445',
         roleType: UserRoleType.staff,
@@ -3278,7 +3278,7 @@ class _FakeAdminStore {
             'SJBIT Principal: Keep seminar halls clear from 8 AM Sat for NAAC inspection.',
         inAppSentCount: 12,
         smsQueuedCount: 4,
-        createdByName: 'Dr. Meenakshi Rao (Principal)',
+        createdByName: 'Dr. Mahendra Prashanth (Principal)',
         createdAtUtc: now.subtract(const Duration(hours: 3)),
       ),
     ];
