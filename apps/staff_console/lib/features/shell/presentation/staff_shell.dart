@@ -548,7 +548,7 @@ class _NotificationBellButton extends StatelessWidget {
                       child: Text(
                         unreadCount > 99 ? '99+' : '$unreadCount',
                         style: t.caption.semibold.withColor(
-                          Colors.white,
+                          SjbSaffronHeaderTokens.cream,
                         ),
                       ),
                     ),

@@ -969,7 +969,7 @@ class _UsersAdminScreenState extends ConsumerState<UsersAdminScreen> {
       setState(() => _selected = saved);
       _invalidateDirectoryAndSms();
       AppToast.show(
-        context,
+        this.context,
         message: isStaff
             ? '${saved.name} updated & synced to Notification Center.'
             : '${saved.name} updated.',
@@ -1295,7 +1295,7 @@ class _UsersAdminScreenState extends ConsumerState<UsersAdminScreen> {
       });
       _invalidateDirectoryAndSms();
       AppToast.show(
-        context,
+        this.context,
         message:
             'Added ${created.name} (${created.effectiveDesignationLabel}) & synced SMS routing.',
         tone: AppToastTone.success,

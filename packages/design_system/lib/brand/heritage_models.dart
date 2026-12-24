@@ -89,7 +89,6 @@ class HeritageContent {
     required this.order,
     required this.slots,
     required this.emblem,
-    this.silverJubilee = _defaultSilverJubilee,
     required this.desktopLight,
     required this.desktopDark,
     required this.mobileLight,
@@ -97,6 +96,7 @@ class HeritageContent {
     required this.desktopMinContainerWidth,
     required this.bannerSemanticLabel,
     required this.provisional,
+    this.silverJubilee = _defaultSilverJubilee,
   });
 
   factory HeritageContent.fromJson(

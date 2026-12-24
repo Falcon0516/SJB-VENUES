@@ -883,7 +883,7 @@ class _ExploreAtriumHeaderDelegate extends SliverPersistentHeaderDelegate {
                         decoration: BoxDecoration(
                           color: c.isDark
                               ? c.navy950.withValues(alpha: 0.94)
-                              : Colors.white,
+                              : c.surface,
                           borderRadius: r.fullBorder,
                           border: Border.all(
                             color: isSearchFocused
@@ -990,7 +990,7 @@ class _ExploreAtriumHeaderDelegate extends SliverPersistentHeaderDelegate {
                                                 color: activeFilterCount > 0
                                                     ? (c.isDark
                                                         ? c.navy950
-                                                        : Colors.white)
+                                                        : c.surface)
                                                     : (c.isDark
                                                         ? c.onNavy
                                                         : SjbSaffronHeaderTokens
@@ -1005,7 +1005,7 @@ class _ExploreAtriumHeaderDelegate extends SliverPersistentHeaderDelegate {
                                                       .withColor(
                                                     c.isDark
                                                         ? c.navy950
-                                                        : Colors.white,
+                                                        : c.surface,
                                                   ),
                                                 ),
                                               ],

@@ -905,8 +905,8 @@ class _StaffLoginFullWidthHeader extends StatelessWidget {
       child: DecoratedBox(
         decoration: BoxDecoration(
           gradient: dark
-              ? const LinearGradient(
-                  colors: <Color>[Color(0xFF0F2238), Color(0xFF152A44)],
+              ? LinearGradient(
+                  colors: <Color>[c.navy900, c.navy700],
                 )
               : SjbSaffronHeaderTokens.bandBaseGradient,
           border: Border(

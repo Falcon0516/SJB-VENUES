@@ -87,6 +87,23 @@ async def test_permission_matrix_across_all_protected_routes(
             super_token,
             finance_token,
         ),
+        ("GET", "/api/v1/admin/users", "/api/v1/admin/users", None, super_token, finance_token),
+        (
+            "POST",
+            "/api/v1/admin/users",
+            "/api/v1/admin/users",
+            {"name": "RBAC Check Faculty", "email": "rbac.check@sjbit.edu.in", "staff_role": "venue_coordinator"},
+            super_token,
+            finance_token,
+        ),
+        (
+            "PATCH",
+            "/api/v1/admin/users/{user_id}",
+            f"/api/v1/admin/users/{random_uuid}",
+            {"name": "Updated RBAC Name"},
+            super_token,
+            finance_token,
+        ),
         (
             "POST",
             "/api/v1/admin/users/{user_id}/revoke-sessions",

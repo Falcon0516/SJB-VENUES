@@ -818,10 +818,14 @@ async def sync_staff_contact_to_sms_routing(
                 dept_changed = True
             for v in active_venues:
                 v_cls = classify_venue_sms_scope(v)
-                if v_cls.is_dept_seminar and old_dept in v_cls.department_codes:
-                    if normalize_e164_phone(v.hod_phone) == old_norm and old_norm is not None:
-                        v.hod_phone = None
-                        venue_slugs_updated.append(v.slug)
+                if (
+                    v_cls.is_dept_seminar
+                    and old_dept in v_cls.department_codes
+                    and old_norm is not None
+                    and normalize_e164_phone(v.hod_phone) == old_norm
+                ):
+                    v.hod_phone = None
+                    venue_slugs_updated.append(v.slug)
 
         # Assign/update new department HOD entry and matching department seminar halls
         if has_hod and new_dept:

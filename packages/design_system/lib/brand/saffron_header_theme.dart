@@ -14,7 +14,7 @@ abstract final class SjbSaffronHeaderTokens {
   static const Color saffronBurnt = Color(0xFFFFF6EA); // soft warm saffron left-mid
   static const Color saffron = Color(0xFFFFF0DC); // luminous light saffron mid
   static const Color marigold = Color(0xFFFFE6C8); // gentle warm saffron right
-  static const Color brandSaffron = Color(0xFFB84710); // WCAG AA title orange on light saffron
+  static const Color brandSaffron = Color(0xFFAE410C); // WCAG AA (>=4.9:1) title orange on light saffron
   static const Color brandSaffronAccent = Color(0xFFE06324); // college website accent orange
   static const Color brandSaffronSoft = Color(0xFFF5A258); // light saffron hairline accent
   static const Color ink = Color(0xFF1E242B); // crisp refined charcoal
@@ -124,7 +124,6 @@ class SjbSaffronHeaderBand extends StatelessWidget {
             ? const Border(
                 left: BorderSide(
                   color: SjbSaffronHeaderTokens.sidebarBorder,
-                  width: 1,
                 ),
               )
             : null,

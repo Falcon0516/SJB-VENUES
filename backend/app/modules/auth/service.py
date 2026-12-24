@@ -1191,7 +1191,8 @@ async def _build_admin_user_reads(
         return []
     from sqlalchemy import func, select
 
-    from app.core.models.bookings import Booking, Document
+    from app.core.models.bookings import Booking
+    from app.core.models.content import Document
     from app.core.models.rbac import StaffRole, UserRole, UserVenueAssignment
 
     user_ids = [u.id for u in users]
@@ -1232,12 +1233,14 @@ async def _build_admin_user_reads(
     doc_rows = (
         await db.execute(
             select(Document)
-            .where(Document.user_id.in_(user_ids), Document.archived_at.is_(None))
+            .where(Document.user_id.in_(user_ids))
             .order_by(Document.created_at.desc())
         )
     ).scalars().all()
     docs_by_user: dict[uuid.UUID, list[AdminUserDocumentRead]] = {}
     for doc in doc_rows:
+        if doc.user_id is None:
+            continue
         docs_by_user.setdefault(doc.user_id, []).append(
             AdminUserDocumentRead(
                 id=doc.id,
