@@ -55,6 +55,7 @@ jobs:
               - 'apps/**'
               - 'packages/**'
               - 'pubspec.*'
+              - 'tools/verify_heritage.py'
               - '.github/workflows/deploy.yml'
 
       - name: Determine APK build
