@@ -1747,9 +1747,10 @@ class _StaffTopBar extends StatelessWidget {
           child: LayoutBuilder(
             builder: (context, constraints) {
               final w = constraints.maxWidth;
-              final showQuickJumpLabel = w >= 1220;
+              final showQuickJumpLabel = w >= 1340;
               final showRoleBadge = roleBadge != null && w >= 620;
-              final logoMaxWidth = (w * 0.27).clamp(160.0, 310.0);
+              final logoMaxWidth = (w * 0.24).clamp(150.0, 300.0);
+              final sectionGap = w < 1100 ? s.sm : s.md;
 
               return Row(
                 children: [
@@ -1761,14 +1762,14 @@ class _StaffTopBar extends StatelessWidget {
                       child: SjbHeritageLogosRow(logoSize: rowHeight),
                     ),
                   ),
-                  SizedBox(width: s.md),
+                  SizedBox(width: sectionGap),
                   Expanded(
                     child: SizedBox(
                       height: rowHeight,
                       child: const SjbHeritageTitleLockup(),
                     ),
                   ),
-                  SizedBox(width: s.md),
+                  SizedBox(width: sectionGap),
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [

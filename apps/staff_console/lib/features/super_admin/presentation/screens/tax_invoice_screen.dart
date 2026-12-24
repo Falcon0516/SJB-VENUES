@@ -189,6 +189,7 @@ class _TaxInvoiceScreenState extends ConsumerState<TaxInvoiceScreen> {
                               style: context.text.body.semibold,
                             ),
                           ),
+                          SizedBox(width: s.md),
                           Expanded(
                             child: AppTextField(
                               label: 'SAC',

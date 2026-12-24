@@ -93,6 +93,7 @@ class SystemStatusScreen extends ConsumerWidget {
                                 ],
                               ),
                             ),
+                            SizedBox(width: s.md),
                             StatusPill(
                               label: cron.schedule,
                               tone: StatusTone.info,

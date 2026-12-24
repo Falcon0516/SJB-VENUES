@@ -416,6 +416,7 @@ class _VenueMediaManagerPanelState
           ReorderableListView.builder(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
+            buildDefaultDragHandles: false,
             itemCount: widget.media.length,
             onReorderItem: (oldIndex, newIndex) async {
               if (!widget.canEdit) return;
@@ -467,12 +468,18 @@ class _VenueMediaManagerPanelState
                 child: Row(
                   children: [
                     if (widget.canEdit) ...[
-                      AppIcon(
-                        AppIcons.dragHandle,
-                        size: 18,
-                        color: c.inkMuted,
+                      ReorderableDragStartListener(
+                        index: index,
+                        child: Padding(
+                          padding: EdgeInsets.only(right: s.xs, top: s.xxs, bottom: s.xxs),
+                          child: AppIcon(
+                            AppIcons.dragHandle,
+                            size: 18,
+                            color: c.inkMuted,
+                          ),
+                        ),
                       ),
-                      SizedBox(width: s.sm),
+                      SizedBox(width: s.xs),
                     ],
                     InkWell(
                       onTap: () => FullScreenGalleryViewer.open(

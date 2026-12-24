@@ -190,7 +190,7 @@ class StaffConsoleShell extends ConsumerWidget {
                 SizedBox(width: context.space.xs),
                 _AiAdvisorChip(
                   compact: context.isCompact ||
-                      MediaQuery.sizeOf(context).width < 1380,
+                      MediaQuery.sizeOf(context).width < 1440,
                   onPressed: () => onNavigate('/assistant'),
                 ),
               ],
@@ -794,7 +794,7 @@ class _StaffAvatarMenuButton extends ConsumerWidget {
             ? cleanedParts.first.substring(0, cleanedParts.first.length >= 2 ? 2 : 1)
             : '${cleanedParts.first[0]}${cleanedParts.last[0]}')
             .toUpperCase();
-    final showName = MediaQuery.sizeOf(context).width >= 1520;
+    final showName = MediaQuery.sizeOf(context).width >= 1680;
 
     return Semantics(
       button: true,
