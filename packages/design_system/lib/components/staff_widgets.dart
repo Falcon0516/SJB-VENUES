@@ -106,24 +106,31 @@ class _StaffDataTableState<T> extends State<StaffDataTable<T>> {
               ),
               child: Row(
                 children: [
-                  if (widget.onSelectionChanged != null)
+                  if (widget.onSelectionChanged != null) ...[
                     const SizedBox(width: 40),
-                  for (final col in widget.columns)
+                    SizedBox(width: s.xs),
+                  ],
+                  for (var ci = 0; ci < widget.columns.length; ci++) ...[
+                    if (ci > 0) SizedBox(width: s.md),
                     Expanded(
-                      flex: col.flex,
+                      flex: widget.columns[ci].flex,
                       child: Align(
-                        alignment: col.numeric
+                        alignment: widget.columns[ci].numeric
                             ? Alignment.centerRight
                             : Alignment.centerLeft,
                         child: Text(
-                          col.label.toUpperCase(),
+                          widget.columns[ci].label.toUpperCase(),
                           style: t.overline,
+                          maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
                     ),
-                  if (widget.rowActionsBuilder != null)
-                    const SizedBox(width: 112),
+                  ],
+                  if (widget.rowActionsBuilder != null) ...[
+                    SizedBox(width: s.sm),
+                    const SizedBox(width: 96),
+                  ],
                 ],
               ),
             ),
@@ -159,8 +166,8 @@ class _StaffDataTableState<T> extends State<StaffDataTable<T>> {
           widget.onRowOpen(row);
         },
         child: Container(
-          height: s.staffTableRowHeight,
-          padding: EdgeInsets.symmetric(horizontal: s.md),
+          constraints: BoxConstraints(minHeight: s.staffTableRowHeight),
+          padding: EdgeInsets.symmetric(horizontal: s.md, vertical: s.xs),
           decoration: BoxDecoration(
             color: bgColor,
             border: Border(
@@ -173,7 +180,7 @@ class _StaffDataTableState<T> extends State<StaffDataTable<T>> {
           ),
           child: Row(
             children: [
-              if (widget.onSelectionChanged != null)
+              if (widget.onSelectionChanged != null) ...[
                 SizedBox(
                   width: 40,
                   child: Checkbox(
@@ -182,19 +189,24 @@ class _StaffDataTableState<T> extends State<StaffDataTable<T>> {
                         widget.onSelectionChanged!(index, selected: v ?? false),
                   ),
                 ),
-              for (final col in widget.columns)
+                SizedBox(width: s.xs),
+              ],
+              for (var ci = 0; ci < widget.columns.length; ci++) ...[
+                if (ci > 0) SizedBox(width: s.md),
                 Expanded(
-                  flex: col.flex,
+                  flex: widget.columns[ci].flex,
                   child: Align(
-                    alignment: col.numeric
+                    alignment: widget.columns[ci].numeric
                         ? Alignment.centerRight
                         : Alignment.centerLeft,
-                    child: col.cellBuilder(context, row),
+                    child: widget.columns[ci].cellBuilder(context, row),
                   ),
                 ),
-              if (widget.rowActionsBuilder != null)
+              ],
+              if (widget.rowActionsBuilder != null) ...[
+                SizedBox(width: s.sm),
                 SizedBox(
-                  width: 112,
+                  width: 96,
                   child: AnimatedOpacity(
                     duration: context.motion.fast,
                     opacity: isHovered || isFocused ? 1.0 : 0.65,
@@ -204,6 +216,7 @@ class _StaffDataTableState<T> extends State<StaffDataTable<T>> {
                     ),
                   ),
                 ),
+              ],
             ],
           ),
         ),

@@ -58,10 +58,9 @@ class _CancellationPolicyScreenState
                   description:
                       'Configure automatic refund percentages, non-refundable fees, and self-service rescheduling windows.',
                 ),
-                ResponsiveGrid(
-                  expandedColumns: 2,
-                  children: [
-                    LinenCard(
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final tiersCard = LinenCard(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
@@ -262,8 +261,8 @@ class _CancellationPolicyScreenState
                           ],
                         ],
                       ),
-                    ),
-                    SummaryCard(
+                    );
+                    final previewCard = SummaryCard(
                       overline: 'Live example table',
                       title: 'For a ₹40,000 booking',
                       child: Column(
@@ -277,6 +276,7 @@ class _CancellationPolicyScreenState
                                     Border(bottom: BorderSide(color: c.line)),
                               ),
                               child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Expanded(
                                     child: Text(
@@ -284,10 +284,14 @@ class _CancellationPolicyScreenState
                                       style: context.text.body,
                                     ),
                                   ),
-                                  Text(
-                                    '${row.refundPercent}% (${formatInrFromPaise(row.refundPaise)})',
-                                    style:
-                                        context.text.body.semibold.tabular,
+                                  SizedBox(width: s.md),
+                                  Flexible(
+                                    child: Text(
+                                      '${row.refundPercent}% (${formatInrFromPaise(row.refundPaise)})',
+                                      textAlign: TextAlign.right,
+                                      style:
+                                          context.text.body.semibold.tabular,
+                                    ),
                                   ),
                                 ],
                               ),
@@ -299,8 +303,26 @@ class _CancellationPolicyScreenState
                           ),
                         ],
                       ),
-                    ),
-                  ],
+                    );
+                    if (constraints.maxWidth >= 920) {
+                      return Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(flex: 6, child: tiersCard),
+                          SizedBox(width: s.lg),
+                          Expanded(flex: 5, child: previewCard),
+                        ],
+                      );
+                    }
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        tiersCard,
+                        SizedBox(height: s.lg),
+                        previewCard,
+                      ],
+                    );
+                  },
                 ),
               ],
             );

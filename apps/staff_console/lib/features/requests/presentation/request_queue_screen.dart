@@ -988,38 +988,49 @@ class _RequestQueueScreenState extends ConsumerState<RequestQueueScreen> {
                                   cellBuilder: (context, row) => Text(
                                     formatInrFromPaise(row.totalPayablePaise),
                                     style: context.text.body.semibold.tabular,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
                                 StaffTableColumn<StaffConsoleBooking>(
                                   label: 'Status',
                                   flex: 3,
-                                  cellBuilder: (context, row) => FittedBox(
-                                    fit: BoxFit.scaleDown,
-                                    alignment: Alignment.centerLeft,
-                                    child: Wrap(
-                                      spacing: s.xxs,
-                                      runSpacing: 2,
-                                      children: [
-                                        BookingStatusPill(status: row.status),
-                                        if (row.effectiveAiKeyword.isNotEmpty)
-                                          StatusPill(
-                                            label: row.effectiveAiKeyword,
-                                            tone: StatusTone.brass,
-                                            icon: AppIcons.customise,
-                                          ),
-                                        if (row.isNewRealtime)
-                                          const StatusPill(
-                                            label: 'New',
-                                            tone: StatusTone.brass,
-                                          ),
-                                        if (row.needsPrincipal)
-                                          const StatusPill(
-                                            label: 'Principal',
-                                            tone: StatusTone.brass,
-                                            icon: AppIcons.shieldCheck,
-                                          ),
+                                  cellBuilder: (context, row) => Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      BookingStatusPill(status: row.status),
+                                      if (row.needsPrincipal ||
+                                          row.isNewRealtime ||
+                                          row.effectiveAiKeyword.isNotEmpty) ...[
+                                        const SizedBox(height: 4),
+                                        Wrap(
+                                          spacing: 4,
+                                          runSpacing: 2,
+                                          children: [
+                                            if (row.needsPrincipal)
+                                              const StatusPill(
+                                                label: 'Principal',
+                                                tone: StatusTone.brass,
+                                                icon: AppIcons.shieldCheck,
+                                              ),
+                                            if (row.isNewRealtime)
+                                              const StatusPill(
+                                                label: 'New',
+                                                tone: StatusTone.brass,
+                                              ),
+                                            if (row
+                                                .effectiveAiKeyword.isNotEmpty)
+                                              StatusPill(
+                                                label: row.effectiveAiKeyword,
+                                                tone: StatusTone.info,
+                                                icon: AppIcons.customise,
+                                              ),
+                                          ],
+                                        ),
                                       ],
-                                    ),
+                                    ],
                                   ),
                                 ),
                                 StaffTableColumn<StaffConsoleBooking>(

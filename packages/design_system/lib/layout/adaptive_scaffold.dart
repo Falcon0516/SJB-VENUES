@@ -1743,110 +1743,100 @@ class _StaffTopBar extends StatelessWidget {
       child: SjbSaffronHeaderBand(
         showLeftSeamDivider: true,
         child: Padding(
-          padding: EdgeInsets.fromLTRB(s.lg, s.xxs, s.lg, s.xxs + 4),
+          padding: EdgeInsets.fromLTRB(s.md, s.xxs, s.md, s.xxs + 4),
           child: LayoutBuilder(
             builder: (context, constraints) {
-              final narrow = constraints.maxWidth < 1100;
-              final compactQuickJump = constraints.maxWidth < 820;
+              final w = constraints.maxWidth;
+              final showQuickJumpLabel = w >= 1220;
+              final showRoleBadge = roleBadge != null && w >= 620;
+              final logoMaxWidth = (w * 0.27).clamp(160.0, 310.0);
+
               return Row(
                 children: [
                   ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxWidth: constraints.maxWidth * 0.34,
-                    ),
+                    constraints: BoxConstraints(maxWidth: logoMaxWidth),
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
                       alignment: Alignment.centerLeft,
                       child: SjbHeritageLogosRow(logoSize: rowHeight),
                     ),
                   ),
-                  SizedBox(width: s.sm),
+                  SizedBox(width: s.md),
                   Expanded(
                     child: SizedBox(
                       height: rowHeight,
                       child: const SjbHeritageTitleLockup(),
                     ),
                   ),
-                  SizedBox(width: s.sm),
-                  ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxWidth: constraints.maxWidth * 0.44,
-                    ),
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      reverse: true,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (onCommandPaletteTap != null) ...[
-                            Tooltip(
-                              message: 'Quick jump (Ctrl+K)',
-                              child: InkWell(
-                                onTap: onCommandPaletteTap,
-                                borderRadius: r.smBorder,
-                                child: Container(
-                                  height: 36,
-                                  padding: EdgeInsets.symmetric(
-                                    horizontal: s.sm,
-                                  ),
-                                  decoration: SjbSaffronHeaderTokens
-                                      .navyChipDecoration(r.smBorder),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      const AppIcon(
-                                        AppIcons.search,
-                                        size: 15,
-                                        color: SjbSaffronHeaderTokens
-                                            .chipIconAccent,
-                                      ),
-                                      if (!compactQuickJump) ...[
-                                        if (!narrow) ...[
-                                          SizedBox(width: s.xs),
-                                          Text(
-                                            'Quick jump...',
-                                            style: t.caption.withColor(
-                                              SjbSaffronHeaderTokens.inkMuted,
-                                            ),
-                                          ),
-                                          SizedBox(width: s.sm),
-                                        ] else
-                                          SizedBox(width: s.xs),
-                                        Text(
-                                          '⌘K',
-                                          style: t.caption.semibold.withColor(
-                                            SjbSaffronHeaderTokens.brandSaffron,
-                                          ),
-                                        ),
-                                      ],
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                            SizedBox(width: s.xs),
-                          ],
-                          if (roleBadge != null) ...[
-                            Container(
+                  SizedBox(width: s.md),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (onCommandPaletteTap != null) ...[
+                        Tooltip(
+                          message: 'Quick jump (Ctrl+K)',
+                          child: InkWell(
+                            onTap: onCommandPaletteTap,
+                            borderRadius: r.fullBorder,
+                            child: Container(
+                              height: 36,
                               padding: EdgeInsets.symmetric(
-                                horizontal: s.sm,
-                                vertical: s.xxs,
+                                horizontal: showQuickJumpLabel ? s.sm : s.xs,
                               ),
                               decoration: SjbSaffronHeaderTokens
                                   .navyChipDecoration(r.fullBorder),
-                              child: Text(
-                                roleBadge!,
-                                style: t.caption.semibold.withColor(
-                                  SjbSaffronHeaderTokens.brandSaffron,
-                                ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const AppIcon(
+                                    AppIcons.search,
+                                    size: 15,
+                                    color: SjbSaffronHeaderTokens
+                                        .chipIconAccent,
+                                  ),
+                                  if (showQuickJumpLabel) ...[
+                                    SizedBox(width: s.xs),
+                                    Text(
+                                      'Quick jump',
+                                      style: t.caption.withColor(
+                                        SjbSaffronHeaderTokens.inkMuted,
+                                      ),
+                                    ),
+                                    SizedBox(width: s.xs),
+                                    Text(
+                                      '⌘K',
+                                      style: t.caption.semibold.withColor(
+                                        SjbSaffronHeaderTokens.brandSaffron,
+                                      ),
+                                    ),
+                                  ],
+                                ],
                               ),
                             ),
-                            SizedBox(width: s.xs),
-                          ],
-                          ...actions,
-                        ],
-                      ),
-                    ),
+                          ),
+                        ),
+                        SizedBox(width: s.xs),
+                      ],
+                      if (showRoleBadge) ...[
+                        Container(
+                          height: 32,
+                          alignment: Alignment.center,
+                          padding: EdgeInsets.symmetric(horizontal: s.sm),
+                          decoration: SjbSaffronHeaderTokens
+                              .navyChipDecoration(r.fullBorder),
+                          child: Text(
+                            roleBadge!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: t.caption.semibold.withColor(
+                              SjbSaffronHeaderTokens.brandSaffron,
+                            ),
+                          ),
+                        ),
+                        SizedBox(width: s.xs),
+                      ],
+                      ...actions,
+                    ],
                   ),
                 ],
               );

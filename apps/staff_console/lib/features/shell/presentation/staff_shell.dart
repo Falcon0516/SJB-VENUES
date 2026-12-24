@@ -189,7 +189,8 @@ class StaffConsoleShell extends ConsumerWidget {
               if (auth.hasPermission(PermissionCode.bookingsView)) ...[
                 SizedBox(width: context.space.xs),
                 _AiAdvisorChip(
-                  compact: context.isCompact,
+                  compact: context.isCompact ||
+                      MediaQuery.sizeOf(context).width < 1380,
                   onPressed: () => onNavigate('/assistant'),
                 ),
               ],
@@ -517,39 +518,43 @@ class _NotificationBellButton extends StatelessWidget {
         child: InkWell(
           onTap: onPressed,
           borderRadius: r.fullBorder,
-          child: Container(
-            constraints: BoxConstraints(
-              minWidth: context.space.minTouchTarget,
-              minHeight: context.space.minTouchTarget,
-            ),
-            padding: EdgeInsets.symmetric(horizontal: context.space.sm),
+          child: SizedBox(
+            width: 40,
+            height: 40,
             child: Stack(
               alignment: Alignment.center,
+              clipBehavior: Clip.none,
               children: [
                 AppIcon(
                   AppIcons.bell,
-                  size: 20,
+                  size: 18,
                   color: SjbSaffronHeaderTokens.chipIconAccent,
                   semanticLabel: 'Notifications ($unreadCount unread)',
                 ),
                 if (unreadCount > 0)
                   Positioned(
-                    top: 6,
-                    right: 2,
+                    top: -2,
+                    right: -2,
                     child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 5,
-                        vertical: 1,
+                      constraints: const BoxConstraints(
+                        minWidth: 18,
+                        minHeight: 18,
                       ),
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      alignment: Alignment.center,
                       decoration: BoxDecoration(
                         color: SjbSaffronHeaderTokens.brandSaffronAccent,
                         borderRadius: r.fullBorder,
+                        border: Border.all(
+                          color: SjbSaffronHeaderTokens.cream,
+                          width: 1.5,
+                        ),
                       ),
                       child: Text(
                         unreadCount > 99 ? '99+' : '$unreadCount',
                         style: t.caption.semibold.withColor(
                           SjbSaffronHeaderTokens.cream,
-                        ),
+                        ).copyWith(fontSize: 10, height: 1.1),
                       ),
                     ),
                   ),
@@ -585,12 +590,31 @@ class _NotificationDrawerDialog extends ConsumerWidget {
     );
   }
 
+  static String _sanitizeNotificationBody(String raw, String fallbackTitle) {
+    if (!raw.contains('{')) return raw;
+    // Legacy rows occasionally stored unrendered `{placeholder}` templates.
+    final cleaned = raw
+        .replaceAll(RegExp(r'\s*\(\{[a-zA-Z0-9_]+\}\)'), '')
+        .replaceAll(RegExp(r'Schedule:\s*\{[a-zA-Z0-9_]+\}\.?'), '')
+        .replaceAll(RegExp(r'Hello\s+\{[a-zA-Z0-9_]+\},\s*'), '')
+        .replaceAll(RegExp(r'\{[a-zA-Z0-9_]+\}'), '')
+        .replaceAll(RegExp(r'\s{2,}'), ' ')
+        .trim();
+    if (cleaned.isEmpty ||
+        cleaned.toLowerCase().startsWith('update regarding:')) {
+      return '$fallbackTitle — open the booking request for full venue and schedule details.';
+    }
+    return cleaned;
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.colors;
     final t = context.text;
     final s = context.space;
     final notificationsAsync = ref.watch(staffNotificationsProvider);
+    final viewportH = MediaQuery.sizeOf(context).height;
+    final listMaxHeight = (viewportH * 0.44).clamp(160.0, 360.0);
 
     return AppDialog(
       icon: AppIcons.bell,
@@ -626,10 +650,12 @@ class _NotificationDrawerDialog extends ConsumerWidget {
               children: [
                 Row(
                   children: [
-                    StatusPill(
-                      label: '$unread unread · ${items.length} total',
-                      tone: unread > 0 ? StatusTone.brass : StatusTone.neutral,
-                      icon: AppIcons.bell,
+                    Flexible(
+                      child: StatusPill(
+                        label: '$unread unread · ${items.length} total',
+                        tone: unread > 0 ? StatusTone.brass : StatusTone.neutral,
+                        icon: AppIcons.bell,
+                      ),
                     ),
                     const Spacer(),
                     AppIconButton(
@@ -642,62 +668,74 @@ class _NotificationDrawerDialog extends ConsumerWidget {
                   ],
                 ),
                 SizedBox(height: s.xs),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 400),
-                  child: ListView.separated(
-                    shrinkWrap: true,
-                    itemCount: items.length,
-                    separatorBuilder: (_, __) => SizedBox(height: s.xs),
-                    itemBuilder: (context, index) {
-                      final item = items[index];
-                      return InkWell(
-                        onTap: () {
-                          ref
-                              .read(staffNotificationsProvider.notifier)
-                              .markRead(item.id);
-                          if (item.bookingId != null) {
-                            Navigator.of(context).pop();
-                            onOpenRequest(item.bookingId!);
-                          }
-                        },
-                        borderRadius: context.radii.smBorder,
-                        child: Container(
-                          padding: EdgeInsets.all(s.sm),
-                          decoration: BoxDecoration(
-                            color: item.isRead ? c.surface : c.brass100,
-                            borderRadius: context.radii.smBorder,
-                            border: Border.all(color: c.line),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      item.title,
-                                      style: t.body.semibold,
+                Flexible(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(maxHeight: listMaxHeight),
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: items.length,
+                      separatorBuilder: (_, __) => SizedBox(height: s.xs),
+                      itemBuilder: (context, index) {
+                        final item = items[index];
+                        final cleanBody = _sanitizeNotificationBody(
+                          item.body,
+                          item.title,
+                        );
+                        return InkWell(
+                          onTap: () {
+                            ref
+                                .read(staffNotificationsProvider.notifier)
+                                .markRead(item.id);
+                            if (item.bookingId != null) {
+                              Navigator.of(context).pop();
+                              onOpenRequest(item.bookingId!);
+                            }
+                          },
+                          borderRadius: context.radii.smBorder,
+                          child: Container(
+                            padding: EdgeInsets.all(s.sm),
+                            decoration: BoxDecoration(
+                              color: item.isRead ? c.surface : c.brass100,
+                              borderRadius: context.radii.smBorder,
+                              border: Border.all(color: c.line),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        item.title,
+                                        style: t.body.semibold,
+                                      ),
                                     ),
-                                  ),
-                                  if (!item.isRead)
-                                    const StatusPill(
-                                      label: 'Unread',
-                                      tone: StatusTone.brass,
-                                    ),
-                                ],
-                              ),
-                              SizedBox(height: s.xxs),
-                              Text(item.body, style: t.caption),
-                              SizedBox(height: s.xxs),
-                              Text(
-                                formatRelativeTime(item.createdAtUtc),
-                                style: t.caption.withColor(c.inkMuted),
-                              ),
-                            ],
+                                    if (!item.isRead) ...[
+                                      SizedBox(width: s.xs),
+                                      const StatusPill(
+                                        label: 'Unread',
+                                        tone: StatusTone.brass,
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                                SizedBox(height: s.xxs),
+                                Text(
+                                  cleanBody,
+                                  style: t.caption.withColor(c.inkMuted),
+                                ),
+                                SizedBox(height: s.xxs),
+                                Text(
+                                  formatRelativeTime(item.createdAtUtc),
+                                  style: t.caption.withColor(c.inkMuted),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                      );
-                    },
+                        );
+                      },
+                    ),
                   ),
                 ),
               ],
@@ -743,53 +781,68 @@ class _StaffAvatarMenuButton extends ConsumerWidget {
     final t = context.text;
     final r = context.radii;
     final name = staffMe?.user.name ?? 'Staff';
-    final initials = name
+    final cleanedParts = name
+        .replaceAll(RegExp(r'\([^)]*\)'), ' ')
         .trim()
         .split(RegExp(r'\s+'))
+        .map((String p) => p.replaceAll(RegExp('[^A-Za-z0-9]'), ''))
         .where((String p) => p.isNotEmpty)
-        .take(2)
-        .map((String p) => p[0].toUpperCase())
-        .join();
+        .toList();
+    final initials = cleanedParts.isEmpty
+        ? 'S'
+        : (cleanedParts.length == 1
+            ? cleanedParts.first.substring(0, cleanedParts.first.length >= 2 ? 2 : 1)
+            : '${cleanedParts.first[0]}${cleanedParts.last[0]}')
+            .toUpperCase();
+    final showName = MediaQuery.sizeOf(context).width >= 1520;
 
     return Semantics(
       button: true,
       excludeSemantics: true,
-      label: 'Staff profile and settings menu',
-      child: InkWell(
-        key: const ValueKey('staff-avatar-menu'),
-        onTap: () => _StaffAccountDialog.show(
-          context,
-          staffMe: staffMe,
-          onSignedOut: onSignedOut,
-        ),
-        borderRadius: r.fullBorder,
-        child: Container(
-          height: 36,
-          padding: EdgeInsets.symmetric(horizontal: context.space.sm),
-          decoration: SjbSaffronHeaderTokens.navyChipDecoration(r.fullBorder),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 164),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  initials.isEmpty ? 'S' : initials,
-                  style: t.caption.semibold.withColor(
-                    SjbSaffronHeaderTokens.brandSaffron,
-                  ),
-                ),
-                SizedBox(width: context.space.xs),
-                Flexible(
-                  child: Text(
-                    name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+      label: 'Staff profile and settings menu ($name)',
+      child: Tooltip(
+        message: name,
+        child: InkWell(
+          key: const ValueKey('staff-avatar-menu'),
+          onTap: () => _StaffAccountDialog.show(
+            context,
+            staffMe: staffMe,
+            onSignedOut: onSignedOut,
+          ),
+          borderRadius: r.fullBorder,
+          child: Container(
+            height: 36,
+            constraints: const BoxConstraints(minWidth: 36),
+            padding: EdgeInsets.symmetric(
+              horizontal: showName ? context.space.sm : context.space.xs,
+            ),
+            decoration: SjbSaffronHeaderTokens.navyChipDecoration(r.fullBorder),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 164),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    initials,
                     style: t.caption.semibold.withColor(
-                      SjbSaffronHeaderTokens.chipForeground,
+                      SjbSaffronHeaderTokens.brandSaffron,
                     ),
                   ),
-                ),
-              ],
+                  if (showName) ...[
+                    SizedBox(width: context.space.xs),
+                    Flexible(
+                      child: Text(
+                        name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: t.caption.semibold.withColor(
+                          SjbSaffronHeaderTokens.chipForeground,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
             ),
           ),
         ),
