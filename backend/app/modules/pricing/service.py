@@ -1,5 +1,6 @@
 """Pricing service: quote computation, rate card & rule management, and configurable policy endpoints."""
 
+import contextlib
 import uuid
 from datetime import datetime
 from typing import Any
@@ -41,6 +42,7 @@ from app.modules.pricing.schemas import (
     RateCardUpdate,
     SelectedAddonRequest,
 )
+from app.modules.realtime import service as realtime_service
 from app.modules.settings import service as settings_service
 from app.modules.settings.schemas import CancellationConfig, DepositPolicyConfig, TaxConfig
 
@@ -212,6 +214,59 @@ async def list_rate_cards(
     return [RateCardRead.model_validate(r) for r in rows]
 
 
+_SYNCED_EXTERNAL_CATEGORIES = {
+    RenterCategory.EXTERNAL_ORGANISATION.value,
+    RenterCategory.EXTERNAL_INDIVIDUAL.value,
+}
+
+
+async def _publish_rate_card_changed(
+    redis: Redis,
+    *,
+    action: str,
+    venue_ids: list[uuid.UUID],
+    actor_id: uuid.UUID,
+) -> None:
+    with contextlib.suppress(Exception):
+        # Never roll back or fail a committed rate-card save due to pub/sub hiccups.
+        await realtime_service.publish_staff_event(
+            redis,
+            event_type="calendar.changed",
+            payload={
+                "reason": action,
+                "venue_ids": [str(vid) for vid in venue_ids],
+            },
+            actor_id=actor_id,
+        )
+
+
+async def _sync_sibling_external_rate_cards(
+    db: AsyncSession,
+    *,
+    source: RateCard,
+    fields_to_mirror: dict[str, int | None],
+) -> list[RateCard]:
+    """Mirror updated external rate fields across Organisation and Individual cards for a venue."""
+    if (
+        source.renter_category not in _SYNCED_EXTERNAL_CATEGORIES
+        or not fields_to_mirror
+    ):
+        return []
+    siblings = await repository.list_rate_cards(db, venue_id=source.venue_id)
+    synced: list[RateCard] = []
+    for sib in siblings:
+        if sib.id == source.id or sib.renter_category not in _SYNCED_EXTERNAL_CATEGORIES:
+            continue
+        changed = False
+        for field_name, val in fields_to_mirror.items():
+            if getattr(sib, field_name) != val:
+                setattr(sib, field_name, val)
+                changed = True
+        if changed:
+            synced.append(sib)
+    return synced
+
+
 async def create_rate_card(
     db: AsyncSession,
     redis: Redis,
@@ -265,6 +320,12 @@ async def create_rate_card(
     await invalidate_caches(
         redis, exact_keys=["venues:list", f"venue:{venue.slug}"], prefixes=["venues:list:"]
     )
+    await _publish_rate_card_changed(
+        redis,
+        action="rate_card.created",
+        venue_ids=[venue.id],
+        actor_id=actor.id,
+    )
     return RateCardRead.model_validate(row)
 
 
@@ -286,7 +347,8 @@ async def update_rate_card(
             status_code=status.HTTP_404_NOT_FOUND,
         )
     before = RateCardRead.model_validate(row).model_dump(mode="json")
-    for field_name, val in payload.model_dump(exclude_unset=True).items():
+    patch_data = payload.model_dump(exclude_unset=True)
+    for field_name, val in patch_data.items():
         setattr(row, field_name, val)
 
     if row.full_day_hours < row.half_day_hours:
@@ -301,6 +363,15 @@ async def update_rate_card(
             "At least one rate tier (hourly, half_day, or full_day) must be configured.",
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
         )
+
+    mirror_fields = {
+        k: patch_data[k]
+        for k in ("hourly_paise", "half_day_paise", "full_day_paise")
+        if k in patch_data
+    }
+    await _sync_sibling_external_rate_cards(
+        db, source=row, fields_to_mirror=mirror_fields
+    )
 
     await db.flush()
     after = RateCardRead.model_validate(row).model_dump(mode="json")
@@ -322,6 +393,12 @@ async def update_rate_card(
         exact_keys=["venues:list", *([f"venue:{venue.slug}"] if venue else [])],
         prefixes=["venues:list:"],
     )
+    await _publish_rate_card_changed(
+        redis,
+        action="rate_card.updated",
+        venue_ids=[row.venue_id],
+        actor_id=actor.id,
+    )
     return RateCardRead.model_validate(row)
 
 
@@ -334,8 +411,9 @@ async def bulk_patch_rate_cards(
     ip: str | None = None,
     request_id: str | None = None,
 ) -> list[RateCardRead]:
-    updated: list[RateCardRead] = []
+    updated_rows: list[RateCard] = []
     venue_ids: set[uuid.UUID] = set()
+    changed_by_venue: dict[uuid.UUID, tuple[RateCard, dict[str, int | None]]] = {}
     for item in payload.items:
         row = await repository.get_rate_card_by_id(db, item.id)
         if row is None:
@@ -345,7 +423,8 @@ async def bulk_patch_rate_cards(
                 status_code=status.HTTP_404_NOT_FOUND,
             )
         before = RateCardRead.model_validate(row).model_dump(mode="json")
-        for field_name, val in item.model_dump(exclude={"id"}, exclude_unset=True).items():
+        patch_data = item.model_dump(exclude={"id"}, exclude_unset=True)
+        for field_name, val in patch_data.items():
             setattr(row, field_name, val)
         if row.full_day_hours < row.half_day_hours:
             raise AppError(
@@ -354,6 +433,12 @@ async def bulk_patch_rate_cards(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             )
         venue_ids.add(row.venue_id)
+        if row.renter_category in _SYNCED_EXTERNAL_CATEGORIES:
+            for field_name in ("hourly_paise", "half_day_paise", "full_day_paise"):
+                if field_name in patch_data and before.get(field_name) != patch_data[field_name]:
+                    src, fields = changed_by_venue.get(row.venue_id, (row, {}))
+                    fields[field_name] = patch_data[field_name]
+                    changed_by_venue[row.venue_id] = (src, fields)
         await db.flush()
         after = RateCardRead.model_validate(row).model_dump(mode="json")
         await audit_service.log(
@@ -367,7 +452,15 @@ async def bulk_patch_rate_cards(
             ip=ip,
             request_id=request_id,
         )
-        updated.append(RateCardRead.model_validate(row))
+        updated_rows.append(row)
+
+    # Mirror any edited external rate fields so Organisation & Individual stay identical.
+    for _vid, (src, mirror_fields) in changed_by_venue.items():
+        await _sync_sibling_external_rate_cards(
+            db, source=src, fields_to_mirror=mirror_fields
+        )
+    await db.flush()
+    updated = [RateCardRead.model_validate(r) for r in updated_rows]
     await db.commit()
     exact = ["venues:list"]
     for vid in venue_ids:
@@ -375,6 +468,12 @@ async def bulk_patch_rate_cards(
         if v:
             exact.append(f"venue:{v.slug}")
     await invalidate_caches(redis, exact_keys=exact, prefixes=["venues:list:"])
+    await _publish_rate_card_changed(
+        redis,
+        action="rate_card.bulk_updated",
+        venue_ids=list(venue_ids),
+        actor_id=actor.id,
+    )
     return updated
 
 

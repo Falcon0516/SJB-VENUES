@@ -732,9 +732,8 @@ def _derive_initial_rate_tiers(payload: VenueCreate) -> tuple[int, int, int]:
 
 
 def _scale_individual_paise(org_paise: int) -> int:
-    if org_paise <= 0:
-        return 0
-    return int(round(org_paise * 0.9 / 1000.0) * 1000)
+    # Keep External Individual rates strictly synced with External Organisation rates.
+    return max(0, org_paise)
 
 
 async def _attach_initial_catalogue_and_rates(

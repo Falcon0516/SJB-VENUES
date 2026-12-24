@@ -411,7 +411,7 @@ class _ExplorePageState extends ConsumerState<ExplorePage> {
                           filter.maxHourlyPaise != null)
                         AppInputChip(
                           label:
-                              '${formatInrFromPaise(filter.minHourlyPaise ?? ExploreFilterState.minSliderHourlyPaise)}–${formatInrFromPaise(filter.maxHourlyPaise ?? ExploreFilterState.maxSliderHourlyPaise)}/hr',
+                              '${formatInrFromPaise(filter.minHourlyPaise ?? ExploreFilterState.minSliderHourlyPaise)}–${formatInrFromPaise(filter.maxHourlyPaise ?? ExploreFilterState.maxSliderHourlyPaise)} + GST',
                           onDeleted: () => _updateFilter(
                             filter.copyWith(clearPriceRange: true),
                           ),
@@ -1459,7 +1459,9 @@ class _FeaturedMultiPhotoHeroState extends State<_FeaturedMultiPhotoHero> {
                 children: [
                   Expanded(
                     child: Text(
-                      'from ${formatInrFromPaise(venue.hourlyRatePaise)}/hr',
+                      venue.halfDayRatePaise > 0
+                          ? 'from ${formatInrFromPaise(venue.halfDayRatePaise)} / half day + GST'
+                          : 'from ${formatInrFromPaise(venue.fullDayRatePaise)} / full day + GST',
                       style: t.bodyLarge.semibold.tabular.withColor(c.brassInk),
                     ),
                   ),
@@ -1650,7 +1652,9 @@ class _ExploreVenueTileState extends State<_ExploreVenueTile> {
                     children: [
                       Expanded(
                         child: Text(
-                          'from ${formatInrFromPaise(venue.hourlyRatePaise)}/hr',
+                          venue.halfDayRatePaise > 0
+                              ? 'from ${formatInrFromPaise(venue.halfDayRatePaise)} / half day + GST'
+                              : 'from ${formatInrFromPaise(venue.fullDayRatePaise)} / full day + GST',
                           style: t.body.semibold.tabular.withColor(c.brassInk),
                         ),
                       ),

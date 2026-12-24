@@ -26,7 +26,7 @@ final routerInitialLocationProvider = Provider<String>((ref) => '/splash');
 
 /// Foreground background auto-refresh interval for Venue Hub (defaults to 5s).
 final renterAutoRefreshIntervalProvider = Provider<Duration?>(
-  (ref) => const Duration(seconds: 5),
+  (ref) => const Duration(seconds: 3),
 );
 
 /// Coordinates the 3 px Saffron navigation progress hairline on route transitions (M12).
@@ -625,7 +625,8 @@ class _RenterRealtimeNotificationHostState
     } else if (loc.startsWith('/venues/')) {
       ref
         ..invalidate(venueDetailProvider)
-        ..invalidate(venueAvailabilityProvider);
+        ..invalidate(venueAvailabilityProvider)
+        ..invalidate(venueLiveQuoteProvider);
     }
 
     if (widget.isSignedIn) {

@@ -107,8 +107,8 @@ class _SlotStepViewState extends ConsumerState<SlotStepView> {
             children: [
               AppSegmentedControl<BookingSlotMode>(
                 segments: const {
-                  BookingSlotMode.hourly: 'Hourly',
-                  BookingSlotMode.daily: 'Daily',
+                  BookingSlotMode.hourly: 'Half-day (up to 6h) + GST',
+                  BookingSlotMode.daily: 'Full-day + GST',
                 },
                 selected: draft.slotMode,
                 onChanged: controller.setSlotMode,
@@ -239,7 +239,10 @@ class _SlotStepViewState extends ConsumerState<SlotStepView> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('ESTIMATED TOTAL (INCL. GST & DEPOSIT)', style: t.overline),
+                    Text(
+                      'ESTIMATED TOTAL (BASE + GST & DEPOSIT)',
+                      style: t.overline,
+                    ),
                     SizedBox(height: s.xxs),
                     if (state.isQuoting && state.quote == null)
                       const AppSkeletonLine(widthFraction: 0.4, height: 24)
