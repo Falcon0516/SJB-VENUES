@@ -1763,10 +1763,22 @@ class _HoursRulesTabState extends State<_HoursRulesTab> {
                   ),
                   AppDropdown<int>(
                     label: 'Minimum lead time',
-                    items: const [6, 12, 24, 48, 72],
+                    items: {
+                      6,
+                      12,
+                      24,
+                      48,
+                      72,
+                      168,
+                      360,
+                      venue.minLeadHours,
+                    }.toList()
+                      ..sort(),
                     value: venue.minLeadHours,
                     enabled: canEdit,
-                    itemLabel: (h) => '$h hours',
+                    itemLabel: (h) => h >= 24 && h % 24 == 0
+                        ? '${h ~/ 24} days (${h}h)'
+                        : '$h hours',
                     onChanged: (val) {
                       if (val != null) {
                         onChanged(venue.copyWith(minLeadHours: val));

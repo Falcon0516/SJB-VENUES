@@ -60,7 +60,12 @@ class BookingDraftState {
   final bool offlineMode;
 
   int get advanceWindowDays => settings?.advanceWindowDays ?? 30;
-  int get minLeadHours => settings?.minLeadHours ?? 24;
+  int get minLeadHours {
+    final globalLead = settings?.minLeadHours ?? 24;
+    final venueLead = venue?.minLeadHours;
+    if (venueLead == null) return globalLead;
+    return venueLead > globalLead ? venueLead : globalLead;
+  }
   int get maxDurationHours => settings?.maxDurationHours ?? 72;
   int get holdMinutes => settings?.holdMinutes ?? 15;
 
@@ -246,8 +251,16 @@ class BookingDraftController extends Notifier<BookingDraftState> {
         );
 
     final existing = state.draft;
-    final defaultIstDate =
-        toIstWallClock(DateTime.now().toUtc()).add(const Duration(days: 2));
+    final effectiveLeadHours =
+        (venue.minLeadHours ?? 0) > settings.minLeadHours
+            ? venue.minLeadHours!
+            : settings.minLeadHours;
+    final minLeadDays = effectiveLeadHours > 0
+        ? (effectiveLeadHours / 24).ceil()
+        : 0;
+    final defaultLeadDays = minLeadDays > 2 ? minLeadDays : 2;
+    final defaultIstDate = toIstWallClock(DateTime.now().toUtc())
+        .add(Duration(days: defaultLeadDays));
     final adjustedIst = defaultIstDate.weekday == DateTime.sunday
         ? defaultIstDate.add(const Duration(days: 1))
         : defaultIstDate;
@@ -704,7 +717,12 @@ class BookingDraftController extends Notifier<BookingDraftState> {
       return 'Past dates cannot be booked.';
     }
     if (target.isBefore(minDate)) {
-      return 'Requires at least ${state.minLeadHours} hours advance notice.';
+      final leadHours = state.minLeadHours;
+      if (leadHours >= 24 && leadHours % 24 == 0) {
+        final days = leadHours ~/ 24;
+        return 'Must be booked at least $days days in advance.';
+      }
+      return 'Requires at least $leadHours hours advance notice.';
     }
     if (target.isAfter(maxDate)) {
       return 'Beyond the ${state.advanceWindowDays}-day booking window.';
