@@ -344,8 +344,10 @@ VenueSummaryDto mapVenueSummary(
   final hourlyPaise =
       (primaryCard?['hourly_paise'] as num?)?.toInt() ?? startingPaise;
   final halfDayPaise = (primaryCard?['half_day_paise'] as num?)?.toInt() ??
+      (json['half_day_price_paise'] as num?)?.toInt() ??
       (hourlyPaise > 0 ? hourlyPaise * 4 : 0);
   final fullDayPaise = (primaryCard?['full_day_paise'] as num?)?.toInt() ??
+      (json['full_day_price_paise'] as num?)?.toInt() ??
       (halfDayPaise > 0 ? halfDayPaise * 2 : 0);
 
   final slug = (json['slug'] as String?) ?? json['id'].toString();

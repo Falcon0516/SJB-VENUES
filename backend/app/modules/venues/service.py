@@ -342,9 +342,19 @@ async def list_public_venues(
 
     summaries: list[VenueSummaryRead] = []
     for v in venues:
+        venue_cards = rc_map.get(v.id, [])
         start_price = repository.compute_starting_price(
-            rc_map.get(v.id, []), pricing_mode=pricing_mode
+            venue_cards, pricing_mode=pricing_mode
         )
+        ext_cards = [
+            rc
+            for rc in venue_cards
+            if rc.renter_category != RenterCategory.INTERNAL.value and rc.is_active
+        ]
+        half_day_vals = [rc.half_day_paise for rc in ext_cards if rc.half_day_paise is not None]
+        full_day_vals = [rc.full_day_paise for rc in ext_cards if rc.full_day_paise is not None]
+        half_day_price = min(half_day_vals) if half_day_vals else None
+        full_day_price = min(full_day_vals) if full_day_vals else None
         if min_price_paise is not None and (start_price is None or start_price < min_price_paise):
             continue
         if max_price_paise is not None and (start_price is None or start_price > max_price_paise):
@@ -382,6 +392,8 @@ async def list_public_venues(
                 status=v.status,
                 tags=list(v.tags),
                 starting_price_paise=start_price,
+                half_day_price_paise=half_day_price,
+                full_day_price_paise=full_day_price,
                 pricing_mode=pricing_mode,
                 rating_avg=rating_avg,
                 review_count=review_count,
@@ -1653,6 +1665,26 @@ async def list_favourites(db: AsyncSession, *, user: User) -> list[VenueSummaryR
                 status=v.status,
                 tags=list(v.tags),
                 starting_price_paise=repository.compute_starting_price(rc_map.get(v.id, [])),
+                half_day_price_paise=min(
+                    (
+                        rc.half_day_paise
+                        for rc in rc_map.get(v.id, [])
+                        if rc.renter_category != RenterCategory.INTERNAL.value
+                        and rc.is_active
+                        and rc.half_day_paise is not None
+                    ),
+                    default=None,
+                ),
+                full_day_price_paise=min(
+                    (
+                        rc.full_day_paise
+                        for rc in rc_map.get(v.id, [])
+                        if rc.renter_category != RenterCategory.INTERNAL.value
+                        and rc.is_active
+                        and rc.full_day_paise is not None
+                    ),
+                    default=None,
+                ),
                 rating_avg=r_avg,
                 review_count=r_cnt,
                 cover_media=venue_media_to_read(cover) if cover else None,
