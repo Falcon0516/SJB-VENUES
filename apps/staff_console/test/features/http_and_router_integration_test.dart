@@ -70,7 +70,7 @@ StaffMeDto _staffMeWith(List<String> roles, List<String> permissions) {
   return StaffMeDto(
     user: const AuthUserDto(
       id: 'staff-1',
-      name: 'Dr. Ramesh Kulkarni',
+      name: 'Dr. Mahendra Prashanth',
       email: 'principal@sjbit.local',
       roleType: UserRoleType.staff,
       isVerified: true,

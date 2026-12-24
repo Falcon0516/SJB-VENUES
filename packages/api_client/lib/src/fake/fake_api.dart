@@ -129,7 +129,7 @@ class FakeApi
     _currentStaffMe = StaffMeDto(
       user: const AuthUserDto(
         id: 'usr-staff-principal',
-        name: 'Dr. Puttaraju K.',
+        name: 'Dr. Mahendra Prashanth',
         email: 'principal@sjbit.edu.in',
         phone: '+918028612445',
         roleType: UserRoleType.staff,
@@ -1187,7 +1187,7 @@ class FakeApi
                 ? 'Accounts & Finance Office'
                 : isCoordinator
                     ? 'Hall Coordinator'
-                    : 'Dr. Puttaraju K.',
+                    : 'Dr. Mahendra Prashanth',
         email: staffEmail,
         roleType: UserRoleType.staff,
         isVerified: true,

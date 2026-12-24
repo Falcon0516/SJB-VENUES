@@ -37,7 +37,7 @@ logger = get_logger("app.core.seed")
 # Deterministic base32 dev TOTP secrets so staff accounts work with pyotp OR dev bypass 000000
 DEV_STAFF_ACCOUNTS: list[tuple[str, str, StaffRoleName, str]] = [
     ("super@sjbit.edu.in", "Super Admin (SJBIT)", StaffRoleName.SUPER_ADMIN, "SjbSuper@2026!"),
-    ("principal@sjbit.edu.in", "Principal (SJBIT)", StaffRoleName.PRINCIPAL, "SjbPrincipal@2026!"),
+    ("principal@sjbit.edu.in", "Dr. Mahendra Prashanth", StaffRoleName.PRINCIPAL, "SjbPrincipal@2026!"),
     ("finance@sjbit.edu.in", "Finance Office (SJBIT)", StaffRoleName.FINANCE, "SjbFinance@2026!"),
 ]
 
@@ -331,6 +331,11 @@ async def seed_accounts(db: AsyncSession, role_map: dict[str, StaffRole]) -> Non
                     recovery_codes_hashes=[],
                 )
             )
+        elif email == "principal@sjbit.edu.in" and existing_user.name in {
+            "Principal (SJBIT)",
+            "Dr. Puttaraju K.",
+        }:
+            existing_user.name = name
     await db.flush()
 
     for email, phone, name, renter_type, raw_password, org, profession in DEV_RENTER_ACCOUNTS:

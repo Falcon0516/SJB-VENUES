@@ -94,7 +94,7 @@ async def test_super_admin_staff_crud_and_sms_routing_sync(
         upd_principal = await client.patch(
             f"/api/v1/admin/users/{principal_row['id']}",
             json={
-                "name": "Dr. Puttaraju K.",
+                "name": "Dr. Mahendra Prashanth",
                 "designation": "Principal",
                 "phone": "9845099001",
                 "sms_routing_roles": ["principal"],
@@ -103,7 +103,7 @@ async def test_super_admin_staff_crud_and_sms_routing_sync(
         )
         assert upd_principal.status_code == 200, upd_principal.text
         assert upd_principal.json()["phone"] == "+919845099001"
-        assert upd_principal.json()["name"] == "Dr. Puttaraju K."
+        assert upd_principal.json()["name"] == "Dr. Mahendra Prashanth"
 
         # 3. Replace Principal phone -> old number must NOT stay in routing!
         upd_principal_2 = await client.patch(

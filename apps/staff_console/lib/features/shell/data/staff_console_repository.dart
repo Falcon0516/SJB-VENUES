@@ -1312,7 +1312,7 @@ class FakeStaffConsoleRepository implements StaffConsoleRepository {
           : const [],
       rejectionReason: rejectionReason,
       decidedByName: isApprovedLike
-          ? 'Dr. Puttaraju K.'
+          ? 'Dr. Mahendra Prashanth'
           : (isRejected ? 'Campus Administration' : null),
       decidedByRole: isApprovedLike
           ? 'Principal'
@@ -2471,7 +2471,7 @@ class FakeStaffConsoleRepository implements StaffConsoleRepository {
           : 'Internal college booking created from the master calendar.',
       layoutLabel: 'Standard campus setup',
       renterId: staffMe?.user.id ?? 'usr-staff',
-      renterName: staffMe?.user.name ?? 'Principal (SJBIT)',
+      renterName: staffMe?.user.name ?? 'Dr. Mahendra Prashanth',
       organisationName: 'SJB Institute of Technology (Internal)',
       renterEmail: staffMe?.user.email ?? 'principal@sjbit.edu.in',
       renterPhone: '+91 80 2861 2445',

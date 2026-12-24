@@ -283,7 +283,7 @@ void main() {
           destinations: destinations,
           selectedIndex: selected,
           staffRoleBadge: 'Principal',
-          userDisplayName: 'Dr. Anand Rao',
+          userDisplayName: 'Dr. Mahendra Prashanth',
           onSignOut: () => signOuts++,
           onDestinationSelected: (i) => selected = i,
           body: const Center(child: Text('Body')),
@@ -312,7 +312,7 @@ void main() {
           destinations: destinations,
           selectedIndex: selected,
           staffRoleBadge: 'Principal',
-          userDisplayName: 'Dr. Anand Rao',
+          userDisplayName: 'Dr. Mahendra Prashanth',
           onSignOut: () => signOuts++,
           onDestinationSelected: (i) => selected = i,
           body: const Center(child: Text('Body')),
@@ -336,7 +336,7 @@ void main() {
           destinations: destinations,
           selectedIndex: selected,
           staffRoleBadge: 'Principal',
-          userDisplayName: 'Dr. Anand Rao',
+          userDisplayName: 'Dr. Mahendra Prashanth',
           userRoleLabel: 'Principal Approver',
           onSignOut: () => signOuts++,
           onDestinationSelected: (i) => selected = i,
@@ -346,7 +346,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Dr. Anand Rao'), findsOneWidget);
+    expect(find.text('Dr. Mahendra Prashanth'), findsOneWidget);
     expect(find.byKey(const ValueKey('sidebar-sign-out')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('sidebar-sign-out')));
     await tester.pump();
