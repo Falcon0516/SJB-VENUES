@@ -49,13 +49,14 @@ void main() {
 
       expect(tester.takeException(), isNull);
 
-      // 1. Order: Balagangadharanatha -> Nirmalanandanatha -> Prakashnath -> SJBIT seal.
-      expect(kVenueHubHeaderHeritageItems.length, 4);
+      // 1. Order: Balagangadharanatha -> Nirmalanandanatha -> Prakashnath -> SJBIT seal -> Silver Jubilee 25 Years.
+      expect(kVenueHubHeaderHeritageItems.length, 5);
       final orderedNames = <String>[
         'Bhairavaikya Jagadguru Padmabhushana Sri Sri Sri Dr. Balagangadharanatha Mahaswamiji',
         'Jagadguru Sri Sri Sri Dr. Nirmalanandanatha Mahaswamiji',
         'Revered Sri Sri Dr. Prakashnath Swamiji',
         'SJB Institute of Technology',
+        'SJBIT Silver Jubilee – 25 Years of Excellence',
       ];
       expect(
         kVenueHubHeaderHeritageItems.map((e) => e.name).toList(),
@@ -70,13 +71,14 @@ void main() {
         of: logosFinder,
         matching: find.byType(HeritageMedallion),
       );
-      expect(medallions, findsNWidgets(4));
+      expect(medallions, findsNWidgets(5));
       final xs = <double>[
-        for (var i = 0; i < 4; i++) tester.getTopLeft(medallions.at(i)).dx,
+        for (var i = 0; i < 5; i++) tester.getTopLeft(medallions.at(i)).dx,
       ];
       expect(xs[0], lessThan(xs[1]));
       expect(xs[1], lessThan(xs[2]));
       expect(xs[2], lessThan(xs[3]));
+      expect(xs[3], lessThan(xs[4]));
 
       final searchField = find.byType(TextField).first;
       final logosRect = tester.getRect(logosFinder);
@@ -121,34 +123,13 @@ void main() {
   });
 
   test(
-      'Header ink and maroon title colors meet WCAG AA contrast across saffron-to-marigold title zones',
+      'Header ink, maroon, and brandSaffron title colors meet WCAG AA contrast across light saffron header zones',
       () {
     final samples = <Color>[
-      // Saffron mid-stop behind title left edge with cream halo (~22%)
-      Color.alphaBlend(
-        const Color(0x38FFF4E0),
-        Color.lerp(
-          SjbSaffronHeaderTokens.saffronBurnt,
-          SjbSaffronHeaderTokens.saffron,
-          0.35,
-        )!,
-      ),
-      // Saffron pure stop
+      const Color(0xFFFFFDF9),
+      SjbSaffronHeaderTokens.saffronBurnt,
       SjbSaffronHeaderTokens.saffron,
-      // Center bright cream halo over saffron -> marigold blend
-      Color.alphaBlend(
-        SjbSaffronHeaderTokens.creamGlowColor,
-        Color.lerp(
-          SjbSaffronHeaderTokens.saffron,
-          SjbSaffronHeaderTokens.marigold,
-          0.5,
-        )!,
-      ),
-      // Brightest marigold right zone + cream halo
-      Color.alphaBlend(
-        SjbSaffronHeaderTokens.creamGlowColor,
-        SjbSaffronHeaderTokens.marigold,
-      ),
+      SjbSaffronHeaderTokens.marigold,
     ];
     for (final bg in samples) {
       expect(
@@ -157,6 +138,14 @@ void main() {
       );
       expect(
         _contrastRatio(SjbSaffronHeaderTokens.maroon, bg),
+        greaterThanOrEqualTo(4.5),
+      );
+      expect(
+        _contrastRatio(SjbSaffronHeaderTokens.brandSaffron, bg),
+        greaterThanOrEqualTo(4.5),
+      );
+      expect(
+        _contrastRatio(SjbSaffronHeaderTokens.inkMuted, bg),
         greaterThanOrEqualTo(4.5),
       );
     }

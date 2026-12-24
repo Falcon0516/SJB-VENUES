@@ -46,10 +46,9 @@ class _DepositPolicyScreenState extends ConsumerState<DepositPolicyScreen> {
                   description:
                       'Refundable deposit rules held untaxed until post-event inspection.',
                 ),
-                ResponsiveGrid(
-                  expandedColumns: 2,
-                  children: [
-                    LinenCard(
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final formCard = LinenCard(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
@@ -191,8 +190,8 @@ class _DepositPolicyScreenState extends ConsumerState<DepositPolicyScreen> {
                           ],
                         ],
                       ),
-                    ),
-                    PlasterCard(
+                    );
+                    final previewCard = PlasterCard(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -215,8 +214,26 @@ class _DepositPolicyScreenState extends ConsumerState<DepositPolicyScreen> {
                           ),
                         ],
                       ),
-                    ),
-                  ],
+                    );
+                    if (constraints.maxWidth >= 880) {
+                      return Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(flex: 6, child: formCard),
+                          SizedBox(width: s.lg),
+                          Expanded(flex: 5, child: previewCard),
+                        ],
+                      );
+                    }
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        formCard,
+                        SizedBox(height: s.lg),
+                        previewCard,
+                      ],
+                    );
+                  },
                 ),
               ],
             );

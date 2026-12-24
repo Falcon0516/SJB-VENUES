@@ -51,9 +51,10 @@ from app.modules.notifications.hod_resolver import (
     CANONICAL_DEPARTMENT_HODS,
     PAYMENT_SMS_EVENTS,
     classify_venue_sms_scope,
-    list_all_hod_targets,
+    list_all_hod_targets_from_db,
     normalize_e164_phone,
     resolve_department_hods_from_db,
+    resolve_effective_venue_hod_target,
     resolve_management_phones_from_db,
     resolve_principal_phones_from_db,
     resolve_venue_hod_target,
@@ -1316,7 +1317,7 @@ async def send_broadcast(
         pairs = await repository.list_active_users_by_role(db, UserRoleType.STAFF.value)
         user_targets = [u for u, _p in pairs]
     elif payload.audience == "hods":
-        hod_targets = await list_all_hod_targets(db, settings)
+        hod_targets = await list_all_hod_targets_from_db(db, redis, settings)
         phone_only_targets = [(t.label or t.name, t.phone) for t in hod_targets]
     elif payload.audience == "venue_hod":
         if payload.venue_id is None:
@@ -1336,7 +1337,7 @@ async def send_broadcast(
                 "Venue not found.",
                 status_code=status.HTTP_404_NOT_FOUND,
             )
-        hod = resolve_venue_hod_target(venue, settings)
+        hod = await resolve_effective_venue_hod_target(venue, db, redis, settings)
         if hod is not None:
             phone_only_targets = [(hod.label or hod.name, hod.phone)]
 

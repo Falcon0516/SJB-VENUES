@@ -92,10 +92,9 @@ class _AiFlagsScreenState extends ConsumerState<AiFlagsScreen> {
                   description:
                       'Adjust Customiser recommendation priorities, set monthly LLM budget caps, and toggle platform capabilities.',
                 ),
-                ResponsiveGrid(
-                  expandedColumns: 2,
-                  children: [
-                    LinenCard(
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final weightsCard = LinenCard(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
@@ -203,8 +202,8 @@ class _AiFlagsScreenState extends ConsumerState<AiFlagsScreen> {
                           ],
                         ],
                       ),
-                    ),
-                    Column(
+                    );
+                    final sideColumn = Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         SummaryCard(
@@ -270,8 +269,26 @@ class _AiFlagsScreenState extends ConsumerState<AiFlagsScreen> {
                           ),
                         ),
                       ],
-                    ),
-                  ],
+                    );
+                    if (constraints.maxWidth >= 920) {
+                      return Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(flex: 6, child: weightsCard),
+                          SizedBox(width: s.lg),
+                          Expanded(flex: 5, child: sideColumn),
+                        ],
+                      );
+                    }
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        weightsCard,
+                        SizedBox(height: s.lg),
+                        sideColumn,
+                      ],
+                    );
+                  },
                 ),
               ],
             );

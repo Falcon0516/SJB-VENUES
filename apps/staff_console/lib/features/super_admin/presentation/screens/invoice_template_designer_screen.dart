@@ -334,6 +334,7 @@ class _InvoiceTemplateDesignerScreenState
       title: 'Reorder & toggle blocks',
       child: ReorderableListView.builder(
         shrinkWrap: true,
+        buildDefaultDragHandles: false,
         physics: const NeverScrollableScrollPhysics(),
         itemCount: def.sections.length,
         onReorderItem: (oldIdx, newIdx) {
@@ -356,7 +357,7 @@ class _InvoiceTemplateDesignerScreenState
           return Container(
             key: ValueKey(sec.id),
             margin: EdgeInsets.only(bottom: s.xs),
-            padding: EdgeInsets.all(s.sm),
+            padding: EdgeInsets.symmetric(horizontal: s.sm, vertical: s.xs),
             decoration: BoxDecoration(
               color: c.surface,
               borderRadius: context.radii.smBorder,
@@ -370,10 +371,16 @@ class _InvoiceTemplateDesignerScreenState
                 Row(
                   children: [
                     if (widget.canEdit) ...[
-                      AppIcon(
-                        AppIcons.dragHandle,
-                        size: 16,
-                        color: c.inkMuted,
+                      ReorderableDragStartListener(
+                        index: idx,
+                        child: Padding(
+                          padding: EdgeInsets.all(s.xxs),
+                          child: AppIcon(
+                            AppIcons.dragHandle,
+                            size: 16,
+                            color: c.inkMuted,
+                          ),
+                        ),
                       ),
                       SizedBox(width: s.xs),
                     ],
@@ -1011,81 +1018,123 @@ class _VectorInvoicePreviewSheet extends StatelessWidget {
         final cols = sec.columns.isEmpty
             ? const ['description', 'sac', 'qty', 'amount']
             : sec.columns;
-        return Column(
+        String colHeader(String col) => switch (col) {
+              'description' => 'DESCRIPTION',
+              'sac' => 'SAC',
+              'qty' => 'QTY',
+              'rate' => 'RATE',
+              'taxable' => 'TAXABLE',
+              'tax_rate' => 'GST',
+              'amount' => 'AMOUNT',
+              _ => col.replaceAll('_', ' ').toUpperCase(),
+            };
+        bool isRightAligned(String col) =>
+            col == 'qty' ||
+            col == 'rate' ||
+            col == 'taxable' ||
+            col == 'tax_rate' ||
+            col == 'amount';
+        int colFlex(String col) => switch (col) {
+              'description' => 4,
+              'taxable' || 'amount' || 'rate' => 2,
+              _ => 1,
+            };
+        Widget buildTableRow(List<String> values, {required bool isHeader}) =>
+            Row(
+              children: [
+                for (var i = 0; i < cols.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 8),
+                  Expanded(
+                    flex: colFlex(cols[i]),
+                    child: Text(
+                      values[i],
+                      textAlign: isRightAligned(cols[i])
+                          ? TextAlign.right
+                          : TextAlign.left,
+                      style: isHeader
+                          ? t.overline.copyWith(fontSize: 9.5)
+                          : t.caption.tabular.copyWith(fontSize: 10.5),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ],
+            );
+
+        final minTableWidth =
+            cols.length <= 4 ? 0.0 : (cols.length * 76.0).clamp(440.0, 620.0);
+
+        final tableContent = Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Container(
-              padding: EdgeInsets.symmetric(vertical: s.xxs, horizontal: s.xs),
+              padding: EdgeInsets.symmetric(vertical: s.xs, horizontal: s.xs),
               color: definition.tableStyle == 'striped' ? c.ivory100 : null,
               decoration: definition.tableStyle == 'bordered'
                   ? BoxDecoration(border: Border.all(color: c.line))
                   : BoxDecoration(
                       border: Border(bottom: BorderSide(color: accent)),
                     ),
-              child: Row(
-                children: [
-                  for (final col in cols)
-                    Expanded(
-                      flex: col == 'description' ? 3 : 1,
-                      child: Text(
-                        col.toUpperCase(),
-                        style: t.overline,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                ],
+              child: buildTableRow(
+                [for (final col in cols) colHeader(col)],
+                isHeader: true,
               ),
             ),
             Padding(
-              padding: EdgeInsets.symmetric(vertical: s.xxs, horizontal: s.xs),
-              child: Row(
-                children: [
+              padding: EdgeInsets.symmetric(vertical: s.xs, horizontal: s.xs),
+              child: buildTableRow(
+                [
                   for (final col in cols)
-                    Expanded(
-                      flex: col == 'description' ? 3 : 1,
-                      child: Text(
-                        switch (col) {
-                          'description' => 'Main Auditorium (6h + Sat)',
-                          'sac' => '997212',
-                          'qty' => '1',
-                          'rate' => '₹34,500',
-                          'taxable' => '₹34,500',
-                          'tax_rate' => '18%',
-                          _ => '₹40,710',
-                        },
-                        style: t.caption.tabular,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
+                    switch (col) {
+                      'description' => 'Main Auditorium (6h + Sat)',
+                      'sac' => '997212',
+                      'qty' => '1',
+                      'rate' => '₹34,500',
+                      'taxable' => '₹34,500',
+                      'tax_rate' => '18%',
+                      _ => '₹40,710',
+                    },
                 ],
+                isHeader: false,
               ),
             ),
+            Divider(color: c.line, height: 1),
             Padding(
-              padding: EdgeInsets.symmetric(vertical: s.xxs, horizontal: s.xs),
-              child: Row(
-                children: [
+              padding: EdgeInsets.symmetric(vertical: s.xs, horizontal: s.xs),
+              child: buildTableRow(
+                [
                   for (final col in cols)
-                    Expanded(
-                      flex: col == 'description' ? 3 : 1,
-                      child: Text(
-                        switch (col) {
-                          'description' => 'Extra chairs (25) + Cleaning',
-                          'sac' => '997319',
-                          'qty' => '25',
-                          'rate' => '₹25',
-                          'taxable' => '₹2,625',
-                          'tax_rate' => '18%',
-                          _ => '₹3,098',
-                        },
-                        style: t.caption.tabular,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
+                    switch (col) {
+                      'description' => 'Extra chairs (25) + Cleaning',
+                      'sac' => '997319',
+                      'qty' => '25',
+                      'rate' => '₹25',
+                      'taxable' => '₹2,625',
+                      'tax_rate' => '18%',
+                      _ => '₹3,098',
+                    },
                 ],
+                isHeader: false,
               ),
             ),
           ],
         );
+
+        if (minTableWidth > 0) {
+          return LayoutBuilder(
+            builder: (context, constraints) {
+              if (constraints.maxWidth >= minTableWidth) {
+                return tableContent;
+              }
+              return SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: SizedBox(width: minTableWidth, child: tableContent),
+              );
+            },
+          );
+        }
+        return tableContent;
       case 'tax_breakdown':
         return Text(
           'CGST (9%): ₹3,341.25 · SGST (9%): ₹3,341.25 · Round-off: +₹0.50',

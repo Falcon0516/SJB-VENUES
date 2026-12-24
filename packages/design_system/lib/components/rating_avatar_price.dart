@@ -58,10 +58,25 @@ class AppAvatar extends StatelessWidget {
   final bool verified;
 
   String get _initials {
-    final parts = name.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
-    if (parts.isEmpty) return 'SJ';
-    if (parts.length == 1) return parts.first.substring(0, 1).toUpperCase();
-    return (parts.first[0] + parts.last[0]).toUpperCase();
+    final cleaned = name
+        .replaceAll(RegExp(r'\([^)]*\)'), ' ')
+        .trim()
+        .split(RegExp(r'\s+'))
+        .map((p) => p.replaceAll(RegExp('[^A-Za-z0-9]'), ''))
+        .where((p) => p.isNotEmpty)
+        .toList();
+    if (cleaned.isEmpty) return 'SJ';
+    // Skip honorific prefixes when selecting two-letter monogram.
+    const prefixes = {'dr', 'prof', 'mr', 'mrs', 'ms', 'sri', 'smt'};
+    final filtered = cleaned.length > 1 &&
+            prefixes.contains(cleaned.first.toLowerCase())
+        ? cleaned.sublist(1)
+        : cleaned;
+    if (filtered.length == 1) {
+      final w = filtered.first;
+      return (w.length >= 2 ? w.substring(0, 2) : w).toUpperCase();
+    }
+    return (filtered.first[0] + filtered.last[0]).toUpperCase();
   }
 
   @override

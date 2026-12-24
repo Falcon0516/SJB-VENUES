@@ -330,8 +330,8 @@ class HeritageBanner extends StatelessWidget {
     final effectiveMarks =
         marks ?? HeritageMark.fromContent(HeritageContent.of(context));
     assert(
-      effectiveMarks.length == 4 && effectiveMarks.last.isEmblem,
-      'Order must be: portrait1, portrait2, portrait3, college_emblem',
+      effectiveMarks.length >= 4 && effectiveMarks.length <= 5,
+      'Order must be: portrait1, portrait2, portrait3, college_emblem[, silver_jubilee_25]',
     );
 
     final effectiveOnTap =
@@ -370,7 +370,7 @@ class HeritageBanner extends StatelessWidget {
         HeritageVariant.compact => Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              for (var i = 0; i < 4; i++) ...[
+              for (var i = 0; i < effectiveMarks.length; i++) ...[
                 if (i > 0) const SizedBox(width: 8),
                 buildMedallion(i),
               ],
@@ -385,7 +385,7 @@ class HeritageBanner extends StatelessWidget {
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        for (var i = 0; i < 4; i++) ...[
+                        for (var i = 0; i < effectiveMarks.length; i++) ...[
                           if (i > 0) const SizedBox(width: 6),
                           buildMedallion(i, isPrint: true, overrideSize: 24),
                         ],
@@ -420,6 +420,10 @@ class HeritageBanner extends StatelessWidget {
                     buildMedallion(2, isPrint: true),
                     const SizedBox(width: 6),
                     buildMedallion(3, isPrint: true),
+                    if (effectiveMarks.length > 4) ...[
+                      const SizedBox(width: 6),
+                      buildMedallion(4, isPrint: true),
+                    ],
                   ],
                 ),
               );

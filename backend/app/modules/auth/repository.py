@@ -169,3 +169,60 @@ async def get_user_by_phone_excluding(
     )
     res = await db.execute(stmt)
     return res.scalar_one_or_none()
+
+
+async def get_user_by_email_excluding(
+    db: AsyncSession, email: str, *, exclude_user_id: uuid.UUID
+) -> User | None:
+    stmt = select(User).where(
+        User.email == email.lower().strip(),
+        User.id != exclude_user_id,
+        User.archived_at.is_(None),
+    )
+    res = await db.execute(stmt)
+    return res.scalar_one_or_none()
+
+
+async def list_users_for_admin(
+    db: AsyncSession, *, role_type: str | None = None
+) -> list[User]:
+    stmt = select(User).where(User.archived_at.is_(None))
+    if role_type:
+        stmt = stmt.where(User.role_type == role_type)
+    stmt = stmt.order_by(User.role_type.asc(), User.name.asc(), User.created_at.asc())
+    return list((await db.execute(stmt)).scalars().all())
+
+
+async def replace_user_primary_role(
+    db: AsyncSession,
+    *,
+    user_id: uuid.UUID,
+    role_id: uuid.UUID,
+    assigned_by: uuid.UUID | None = None,
+) -> None:
+    from sqlalchemy import delete
+
+    from app.core.models.rbac import UserRole
+
+    await db.execute(delete(UserRole).where(UserRole.user_id == user_id))
+    db.add(UserRole(user_id=user_id, role_id=role_id, assigned_by=assigned_by))
+    await db.flush()
+
+
+async def replace_user_venue_assignments(
+    db: AsyncSession,
+    *,
+    user_id: uuid.UUID,
+    venue_ids: list[uuid.UUID],
+) -> None:
+    from sqlalchemy import delete
+
+    from app.core.models.rbac import UserVenueAssignment
+
+    await db.execute(
+        delete(UserVenueAssignment).where(UserVenueAssignment.user_id == user_id)
+    )
+    for vid in dict.fromkeys(venue_ids):
+        db.add(UserVenueAssignment(user_id=user_id, venue_id=vid))
+    await db.flush()
+

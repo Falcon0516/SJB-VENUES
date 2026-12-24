@@ -739,7 +739,7 @@ class _ExploreAtriumHeaderDelegate extends SliverPersistentHeaderDelegate {
         child: AppIconButton(
           icon: AppIcons.bell,
           tooltip: 'Notifications',
-          color: SjbSaffronHeaderTokens.cream,
+          color: SjbSaffronHeaderTokens.chipIconAccent,
           badgeCount: unreadCount,
           onPressed: onBellTap,
         ),
@@ -881,12 +881,14 @@ class _ExploreAtriumHeaderDelegate extends SliverPersistentHeaderDelegate {
                             .effectiveDuration(context.motion.fast),
                         constraints: const BoxConstraints(minHeight: 52),
                         decoration: BoxDecoration(
-                          color: c.navy950.withValues(alpha: 0.94),
+                          color: c.isDark
+                              ? c.navy950.withValues(alpha: 0.94)
+                              : c.surface,
                           borderRadius: r.fullBorder,
                           border: Border.all(
                             color: isSearchFocused
-                                ? c.saffron400
-                                : Colors.white.withValues(alpha: 0.14),
+                                ? SjbSaffronHeaderTokens.brandSaffronAccent
+                                : SjbSaffronHeaderTokens.chipBorder,
                             width: isSearchFocused ? 1.5 : 1,
                           ),
                         ),
@@ -896,12 +898,16 @@ class _ExploreAtriumHeaderDelegate extends SliverPersistentHeaderDelegate {
                             controller: searchController,
                             onChanged: onSearchChanged,
                             onSubmitted: onSearchSubmitted,
-                            style: t.body.withColor(c.onNavy),
-                            cursorColor: c.saffron400,
+                            style: t.body.withColor(c.isDark ? c.onNavy : c.ink),
+                            cursorColor: c.isDark
+                                ? c.saffron400
+                                : SjbSaffronHeaderTokens.brandSaffronAccent,
                             textInputAction: TextInputAction.search,
                             decoration: InputDecoration(
                               hintText: searchHint,
-                              hintStyle: t.body.withColor(c.onNavyMuted),
+                              hintStyle: t.body.withColor(
+                                c.isDark ? c.onNavyMuted : c.inkMuted,
+                              ),
                               border: InputBorder.none,
                               enabledBorder: InputBorder.none,
                               focusedBorder: InputBorder.none,
@@ -915,7 +921,9 @@ class _ExploreAtriumHeaderDelegate extends SliverPersistentHeaderDelegate {
                                 child: AppIcon(
                                   AppIcons.search,
                                   size: 18,
-                                  color: c.saffron400,
+                                  color: c.isDark
+                                      ? c.saffron400
+                                      : SjbSaffronHeaderTokens.chipIconAccent,
                                 ),
                               ),
                               prefixIconConstraints: const BoxConstraints(
@@ -932,7 +940,9 @@ class _ExploreAtriumHeaderDelegate extends SliverPersistentHeaderDelegate {
                                       icon: AppIcon(
                                         AppIcons.close,
                                         size: 16,
-                                        color: c.onNavyMuted,
+                                        color: c.isDark
+                                            ? c.onNavyMuted
+                                            : c.inkMuted,
                                       ),
                                     ),
                                   Padding(
@@ -950,13 +960,25 @@ class _ExploreAtriumHeaderDelegate extends SliverPersistentHeaderDelegate {
                                           ),
                                           decoration: BoxDecoration(
                                             color: activeFilterCount > 0
-                                                ? c.saffron400
-                                                : c.navy700,
+                                                ? (c.isDark
+                                                    ? c.saffron400
+                                                    : SjbSaffronHeaderTokens
+                                                        .brandSaffronAccent)
+                                                : (c.isDark
+                                                    ? c.navy700
+                                                    : SjbSaffronHeaderTokens
+                                                        .sidebarActiveFill),
                                             borderRadius: r.fullBorder,
                                             border: Border.all(
                                               color: activeFilterCount > 0
-                                                  ? c.saffron400
-                                                  : c.lineOnDark,
+                                                  ? (c.isDark
+                                                      ? c.saffron400
+                                                      : SjbSaffronHeaderTokens
+                                                          .brandSaffronAccent)
+                                                  : (c.isDark
+                                                      ? c.lineOnDark
+                                                      : SjbSaffronHeaderTokens
+                                                          .chipBorder),
                                             ),
                                           ),
                                           child: Row(
@@ -966,8 +988,13 @@ class _ExploreAtriumHeaderDelegate extends SliverPersistentHeaderDelegate {
                                                 AppIcons.sliders,
                                                 size: 16,
                                                 color: activeFilterCount > 0
-                                                    ? c.navy950
-                                                    : c.onNavy,
+                                                    ? (c.isDark
+                                                        ? c.navy950
+                                                        : c.surface)
+                                                    : (c.isDark
+                                                        ? c.onNavy
+                                                        : SjbSaffronHeaderTokens
+                                                            .brandSaffron),
                                               ),
                                               if (activeFilterCount > 0) ...[
                                                 SizedBox(width: s.xxs),
@@ -975,7 +1002,11 @@ class _ExploreAtriumHeaderDelegate extends SliverPersistentHeaderDelegate {
                                                   '$activeFilterCount',
                                                   style: t
                                                       .caption.semibold.tabular
-                                                      .withColor(c.navy950),
+                                                      .withColor(
+                                                    c.isDark
+                                                        ? c.navy950
+                                                        : c.surface,
+                                                  ),
                                                 ),
                                               ],
                                             ],

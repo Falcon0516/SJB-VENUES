@@ -117,11 +117,9 @@ class _EscalationRulesScreenState extends ConsumerState<EscalationRulesScreen> {
                   ),
                 ),
                 SizedBox(height: s.lg),
-                ResponsiveGrid(
-                  expandedColumns: 2,
-                  children: [
-                    // Left: ordered rules + guided builder
-                    Column(
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final leftColumn = Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         SummaryCard(
@@ -130,6 +128,7 @@ class _EscalationRulesScreenState extends ConsumerState<EscalationRulesScreen> {
                           child: ReorderableListView.builder(
                             shrinkWrap: true,
                             physics: const NeverScrollableScrollPhysics(),
+                            buildDefaultDragHandles: false,
                             itemCount: rules.length,
                             onReorderItem: (oldIdx, newIdx) async {
                               if (!canEdit) return;
@@ -164,12 +163,22 @@ class _EscalationRulesScreenState extends ConsumerState<EscalationRulesScreen> {
                                   child: Row(
                                     children: [
                                       if (canEdit) ...[
-                                        AppIcon(
-                                          AppIcons.dragHandle,
-                                          size: 16,
-                                          color: c.inkMuted,
+                                        ReorderableDragStartListener(
+                                          index: idx,
+                                          child: Padding(
+                                            padding: EdgeInsets.only(
+                                              right: s.xs,
+                                              top: s.xxs,
+                                              bottom: s.xxs,
+                                            ),
+                                            child: AppIcon(
+                                              AppIcons.dragHandle,
+                                              size: 16,
+                                              color: c.inkMuted,
+                                            ),
+                                          ),
                                         ),
-                                        SizedBox(width: s.xs),
+                                        SizedBox(width: s.xxs),
                                       ],
                                       Expanded(
                                         child: Column(
@@ -187,6 +196,7 @@ class _EscalationRulesScreenState extends ConsumerState<EscalationRulesScreen> {
                                           ],
                                         ),
                                       ),
+                                      SizedBox(width: s.sm),
                                       StatusPill(
                                         label: r.isActive ? 'On' : 'Paused',
                                         tone: r.isActive
@@ -210,11 +220,28 @@ class _EscalationRulesScreenState extends ConsumerState<EscalationRulesScreen> {
                           ),
                         ],
                       ],
-                    ),
+                    );
+                    final testerCard = _buildRuleTester(context, venues);
 
-                    // Right: Live Rule Tester
-                    _buildRuleTester(context, venues),
-                  ],
+                    if (constraints.maxWidth >= 920) {
+                      return Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(flex: 6, child: leftColumn),
+                          SizedBox(width: s.lg),
+                          Expanded(flex: 5, child: testerCard),
+                        ],
+                      );
+                    }
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        leftColumn,
+                        SizedBox(height: s.lg),
+                        testerCard,
+                      ],
+                    );
+                  },
                 ),
               ],
             );

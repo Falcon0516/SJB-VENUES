@@ -105,19 +105,21 @@ void main() {
     final medallions = tester
         .widgetList<HeritageMedallion>(find.byType(HeritageMedallion))
         .toList();
-    expect(medallions.length, 4);
+    expect(medallions.length, 5);
     expect(medallions[0].semanticLabel, contains('Balagangadharanatha'));
     expect(medallions[1].semanticLabel, contains('Nirmalanandanatha'));
     expect(medallions[2].semanticLabel, contains('Prakashnath'));
     expect(medallions[3].isEmblem, isTrue);
+    expect(medallions[4].semanticLabel, contains('Silver Jubilee'));
 
     final xs = <double>[
-      for (var i = 0; i < 4; i++)
+      for (var i = 0; i < 5; i++)
         tester.getTopLeft(find.byType(HeritageMedallion).at(i)).dx,
     ];
     expect(xs[0], lessThan(xs[1]));
     expect(xs[1], lessThan(xs[2]));
     expect(xs[2], lessThan(xs[3]));
+    expect(xs[3], lessThan(xs[4]));
   });
 
   testWidgets(
