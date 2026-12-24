@@ -126,6 +126,12 @@ abstract interface class AdminRepository {
     required String name,
     required String email,
     required StaffRoleName role,
+    String? designation,
+    String? phone,
+    String? departmentCode,
+    List<String> smsRoutingRoles = const [],
+    List<String> assignedVenueIds = const [],
+    String? password,
   });
   Future<Result<String, AppFailure>> revokeUserSessions(String userId);
 
@@ -1528,16 +1534,59 @@ class AdminApiRepository implements AdminRepository {
 
   @override
   Future<Result<List<AdminUserAccount>, AppFailure>> listUsers() async {
-    // Note: Backend does not yet expose GET /api/v1/admin/users; seeded directory
-    // is shown alongside live session-revocation & coordinator assignment actions.
-    return Result.ok(_fake.users);
+    if (_useFakeApi) return Result.ok(_fake.users);
+    return _guard(() async {
+      final client = _ref.read(dioProvider);
+      final resp = await client.get<dynamic>(_v1(client, '/admin/users'));
+      final raw = resp.data;
+      final list = raw is List
+          ? raw
+          : ((raw as Map?)?['items'] as List?) ?? const [];
+      return [
+        for (final row in list)
+          if (row is Map)
+            AdminUserAccount.fromJson(row.cast<String, dynamic>()),
+      ];
+    });
   }
 
   @override
   Future<Result<AdminUserAccount, AppFailure>> updateUser(
     AdminUserAccount user,
   ) async {
-    return Result.ok(_fake.updateUser(user));
+    if (_useFakeApi) return Result.ok(_fake.updateUser(user));
+    return _guard(() async {
+      final client = _ref.read(dioProvider);
+      final payload = <String, dynamic>{
+        'name': user.name.trim(),
+        'email': user.email.trim().isEmpty ? null : user.email.trim(),
+        'phone': user.phone.trim().isEmpty ? null : user.phone.trim(),
+        'designation': (user.designation ?? '').trim().isEmpty
+            ? null
+            : user.designation!.trim(),
+        'department_code': (user.departmentCode ?? '').trim().isEmpty
+            ? null
+            : user.departmentCode!.trim().toUpperCase(),
+        if (user.roleType == UserRoleType.staff && user.staffRole != null)
+          'staff_role': user.staffRole!.wireValue,
+        if (user.roleType == UserRoleType.staff)
+          'sms_routing_roles': user.smsRoutingRoles,
+        if (user.roleType == UserRoleType.staff)
+          'assigned_venue_ids': user.assignedVenueIds,
+        'is_verified': user.isVerified,
+        'is_blocked': user.isBlocked,
+        'block_reason': (user.blockReason ?? '').trim().isEmpty
+            ? null
+            : user.blockReason!.trim(),
+      };
+      final resp = await client.patch<dynamic>(
+        _v1(client, '/admin/users/${user.id}'),
+        data: payload,
+      );
+      return AdminUserAccount.fromJson(
+        (resp.data as Map).cast<String, dynamic>(),
+      );
+    });
   }
 
   @override
@@ -1545,8 +1594,51 @@ class AdminApiRepository implements AdminRepository {
     required String name,
     required String email,
     required StaffRoleName role,
+    String? designation,
+    String? phone,
+    String? departmentCode,
+    List<String> smsRoutingRoles = const [],
+    List<String> assignedVenueIds = const [],
+    String? password,
   }) async {
-    return Result.ok(_fake.inviteStaff(name: name, email: email, role: role));
+    if (_useFakeApi) {
+      return Result.ok(
+        _fake.inviteStaff(
+          name: name,
+          email: email,
+          role: role,
+          designation: designation,
+          phone: phone,
+          departmentCode: departmentCode,
+          smsRoutingRoles: smsRoutingRoles,
+          assignedVenueIds: assignedVenueIds,
+        ),
+      );
+    }
+    return _guard(() async {
+      final client = _ref.read(dioProvider);
+      final resp = await client.post<dynamic>(
+        _v1(client, '/admin/users'),
+        data: <String, dynamic>{
+          'name': name.trim(),
+          if (email.trim().isNotEmpty) 'email': email.trim(),
+          if (phone != null && phone.trim().isNotEmpty) 'phone': phone.trim(),
+          if (designation != null && designation.trim().isNotEmpty)
+            'designation': designation.trim(),
+          if (departmentCode != null && departmentCode.trim().isNotEmpty)
+            'department_code': departmentCode.trim().toUpperCase(),
+          'staff_role': role.wireValue,
+          'sms_routing_roles': smsRoutingRoles,
+          if (assignedVenueIds.isNotEmpty)
+            'assigned_venue_ids': assignedVenueIds,
+          if (password != null && password.trim().isNotEmpty)
+            'password': password.trim(),
+        },
+      );
+      return AdminUserAccount.fromJson(
+        (resp.data as Map).cast<String, dynamic>(),
+      );
+    });
   }
 
   @override
@@ -2287,11 +2379,18 @@ class _FakeAdminStore {
       hodEmail: 'hod.ise@sjbit.edu.in',
     ),
     const DepartmentHodContactDto(
-      departmentCode: 'DEPT',
+      departmentCode: 'DEPT_SEMINAR',
       label: 'Dept Seminar',
       hodName: 'Dr. Suma Rao',
       hodPhone: '+919845011104',
       hodEmail: 'hod.dept@sjbit.edu.in',
+    ),
+    const DepartmentHodContactDto(
+      departmentCode: 'MECH',
+      label: 'Mechanical',
+      hodName: 'Dr. Venkatesh N.',
+      hodPhone: '+919845011105',
+      hodEmail: 'hod.mech@sjbit.edu.in',
     ),
   ];
   static const List<SmsRoutingSummaryDto> _defaultRoutingSummary =
@@ -3223,11 +3322,66 @@ class _FakeAdminStore {
         id: 'usr-staff-principal',
         name: 'Dr. Puttaraju K.',
         email: 'principal@sjbit.edu.in',
+        phone: '+919845011100',
+        roleType: UserRoleType.staff,
+        isVerified: true,
+        isBlocked: false,
+        designation: 'Principal',
+        departmentCode: 'ADMIN',
+        staffRole: StaffRoleName.principal,
+        smsRoutingRoles: ['principal'],
+      ),
+      AdminUserAccount(
+        id: 'usr-staff-mgmt',
+        name: 'College Management Office',
+        email: 'management@sjbit.edu.in',
         phone: '+918028612445',
         roleType: UserRoleType.staff,
         isVerified: true,
         isBlocked: false,
-        staffRole: StaffRoleName.principal,
+        designation: 'College Management',
+        departmentCode: 'ADMIN',
+        staffRole: StaffRoleName.administration,
+        smsRoutingRoles: ['management'],
+      ),
+      AdminUserAccount(
+        id: 'usr-staff-hod-cse',
+        name: 'Dr. Kavitha S.',
+        email: 'hod.cse@sjbit.edu.in',
+        phone: '+919845011102',
+        roleType: UserRoleType.staff,
+        isVerified: true,
+        isBlocked: false,
+        designation: 'CSE HOD',
+        departmentCode: 'CSE',
+        staffRole: StaffRoleName.venueCoordinator,
+        smsRoutingRoles: ['hod'],
+      ),
+      AdminUserAccount(
+        id: 'usr-staff-hod-ise',
+        name: 'Dr. Raghavendra M.',
+        email: 'hod.ise@sjbit.edu.in',
+        phone: '+919845011103',
+        roleType: UserRoleType.staff,
+        isVerified: true,
+        isBlocked: false,
+        designation: 'ISE HOD',
+        departmentCode: 'ISE',
+        staffRole: StaffRoleName.venueCoordinator,
+        smsRoutingRoles: ['hod'],
+      ),
+      AdminUserAccount(
+        id: 'usr-staff-hod-mech',
+        name: 'Dr. Venkatesh N.',
+        email: 'hod.mech@sjbit.edu.in',
+        phone: '+919845011105',
+        roleType: UserRoleType.staff,
+        isVerified: true,
+        isBlocked: false,
+        designation: 'Mechanical HOD',
+        departmentCode: 'MECH',
+        staffRole: StaffRoleName.venueCoordinator,
+        smsRoutingRoles: ['hod'],
       ),
       AdminUserAccount(
         id: 'usr-staff-finance',
@@ -3237,6 +3391,8 @@ class _FakeAdminStore {
         roleType: UserRoleType.staff,
         isVerified: true,
         isBlocked: false,
+        designation: 'Finance Officer',
+        departmentCode: 'ADMIN',
         staffRole: StaffRoleName.finance,
       ),
       AdminUserAccount(
@@ -3247,6 +3403,7 @@ class _FakeAdminStore {
         roleType: UserRoleType.staff,
         isVerified: true,
         isBlocked: false,
+        designation: 'Venue Coordinator',
         staffRole: StaffRoleName.venueCoordinator,
         assignedVenueIds: ['ven-csc-seminar'],
       ),
@@ -3804,11 +3961,88 @@ class _FakeAdminStore {
     return template;
   }
 
+  void _syncFakeStaffSmsRouting({
+    required AdminUserAccount? previous,
+    required AdminUserAccount current,
+  }) {
+    if (current.roleType != UserRoleType.staff) return;
+    final oldPhone = (previous?.phone ?? '').trim();
+    final newPhone = current.phone.trim();
+    final oldRoles = previous?.smsRoutingRoles.toSet() ?? <String>{};
+    final newRoles = current.isBlocked
+        ? <String>{}
+        : current.smsRoutingRoles.toSet();
+
+    List<String> syncList(List<String> list, String roleKey) {
+      final out = List<String>.from(list);
+      if (oldRoles.contains(roleKey) &&
+          oldPhone.isNotEmpty &&
+          (!newRoles.contains(roleKey) || oldPhone != newPhone)) {
+        out.removeWhere((p) => p == oldPhone);
+      }
+      if (newRoles.contains(roleKey) && newPhone.isNotEmpty) {
+        out
+          ..removeWhere((p) => p == newPhone)
+          ..insert(0, newPhone);
+      }
+      return out;
+    }
+
+    if (oldRoles.contains('principal') || newRoles.contains('principal')) {
+      _principalPhones = syncList(_principalPhones, 'principal');
+      _principalPhone =
+          _principalPhones.isNotEmpty ? _principalPhones.first : null;
+    }
+    if (oldRoles.contains('management') || newRoles.contains('management')) {
+      _managementPhones = syncList(_managementPhones, 'management');
+      _adminOfficePhone =
+          _managementPhones.isNotEmpty ? _managementPhones.first : null;
+    }
+    final oldDept = (previous?.departmentCode ?? '').trim().toUpperCase();
+    final newDept = (current.departmentCode ?? '').trim().toUpperCase();
+    if (oldRoles.contains('hod') || newRoles.contains('hod')) {
+      if (oldRoles.contains('hod') &&
+          oldDept.isNotEmpty &&
+          (!newRoles.contains('hod') || oldDept != newDept)) {
+        _departmentHods = [
+          for (final d in _departmentHods)
+            if (d.departmentCode.toUpperCase() == oldDept &&
+                d.hodPhone == oldPhone)
+              d.copyWith(hodPhone: '')
+            else
+              d,
+        ];
+      }
+      if (newRoles.contains('hod') && newDept.isNotEmpty) {
+        final idx = _departmentHods.indexWhere(
+          (d) => d.departmentCode.toUpperCase() == newDept,
+        );
+        final updated = DepartmentHodContactDto(
+          departmentCode: newDept,
+          label: idx >= 0 ? _departmentHods[idx].label : '$newDept HOD',
+          hodName: current.name,
+          hodPhone: newPhone,
+          hodEmail: current.email,
+        );
+        if (idx >= 0) {
+          _departmentHods = [
+            for (var i = 0; i < _departmentHods.length; i++)
+              if (i == idx) updated else _departmentHods[i],
+          ];
+        } else {
+          _departmentHods = [..._departmentHods, updated];
+        }
+      }
+    }
+  }
+
   AdminUserAccount updateUser(AdminUserAccount user) {
+    final prev = _users.where((u) => u.id == user.id).firstOrNull;
     _users = [
       for (final u in _users)
         if (u.id == user.id) user else u,
     ];
+    _syncFakeStaffSmsRouting(previous: prev, current: user);
     return user;
   }
 
@@ -3816,19 +4050,29 @@ class _FakeAdminStore {
     required String name,
     required String email,
     required StaffRoleName role,
+    String? designation,
+    String? phone,
+    String? departmentCode,
+    List<String> smsRoutingRoles = const [],
+    List<String> assignedVenueIds = const [],
   }) {
     final created = AdminUserAccount(
-      id: 'usr-staff-${_users.length + 1}',
+      id: 'usr-staff-${DateTime.now().microsecondsSinceEpoch}',
       name: name,
       email: email,
-      phone: '+918000000000',
+      phone: (phone ?? '').trim(),
       roleType: UserRoleType.staff,
       isVerified: true,
       isBlocked: false,
+      designation: designation,
+      departmentCode: departmentCode?.toUpperCase(),
       staffRole: role,
+      smsRoutingRoles: smsRoutingRoles,
+      assignedVenueIds: assignedVenueIds,
       totpEnabled: false,
     );
     _users = [..._users, created];
+    _syncFakeStaffSmsRouting(previous: null, current: created);
     return created;
   }
 

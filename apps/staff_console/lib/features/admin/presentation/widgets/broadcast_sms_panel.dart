@@ -1175,7 +1175,7 @@ class _HodDirectorySectionState extends ConsumerState<_HodDirectorySection> {
                       style: t.h3,
                     ),
                     Text(
-                      'Configure Principal, College Management, Department HOD contacts, and per-venue overrides.',
+                      'Configure Principal, College Management, Department HOD contacts, and per-venue overrides. Changes made in Users → Staff & Faculty sync here automatically.',
                       style: t.caption.withColor(c.inkMuted),
                     ),
                   ],

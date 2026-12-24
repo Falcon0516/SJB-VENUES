@@ -716,7 +716,7 @@ class _StaffCompactTopBar extends StatelessWidget {
                                   child: Text(
                                     roleBadge!,
                                     style: t.caption.semibold.withColor(
-                                      SjbSaffronHeaderTokens.cream,
+                                      SjbSaffronHeaderTokens.brandSaffron,
                                     ),
                                   ),
                                 ),
@@ -729,7 +729,7 @@ class _StaffCompactTopBar extends StatelessWidget {
                                   child: AppIconButton(
                                     icon: AppIcons.search,
                                     tooltip: 'Quick jump',
-                                    color: SjbSaffronHeaderTokens.cream,
+                                    color: SjbSaffronHeaderTokens.chipIconAccent,
                                     onPressed: onCommandPaletteTap,
                                   ),
                                 ),
@@ -743,7 +743,7 @@ class _StaffCompactTopBar extends StatelessWidget {
                                   child: AppIconButton(
                                     icon: AppIcons.logout,
                                     tooltip: 'Sign out',
-                                    color: SjbSaffronHeaderTokens.cream,
+                                    color: SjbSaffronHeaderTokens.chipIconAccent,
                                     onPressed: onSignOut,
                                   ),
                                 ),
@@ -1257,7 +1257,16 @@ class _StaffSidebarState extends State<_StaffSidebar> {
       duration: reduce ? Duration.zero : context.motion.base,
       curve: context.motion.curveEmphasizedDecel,
       width: width,
-      color: c.navy900,
+      decoration: BoxDecoration(
+        color: c.isDark ? c.navy900 : SjbSaffronHeaderTokens.sidebarSurface,
+        border: Border(
+          right: BorderSide(
+            color: c.isDark
+                ? c.lineOnDark
+                : SjbSaffronHeaderTokens.sidebarBorder,
+          ),
+        ),
+      ),
       child: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1291,7 +1300,11 @@ class _StaffSidebarState extends State<_StaffSidebar> {
                           Expanded(
                             child: Text(
                               'SJB Console',
-                              style: t.bodyLarge.semibold.withColor(c.onNavy),
+                              style: t.bodyLarge.semibold.withColor(
+                                c.isDark
+                                    ? c.onNavy
+                                    : SjbSaffronHeaderTokens.brandSaffron,
+                              ),
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
@@ -1300,7 +1313,12 @@ class _StaffSidebarState extends State<_StaffSidebar> {
                     },
                   ),
             ),
-            Divider(color: c.lineOnDark, height: 1),
+            Divider(
+              color: c.isDark
+                  ? c.lineOnDark
+                  : SjbSaffronHeaderTokens.sidebarBorder,
+              height: 1,
+            ),
             Expanded(
               child: Stack(
                 key: _listStackKey,
@@ -1318,6 +1336,18 @@ class _StaffSidebarState extends State<_StaffSidebar> {
                           d.group != null &&
                           d.group != prevGroup;
 
+                      final activeBg = c.isDark
+                          ? c.navy700
+                          : SjbSaffronHeaderTokens.sidebarActiveFill;
+                      final activeText = c.isDark
+                          ? c.onNavy
+                          : SjbSaffronHeaderTokens.brandSaffron;
+                      final inactiveText =
+                          c.isDark ? c.onNavyMuted : c.inkMuted;
+                      final activeIcon = c.isDark
+                          ? c.saffron400
+                          : SjbSaffronHeaderTokens.brandSaffronAccent;
+
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -1327,7 +1357,9 @@ class _StaffSidebarState extends State<_StaffSidebar> {
                                   EdgeInsets.fromLTRB(s.sm, s.md, s.sm, s.xs),
                               child: Text(
                                 d.group!.toUpperCase(),
-                                style: t.overline.withColor(c.onNavyMuted),
+                                style: t.overline.withColor(
+                                  c.isDark ? c.onNavyMuted : c.inkMuted,
+                                ),
                               ),
                             ),
                           Tooltip(
@@ -1341,13 +1373,13 @@ class _StaffSidebarState extends State<_StaffSidebar> {
                                 padding: EdgeInsets.symmetric(horizontal: s.sm),
                                 decoration: BoxDecoration(
                                   color:
-                                      selected ? c.navy700 : Colors.transparent,
+                                      selected ? activeBg : Colors.transparent,
                                   borderRadius: r.smBorder,
                                   border: _indicatorTop == null
                                       ? Border(
                                           left: BorderSide(
                                             color: selected
-                                                ? c.saffron400
+                                                ? activeIcon
                                                 : Colors.transparent,
                                             width: 2.5,
                                           ),
@@ -1362,17 +1394,21 @@ class _StaffSidebarState extends State<_StaffSidebar> {
                                     AppIcon(
                                       d.icon,
                                       size: 18,
-                                      color: selected
-                                          ? c.saffron400
-                                          : c.onNavyMuted,
+                                      color:
+                                          selected ? activeIcon : inactiveText,
                                     ),
                                     if (!widget.collapsed) ...[
                                       SizedBox(width: s.sm),
                                       Expanded(
                                         child: Text(
                                           d.label,
-                                          style: t.body.medium.withColor(
-                                            selected ? c.onNavy : c.onNavyMuted,
+                                          style: (selected
+                                                  ? t.body.semibold
+                                                  : t.body.medium)
+                                              .withColor(
+                                            selected
+                                                ? activeText
+                                                : inactiveText,
                                           ),
                                           overflow: TextOverflow.ellipsis,
                                         ),
@@ -1384,13 +1420,16 @@ class _StaffSidebarState extends State<_StaffSidebar> {
                                             vertical: 1,
                                           ),
                                           decoration: BoxDecoration(
-                                            color: c.saffron400,
+                                            color: activeIcon,
                                             borderRadius: r.fullBorder,
                                           ),
                                           child: Text(
                                             '${d.badgeCount}',
-                                            style: t.caption.tabular
-                                                .withColor(c.navy950),
+                                            style: t.caption.tabular.withColor(
+                                              c.isDark
+                                                  ? c.navy950
+                                                  : Colors.white,
+                                            ),
                                           ),
                                         ),
                                     ],
@@ -1414,7 +1453,9 @@ class _StaffSidebarState extends State<_StaffSidebar> {
                       child: IgnorePointer(
                         child: DecoratedBox(
                           decoration: BoxDecoration(
-                            color: c.saffron400,
+                            color: c.isDark
+                                ? c.saffron400
+                                : SjbSaffronHeaderTokens.brandSaffronAccent,
                             borderRadius: r.fullBorder,
                           ),
                         ),
@@ -1424,7 +1465,12 @@ class _StaffSidebarState extends State<_StaffSidebar> {
               ),
             ),
             if (showUserBlock) ...[
-              Divider(color: c.lineOnDark, height: 1),
+              Divider(
+                color: c.isDark
+                    ? c.lineOnDark
+                    : SjbSaffronHeaderTokens.sidebarBorder,
+                height: 1,
+              ),
               Padding(
                 padding: EdgeInsets.fromLTRB(s.xs, s.sm, s.xs, s.xs),
                 child: widget.userFooterWidget ??
@@ -1455,7 +1501,9 @@ class _StaffSidebarState extends State<_StaffSidebar> {
                                   key: const ValueKey('sidebar-sign-out'),
                                   icon: AppIcons.logout,
                                   tooltip: 'Sign out',
-                                  color: c.onNavy,
+                                  color: c.isDark
+                                      ? c.onNavy
+                                      : SjbSaffronHeaderTokens.chipIconAccent,
                                   onPressed: widget.onSignOut,
                                 ),
                               ],
@@ -1474,9 +1522,16 @@ class _StaffSidebarState extends State<_StaffSidebar> {
                                   child: Container(
                                     padding: EdgeInsets.all(s.xs),
                                     decoration: BoxDecoration(
-                                      color: c.navy950.withValues(alpha: 0.45),
+                                      color: c.isDark
+                                          ? c.navy950.withValues(alpha: 0.45)
+                                          : Colors.white,
                                       borderRadius: r.smBorder,
-                                      border: Border.all(color: c.lineOnDark),
+                                      border: Border.all(
+                                        color: c.isDark
+                                            ? c.lineOnDark
+                                            : SjbSaffronHeaderTokens
+                                                .sidebarBorder,
+                                      ),
                                     ),
                                     child: Row(
                                       children: [
@@ -1497,7 +1552,9 @@ class _StaffSidebarState extends State<_StaffSidebar> {
                                                 widget.userDisplayName ??
                                                     'Staff member',
                                                 style: t.caption.semibold
-                                                    .withColor(c.onNavy),
+                                                    .withColor(
+                                                  c.isDark ? c.onNavy : c.ink,
+                                                ),
                                                 maxLines: 1,
                                                 overflow: TextOverflow.ellipsis,
                                               ),
@@ -1505,7 +1562,9 @@ class _StaffSidebarState extends State<_StaffSidebar> {
                                                 Text(
                                                   widget.userRoleLabel!,
                                                   style: t.caption.withColor(
-                                                    c.onNavyMuted,
+                                                    c.isDark
+                                                        ? c.onNavyMuted
+                                                        : c.inkMuted,
                                                   ),
                                                   maxLines: 1,
                                                   overflow:
@@ -1533,9 +1592,16 @@ class _StaffSidebarState extends State<_StaffSidebar> {
                                       vertical: s.xs,
                                     ),
                                     decoration: BoxDecoration(
-                                      color: c.navy950.withValues(alpha: 0.55),
+                                      color: c.isDark
+                                          ? c.navy950.withValues(alpha: 0.55)
+                                          : Colors.white,
                                       borderRadius: r.smBorder,
-                                      border: Border.all(color: c.lineOnDark),
+                                      border: Border.all(
+                                        color: c.isDark
+                                            ? c.lineOnDark
+                                            : SjbSaffronHeaderTokens
+                                                .sidebarBorder,
+                                      ),
                                     ),
                                     child: Row(
                                       mainAxisAlignment:
@@ -1544,13 +1610,17 @@ class _StaffSidebarState extends State<_StaffSidebar> {
                                         AppIcon(
                                           AppIcons.logout,
                                           size: 16,
-                                          color: c.brass500,
+                                          color: c.isDark
+                                              ? c.brass500
+                                              : SjbSaffronHeaderTokens
+                                                  .chipIconAccent,
                                         ),
                                         SizedBox(width: s.xs),
                                         Text(
                                           'Sign out',
-                                          style: t.caption.semibold
-                                              .withColor(c.onNavy),
+                                          style: t.caption.semibold.withColor(
+                                            c.isDark ? c.onNavy : c.ink,
+                                          ),
                                         ),
                                       ],
                                     ),
@@ -1561,7 +1631,12 @@ class _StaffSidebarState extends State<_StaffSidebar> {
                           )),
               ),
             ],
-            Divider(color: c.lineOnDark, height: 1),
+            Divider(
+              color: c.isDark
+                  ? c.lineOnDark
+                  : SjbSaffronHeaderTokens.sidebarBorder,
+              height: 1,
+            ),
             Padding(
               padding: EdgeInsets.all(s.xs),
               child: AppIconButton(
@@ -1570,7 +1645,7 @@ class _StaffSidebarState extends State<_StaffSidebar> {
                     : AppIcons.chevronLeft,
                 tooltip:
                     widget.collapsed ? 'Expand sidebar' : 'Collapse sidebar',
-                color: c.onNavyMuted,
+                color: c.isDark ? c.onNavyMuted : c.inkMuted,
                 onPressed: widget.onToggleCollapse,
               ),
             ),
@@ -1677,7 +1752,7 @@ class _StaffTopBar extends StatelessWidget {
                 children: [
                   ConstrainedBox(
                     constraints: BoxConstraints(
-                      maxWidth: constraints.maxWidth * 0.28,
+                      maxWidth: constraints.maxWidth * 0.34,
                     ),
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
@@ -1722,7 +1797,8 @@ class _StaffTopBar extends StatelessWidget {
                                       const AppIcon(
                                         AppIcons.search,
                                         size: 15,
-                                        color: SjbSaffronHeaderTokens.cream,
+                                        color: SjbSaffronHeaderTokens
+                                            .chipIconAccent,
                                       ),
                                       if (!compactQuickJump) ...[
                                         if (!narrow) ...[
@@ -1730,7 +1806,7 @@ class _StaffTopBar extends StatelessWidget {
                                           Text(
                                             'Quick jump...',
                                             style: t.caption.withColor(
-                                              SjbSaffronHeaderTokens.cream,
+                                              SjbSaffronHeaderTokens.inkMuted,
                                             ),
                                           ),
                                           SizedBox(width: s.sm),
@@ -1739,7 +1815,7 @@ class _StaffTopBar extends StatelessWidget {
                                         Text(
                                           '⌘K',
                                           style: t.caption.semibold.withColor(
-                                            SjbSaffronHeaderTokens.marigold,
+                                            SjbSaffronHeaderTokens.brandSaffron,
                                           ),
                                         ),
                                       ],
@@ -1761,7 +1837,7 @@ class _StaffTopBar extends StatelessWidget {
                               child: Text(
                                 roleBadge!,
                                 style: t.caption.semibold.withColor(
-                                  SjbSaffronHeaderTokens.cream,
+                                  SjbSaffronHeaderTokens.brandSaffron,
                                 ),
                               ),
                             ),

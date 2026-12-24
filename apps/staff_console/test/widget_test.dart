@@ -239,9 +239,9 @@ void main() {
 
     expect(tester.takeException(), isNull);
     final medallions = find.byType(HeritageMedallion);
-    expect(medallions, findsNWidgets(4));
+    expect(medallions, findsNWidgets(5));
     final xs = [
-      for (var i = 0; i < 4; i++) tester.getRect(medallions.at(i)),
+      for (var i = 0; i < 5; i++) tester.getRect(medallions.at(i)),
     ];
     final minLeft = xs.map((r) => r.left).reduce((a, b) => a < b ? a : b);
     final maxRight = xs.map((r) => r.right).reduce((a, b) => a > b ? a : b);

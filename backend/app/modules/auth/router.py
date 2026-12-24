@@ -15,6 +15,10 @@ from app.core.redis import get_redis
 from app.modules.auth import service
 from app.modules.auth.deps import get_current_user, get_optional_user, get_renter_user
 from app.modules.auth.schemas import (
+    AdminStaffCreateRequest,
+    AdminUserListResponse,
+    AdminUserRead,
+    AdminUserUpdateRequest,
     DevFirebaseTokenRequest,
     DevFirebaseTokenResponse,
     EmailOtpRequest,
@@ -380,6 +384,58 @@ async def staff_password_reset_confirm(
         request_id=getattr(request.state, "request_id", None),
     )
     return MessageResponse(message="Staff password has been reset. Please sign in again.")
+
+
+@admin_auth_router.get("", response_model=AdminUserListResponse)
+async def list_admin_users(
+    role_type: str | None = None,
+    _staff: StaffContext = Depends(require_permission(PermissionCode.USERS_VIEW)),
+    db: AsyncSession = Depends(get_db),
+) -> AdminUserListResponse:
+    """List renters and staff/faculty directory records with designations and SMS routing roles."""
+    return await service.list_admin_users(db, role_type=role_type)
+
+
+@admin_auth_router.post("", response_model=AdminUserRead, status_code=201)
+async def create_admin_staff_user(
+    payload: AdminStaffCreateRequest,
+    request: Request,
+    staff: StaffContext = Depends(require_permission(PermissionCode.USERS_MANAGE)),
+    db: AsyncSession = Depends(get_db),
+    redis: Redis = Depends(get_redis),
+) -> AdminUserRead:
+    """Add a new faculty/staff member and sync their contact details to SMS Notification routing."""
+    return await service.create_admin_staff_user(
+        db,
+        redis,
+        actor=staff.user,
+        actor_permissions=staff.permissions,
+        payload=payload,
+        ip=getattr(request.state, "client_ip", None),
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@admin_auth_router.patch("/{user_id}", response_model=AdminUserRead)
+async def update_admin_user(
+    user_id: uuid.UUID,
+    payload: AdminUserUpdateRequest,
+    request: Request,
+    staff: StaffContext = Depends(require_permission(PermissionCode.USERS_MANAGE)),
+    db: AsyncSession = Depends(get_db),
+    redis: Redis = Depends(get_redis),
+) -> AdminUserRead:
+    """Edit staff/user name, designation, phone, email, role, department, and SMS routing sync."""
+    return await service.update_admin_user(
+        db,
+        redis,
+        actor=staff.user,
+        actor_permissions=staff.permissions,
+        target_user_id=user_id,
+        payload=payload,
+        ip=getattr(request.state, "client_ip", None),
+        request_id=getattr(request.state, "request_id", None),
+    )
 
 
 @admin_auth_router.post("/{user_id}/revoke-sessions", response_model=MessageResponse)

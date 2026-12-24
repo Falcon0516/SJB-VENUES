@@ -274,3 +274,66 @@ class MeMediaCompleteResponse(BaseModel):
     url: str
     purpose: MeMediaPurpose
     url_variants: dict[str, Any] = Field(default_factory=dict)
+
+
+SmsRoutingRoleLiteral = Literal["principal", "management", "hod"]
+
+
+class AdminUserDocumentRead(BaseModel):
+    id: uuid.UUID
+    kind: str
+    file_name: str
+    status: str
+
+
+class AdminUserRead(BaseModel):
+    id: uuid.UUID
+    name: str
+    email: str | None = None
+    phone: str | None = None
+    role_type: str
+    is_verified: bool
+    is_blocked: bool
+    block_reason: str | None = None
+    organisation_name: str | None = None
+    designation: str | None = None
+    department_code: str | None = None
+    staff_role: str | None = None
+    sms_routing_roles: list[str] = Field(default_factory=list)
+    assigned_venue_ids: list[uuid.UUID] = Field(default_factory=list)
+    documents: list[AdminUserDocumentRead] = Field(default_factory=list)
+    bookings_count: int = 0
+    totp_enabled: bool = False
+    created_at: datetime
+    updated_at: datetime
+
+
+class AdminUserListResponse(BaseModel):
+    items: list[AdminUserRead]
+
+
+class AdminStaffCreateRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    designation: str | None = Field(default=None, max_length=160)
+    email: AppEmailStr | None = None
+    phone: str | None = Field(default=None, max_length=32)
+    department_code: str | None = Field(default=None, max_length=40)
+    staff_role: str = Field(default="venue_coordinator", max_length=64)
+    sms_routing_roles: list[SmsRoutingRoleLiteral] = Field(default_factory=list, max_length=5)
+    assigned_venue_ids: list[uuid.UUID] = Field(default_factory=list, max_length=50)
+    password: str | None = Field(default=None, min_length=8, max_length=128)
+
+
+class AdminUserUpdateRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    designation: str | None = Field(default=None, max_length=160)
+    email: AppEmailStr | None = None
+    phone: str | None = Field(default=None, max_length=32)
+    department_code: str | None = Field(default=None, max_length=40)
+    staff_role: str | None = Field(default=None, max_length=64)
+    sms_routing_roles: list[SmsRoutingRoleLiteral] | None = Field(default=None, max_length=5)
+    assigned_venue_ids: list[uuid.UUID] | None = Field(default=None, max_length=50)
+    is_verified: bool | None = None
+    is_blocked: bool | None = None
+    block_reason: str | None = Field(default=None, max_length=500)
+

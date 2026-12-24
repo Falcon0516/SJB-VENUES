@@ -89,6 +89,7 @@ class HeritageContent {
     required this.order,
     required this.slots,
     required this.emblem,
+    this.silverJubilee = _defaultSilverJubilee,
     required this.desktopLight,
     required this.desktopDark,
     required this.mobileLight,
@@ -105,7 +106,8 @@ class HeritageContent {
     final rawOrder = (json['order'] as List<dynamic>? ?? canonicalOrder)
         .map((e) => e.toString())
         .toList(growable: false);
-    if (!listEquals(rawOrder, canonicalOrder)) {
+    if (!listEquals(rawOrder, canonicalOrder) &&
+        !listEquals(rawOrder, legacyOrder)) {
       throw FormatException(
         'Heritage order must be $canonicalOrder, got $rawOrder',
       );
@@ -184,11 +186,16 @@ class HeritageContent {
     final emblem = rawEmblem != null
         ? parseSlot(rawEmblem, isEmblem: true)
         : fallback.emblem;
+    final rawSilverJubilee = json['silver_jubilee'] as Map<String, dynamic>?;
+    final silverJubilee = rawSilverJubilee != null
+        ? parseSlot(rawSilverJubilee, isEmblem: true)
+        : _defaultSilverJubilee;
 
     final parsedSlots = rawSlots.length == 3 ? rawSlots : fallback.slots;
     final parsedIds = <String>[
       ...parsedSlots.map((s) => s.id),
       emblem.id,
+      silverJubilee.id,
     ];
     if (!listEquals(parsedIds, canonicalOrder)) {
       throw FormatException(
@@ -196,13 +203,15 @@ class HeritageContent {
       );
     }
 
-    final anyProvisional =
-        parsedSlots.any((s) => s.isProvisional) || emblem.isProvisional;
+    final anyProvisional = parsedSlots.any((s) => s.isProvisional) ||
+        emblem.isProvisional ||
+        silverJubilee.isProvisional;
 
     return HeritageContent(
       order: canonicalOrder,
       slots: parsedSlots,
       emblem: emblem,
+      silverJubilee: silverJubilee,
       desktopLight: parseVariant(
         desktopMap['light'] as Map<String, dynamic>? ?? const {},
         fallback.desktopLight,
@@ -227,12 +236,34 @@ class HeritageContent {
     );
   }
 
-  static const List<String> canonicalOrder = <String>[
+  static const List<String> legacyOrder = <String>[
     'heritage_1',
     'heritage_2',
     'heritage_3',
     'college_emblem',
   ];
+
+  static const List<String> canonicalOrder = <String>[
+    'heritage_1',
+    'heritage_2',
+    'heritage_3',
+    'college_emblem',
+    'silver_jubilee_25',
+  ];
+
+  static const HeritageSlot _defaultSilverJubilee = HeritageSlot(
+    id: 'silver_jubilee_25',
+    file: '${_heritageAssetRoot}provisional/silver_jubilee_25.webp',
+    finalFile: '${_heritageAssetRoot}final/silver_jubilee_25.webp',
+    resolvedFile: '${_heritageAssetRoot}provisional/silver_jubilee_25.webp',
+    isProvisional: true,
+    positionInBanner: 'header row, right of college emblem',
+    name: 'SJBIT Silver Jubilee – 25 Years of Excellence',
+    designation: '25 Years of Excellence in Education · Silver Jubilee Year 2026',
+    nameKn: 'ಎಸ್.ಜೆ.ಬಿ. ತಾಂತ್ರಿಕ ಮಹಾವಿದ್ಯಾಲಯ ರಜತ ಮಹೋತ್ಸವ – 25 ವರ್ಷಗಳ ಶ್ರೇಷ್ಠತೆ',
+    semanticLabel: 'SJB Institute of Technology 25 Years Silver Jubilee 2026 logo',
+    isEmblem: true,
+  );
 
   static const String _heritageAssetRoot = 'assets/heritage/';
   static const String _jsonRelativePath = 'assets/heritage/heritage.json';
@@ -328,6 +359,7 @@ class HeritageContent {
   final List<String> order;
   final List<HeritageSlot> slots;
   final HeritageSlot emblem;
+  final HeritageSlot silverJubilee;
   final HeritageBannerVariant desktopLight;
   final HeritageBannerVariant desktopDark;
   final HeritageBannerVariant mobileLight;
@@ -336,9 +368,10 @@ class HeritageContent {
   final String bannerSemanticLabel;
   final bool provisional;
 
-  /// All four circular marks in strict canonical order:
-  /// `heritage_1 -> heritage_2 -> heritage_3 -> college_emblem`.
-  List<HeritageSlot> get orderedMarks => <HeritageSlot>[...slots, emblem];
+  /// All five circular marks in strict canonical order:
+  /// `heritage_1 -> heritage_2 -> heritage_3 -> college_emblem -> silver_jubilee_25`.
+  List<HeritageSlot> get orderedMarks =>
+      <HeritageSlot>[...slots, emblem, silverJubilee];
 
   HeritageBannerVariant bannerVariant({
     required bool desktop,

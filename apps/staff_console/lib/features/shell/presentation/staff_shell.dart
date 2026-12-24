@@ -420,14 +420,14 @@ class _AiAdvisorChip extends StatelessWidget {
               const AppIcon(
                 AppIcons.customise,
                 size: 14,
-                color: SjbSaffronHeaderTokens.marigold,
+                color: SjbSaffronHeaderTokens.chipIconAccent,
               ),
               if (!compact) ...[
                 SizedBox(width: s.xxs),
                 Text(
                   'AI Advisor',
                   style: t.caption.semibold.withColor(
-                    SjbSaffronHeaderTokens.cream,
+                    SjbSaffronHeaderTokens.chipForeground,
                   ),
                 ),
               ],
@@ -485,7 +485,7 @@ class _RealtimeStatusChip extends StatelessWidget {
               Text(
                 label,
                 style: t.caption.semibold.withColor(
-                  SjbSaffronHeaderTokens.cream,
+                  SjbSaffronHeaderTokens.chipForeground,
                 ),
               ),
             ],
@@ -529,7 +529,7 @@ class _NotificationBellButton extends StatelessWidget {
                 AppIcon(
                   AppIcons.bell,
                   size: 20,
-                  color: SjbSaffronHeaderTokens.cream,
+                  color: SjbSaffronHeaderTokens.chipIconAccent,
                   semanticLabel: 'Notifications ($unreadCount unread)',
                 ),
                 if (unreadCount > 0)
@@ -542,13 +542,13 @@ class _NotificationBellButton extends StatelessWidget {
                         vertical: 1,
                       ),
                       decoration: BoxDecoration(
-                        color: SjbSaffronHeaderTokens.marigold,
+                        color: SjbSaffronHeaderTokens.brandSaffronAccent,
                         borderRadius: r.fullBorder,
                       ),
                       child: Text(
                         unreadCount > 99 ? '99+' : '$unreadCount',
                         style: t.caption.semibold.withColor(
-                          SjbSaffronHeaderTokens.ink,
+                          Colors.white,
                         ),
                       ),
                     ),
@@ -775,7 +775,7 @@ class _StaffAvatarMenuButton extends ConsumerWidget {
                 Text(
                   initials.isEmpty ? 'S' : initials,
                   style: t.caption.semibold.withColor(
-                    SjbSaffronHeaderTokens.marigold,
+                    SjbSaffronHeaderTokens.brandSaffron,
                   ),
                 ),
                 SizedBox(width: context.space.xs),
@@ -785,7 +785,7 @@ class _StaffAvatarMenuButton extends ConsumerWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: t.caption.semibold.withColor(
-                      SjbSaffronHeaderTokens.cream,
+                      SjbSaffronHeaderTokens.chipForeground,
                     ),
                   ),
                 ),

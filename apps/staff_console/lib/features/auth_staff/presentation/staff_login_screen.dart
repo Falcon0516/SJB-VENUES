@@ -419,6 +419,30 @@ class _StaffLoginScreenState extends ConsumerState<StaffLoginScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 const HeritageBannerArtwork(),
+                Container(
+                  width: double.infinity,
+                  padding: EdgeInsets.symmetric(
+                    horizontal: s.md,
+                    vertical: s.xs,
+                  ),
+                  decoration: BoxDecoration(
+                    gradient: Theme.of(context).brightness == Brightness.dark
+                        ? null
+                        : SjbSaffronHeaderTokens.bandBaseGradient,
+                    border: Border(
+                      bottom: BorderSide(
+                        color: SjbSaffronHeaderTokens.brandSaffronAccent
+                            .withValues(alpha: 0.45),
+                      ),
+                    ),
+                  ),
+                  child: const Center(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: SjbHeritageLogosRow(logoSize: 40),
+                    ),
+                  ),
+                ),
                 SizedBox(
                   height: isMedium ? 210 : 180,
                   child: const _StaffLoginArchitecturalPanel(bannerMode: true),
@@ -849,8 +873,8 @@ class _StaffLoginArchitecturalPanelState
 }
 
 /// Full-width institutional header bar for laptop Staff Sign-In viewports,
-/// extending the 2+2 medallion columns cleanly from the left edge to the
-/// right edge in the same compact vertical band height.
+/// matching the light saffron main college website aesthetic and featuring
+/// all 5 heritage & Silver Jubilee 25 Years logos cleanly edge to edge.
 class _StaffLoginFullWidthHeader extends StatelessWidget {
   const _StaffLoginFullWidthHeader();
 
@@ -859,19 +883,17 @@ class _StaffLoginFullWidthHeader extends StatelessWidget {
     final c = context.colors;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final content = HeritageContent.of(context);
-    final bandColor =
-        dark ? AppColors.heritageSurfaceDark : AppColors.heritageSurfaceLight;
-    final hairlineColor = dark ? c.lineOnDark : c.line;
 
     final leftTop = content.slots[0];
     final leftBottom = content.slots[1];
     final rightTop = content.slots[2];
     final rightBottom = content.emblem;
+    final silverJubilee = content.silverJubilee;
 
-    Widget medallion(HeritageSlot slot) => HeritageMedallion(
+    Widget medallion(HeritageSlot slot, {double size = 48}) => HeritageMedallion(
           image: slot.toImageProvider(),
           semanticLabel: slot.semanticLabel,
-          size: 48,
+          size: size,
           isEmblem: slot.isEmblem,
           svgAssetPath: slot.isSvg ? slot.resolvedFile : null,
           package: slot.package,
@@ -882,8 +904,19 @@ class _StaffLoginFullWidthHeader extends StatelessWidget {
       textDirection: TextDirection.ltr,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: bandColor,
-          border: Border(bottom: BorderSide(color: hairlineColor)),
+          gradient: dark
+              ? const LinearGradient(
+                  colors: <Color>[Color(0xFF0F2238), Color(0xFF152A44)],
+                )
+              : SjbSaffronHeaderTokens.bandBaseGradient,
+          border: Border(
+            bottom: BorderSide(
+              color: dark
+                  ? c.lineOnDark
+                  : SjbSaffronHeaderTokens.brandSaffronAccent,
+              width: dark ? 1 : 2.5,
+            ),
+          ),
         ),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 10),
@@ -906,10 +939,11 @@ class _StaffLoginFullWidthHeader extends StatelessWidget {
                       '|| Jai Sri Gurudev ||',
                       textAlign: TextAlign.center,
                       style: TextStyle(
-                        fontFamily: AppTypography.serifFontFamily,
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w700,
-                        color: dark ? c.saffron300 : const Color(0xFF9B1C1C),
+                        fontFamily: AppTypography.packagedSansFontFamily,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 1.8,
+                        color: dark ? c.saffron300 : SjbSaffronHeaderTokens.maroon,
                         height: 1.2,
                       ),
                     ),
@@ -920,8 +954,8 @@ class _StaffLoginFullWidthHeader extends StatelessWidget {
                       style: TextStyle(
                         fontFamily: AppTypography.serifFontFamily,
                         fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                        color: dark ? c.onNavy : const Color(0xFF1D1B18),
+                        fontWeight: FontWeight.w600,
+                        color: dark ? c.onNavy : SjbSaffronHeaderTokens.ink,
                         height: 1.2,
                       ),
                     ),
@@ -933,22 +967,25 @@ class _StaffLoginFullWidthHeader extends StatelessWidget {
                         fontFamily: AppTypography.serifFontFamily,
                         fontSize: 23,
                         fontWeight: FontWeight.w800,
-                        letterSpacing: 0.6,
+                        letterSpacing: 0.7,
                         color: dark
                             ? SjbSaffronHeaderTokens.cream
-                            : const Color(0xFF0B1FA8),
+                            : SjbSaffronHeaderTokens.brandSaffron,
                         height: 1.15,
                       ),
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'Kengeri, Bengaluru - 560 060',
+                      'AN AUTONOMOUS INSTITUTE UNDER VTU · Kengeri, Bengaluru – 560 060',
                       textAlign: TextAlign.center,
                       style: TextStyle(
-                        fontFamily: AppTypography.serifFontFamily,
-                        fontSize: 12.5,
+                        fontFamily: AppTypography.packagedSansFontFamily,
+                        fontSize: 11,
                         fontWeight: FontWeight.w600,
-                        color: dark ? c.onNavyMuted : const Color(0xFF2D2A26),
+                        letterSpacing: 0.5,
+                        color: dark
+                            ? c.onNavyMuted
+                            : SjbSaffronHeaderTokens.inkMuted,
                         height: 1.2,
                       ),
                     ),
@@ -961,8 +998,11 @@ class _StaffLoginFullWidthHeader extends StatelessWidget {
                           gradient: LinearGradient(
                             colors: <Color>[
                               Colors.transparent,
-                              (dark ? c.saffron400 : const Color(0xFFE87A24))
-                                  .withValues(alpha: 0.75),
+                              (dark
+                                      ? c.saffron400
+                                      : SjbSaffronHeaderTokens
+                                          .brandSaffronAccent)
+                                  .withValues(alpha: 0.65),
                               Colors.transparent,
                             ],
                           ),
@@ -973,12 +1013,19 @@ class _StaffLoginFullWidthHeader extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 24),
-              Column(
+              Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  medallion(rightTop),
-                  const SizedBox(height: 8),
-                  medallion(rightBottom),
+                  Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      medallion(rightTop),
+                      const SizedBox(height: 8),
+                      medallion(rightBottom),
+                    ],
+                  ),
+                  const SizedBox(width: 10),
+                  medallion(silverJubilee, size: 68),
                 ],
               ),
             ],

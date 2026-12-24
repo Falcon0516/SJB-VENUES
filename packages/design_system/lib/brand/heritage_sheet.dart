@@ -159,7 +159,9 @@ class _HeritageSlotTile extends StatelessWidget {
                     ? 'nirmalanandanatha'
                     : slot.id == 'heritage_3'
                         ? 'prakashnath'
-                        : 'sjbit_emblem',
+                        : slot.id == 'silver_jubilee_25'
+                            ? 'silver_jubilee_25'
+                            : 'sjbit_emblem',
             assetPath: slot.resolvedFile,
             name: title,
             designation:

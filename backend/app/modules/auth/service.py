@@ -59,6 +59,11 @@ from app.modules.audit import service as audit_service
 from app.modules.auth import repository
 from app.modules.auth.deps import user_revoked_after_key
 from app.modules.auth.schemas import (
+    AdminStaffCreateRequest,
+    AdminUserDocumentRead,
+    AdminUserListResponse,
+    AdminUserRead,
+    AdminUserUpdateRequest,
     AuthUserSummary,
     MeMediaCompleteRequest,
     MeMediaCompleteResponse,
@@ -1148,6 +1153,599 @@ async def revoke_user_sessions(
     )
     await db.commit()
     return revoked_count
+
+
+def _derive_default_sms_roles(
+    *,
+    staff_role: str | None,
+    designation: str | None,
+    department_code: str | None,
+) -> list[str]:
+    roles: list[str] = []
+    desig_low = (designation or "").strip().lower()
+    if staff_role == "principal" or "principal" in desig_low:
+        roles.append("principal")
+    if staff_role == "administration":
+        roles.append("management")
+    if department_code and ("hod" in desig_low or "head" in desig_low):
+        roles.append("hod")
+    return roles
+
+
+def _normalize_sms_routing_roles(raw_roles: list[str] | None) -> list[str]:
+    if not raw_roles:
+        return []
+    allowed = {"principal", "management", "hod"}
+    out: list[str] = []
+    for item in raw_roles:
+        val = str(item).strip().lower()
+        if val in allowed and val not in out:
+            out.append(val)
+    return out
+
+
+async def _build_admin_user_reads(
+    db: AsyncSession, users: list[User]
+) -> list[AdminUserRead]:
+    if not users:
+        return []
+    from sqlalchemy import func, select
+
+    from app.core.models.bookings import Booking, Document
+    from app.core.models.rbac import StaffRole, UserRole, UserVenueAssignment
+
+    user_ids = [u.id for u in users]
+    profiles = {
+        p.user_id: p
+        for p in (await db.execute(select(Profile).where(Profile.user_id.in_(user_ids))))
+        .scalars()
+        .all()
+    }
+    totps = {
+        t.user_id: t.is_enabled
+        for t in (await db.execute(select(StaffTotp).where(StaffTotp.user_id.in_(user_ids))))
+        .scalars()
+        .all()
+    }
+    role_rows = (
+        await db.execute(
+            select(UserRole.user_id, StaffRole.name)
+            .join(StaffRole, StaffRole.id == UserRole.role_id)
+            .where(UserRole.user_id.in_(user_ids))
+        )
+    ).all()
+    role_by_user: dict[uuid.UUID, str] = {}
+    for uid, role_name in role_rows:
+        role_by_user.setdefault(uid, role_name)
+
+    venue_rows = (
+        await db.execute(
+            select(UserVenueAssignment.user_id, UserVenueAssignment.venue_id).where(
+                UserVenueAssignment.user_id.in_(user_ids)
+            )
+        )
+    ).all()
+    venues_by_user: dict[uuid.UUID, list[uuid.UUID]] = {}
+    for uid, vid in venue_rows:
+        venues_by_user.setdefault(uid, []).append(vid)
+
+    doc_rows = (
+        await db.execute(
+            select(Document)
+            .where(Document.user_id.in_(user_ids), Document.archived_at.is_(None))
+            .order_by(Document.created_at.desc())
+        )
+    ).scalars().all()
+    docs_by_user: dict[uuid.UUID, list[AdminUserDocumentRead]] = {}
+    for doc in doc_rows:
+        docs_by_user.setdefault(doc.user_id, []).append(
+            AdminUserDocumentRead(
+                id=doc.id,
+                kind=doc.kind,
+                file_name=doc.filename,
+                status=doc.status,
+            )
+        )
+
+    booking_counts = {
+        uid: int(cnt)
+        for uid, cnt in (
+            await db.execute(
+                select(Booking.user_id, func.count(Booking.id))
+                .where(Booking.user_id.in_(user_ids))
+                .group_by(Booking.user_id)
+            )
+        ).all()
+    }
+
+    items: list[AdminUserRead] = []
+    for u in users:
+        prof = profiles.get(u.id)
+        extra = prof.extra if prof and isinstance(prof.extra, dict) else {}
+        staff_role = role_by_user.get(u.id)
+        designation = str(extra.get("designation") or "").strip() or None
+        department_code = str(extra.get("department_code") or "").strip().upper() or None
+        raw_sms_roles = extra.get("sms_routing_roles")
+        if isinstance(raw_sms_roles, list):
+            sms_roles = _normalize_sms_routing_roles([str(r) for r in raw_sms_roles])
+        elif u.role_type == UserRoleType.STAFF.value:
+            sms_roles = _derive_default_sms_roles(
+                staff_role=staff_role,
+                designation=designation,
+                department_code=department_code,
+            )
+        else:
+            sms_roles = []
+        block_reason = str(extra.get("block_reason") or "").strip() or None
+        items.append(
+            AdminUserRead(
+                id=u.id,
+                name=u.name,
+                email=u.email,
+                phone=u.phone,
+                role_type=u.role_type,
+                is_verified=u.is_verified,
+                is_blocked=u.is_blocked,
+                block_reason=block_reason,
+                organisation_name=prof.organisation if prof else None,
+                designation=designation,
+                department_code=department_code,
+                staff_role=staff_role,
+                sms_routing_roles=sms_roles,
+                assigned_venue_ids=venues_by_user.get(u.id, []),
+                documents=docs_by_user.get(u.id, []),
+                bookings_count=booking_counts.get(u.id, 0),
+                totp_enabled=totps.get(u.id, False),
+                created_at=u.created_at,
+                updated_at=u.updated_at,
+            )
+        )
+    return items
+
+
+async def list_admin_users(
+    db: AsyncSession, *, role_type: str | None = None
+) -> AdminUserListResponse:
+    norm_role = role_type.strip().lower() if role_type else None
+    if norm_role and norm_role not in {UserRoleType.RENTER.value, UserRoleType.STAFF.value}:
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR,
+            "role_type must be 'renter' or 'staff'.",
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        )
+    users = await repository.list_users_for_admin(db, role_type=norm_role)
+    return AdminUserListResponse(items=await _build_admin_user_reads(db, users))
+
+
+async def create_admin_staff_user(
+    db: AsyncSession,
+    redis: Redis,
+    *,
+    actor: User,
+    actor_permissions: frozenset[str],
+    payload: AdminStaffCreateRequest,
+    ip: str | None = None,
+    request_id: str | None = None,
+) -> AdminUserRead:
+    from sqlalchemy import select
+
+    from app.core.enums import PermissionCode, StaffRoleName
+    from app.core.models.rbac import StaffRole
+    from app.core.publishing import invalidate_caches
+    from app.modules.notifications.hod_resolver import (
+        normalize_e164_phone,
+        sync_staff_contact_to_sms_routing,
+    )
+    from app.modules.rbac.service import invalidate_rbac_cache
+    from app.modules.settings import service as settings_service
+
+    clean_name = payload.name.strip()
+    if not clean_name:
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR,
+            "Full name is required.",
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        )
+    clean_email = str(payload.email).lower().strip() if payload.email else None
+    norm_phone: str | None = None
+    if payload.phone and payload.phone.strip():
+        norm_phone = normalize_e164_phone(payload.phone.strip())
+        if norm_phone is None:
+            raise AppError(
+                ErrorCode.VALIDATION_ERROR,
+                f"Invalid phone number: '{payload.phone.strip()}'. Use 10-digit or E.164 format.",
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            )
+
+    if not clean_email and not norm_phone:
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR,
+            "Provide at least an email address or phone number.",
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        )
+
+    role_name = (payload.staff_role or StaffRoleName.VENUE_COORDINATOR.value).strip().lower()
+    if (
+        role_name in {StaffRoleName.SUPER_ADMIN.value, StaffRoleName.PRINCIPAL.value}
+        and PermissionCode.ROLES_MANAGE.value not in actor_permissions
+    ):
+        raise AppError(
+            ErrorCode.FORBIDDEN,
+            "Only Super Admin can assign Principal or Super Admin roles.",
+            status_code=status.HTTP_403_FORBIDDEN,
+        )
+
+    role_row = (
+        await db.execute(select(StaffRole).where(StaffRole.name == role_name))
+    ).scalar_one_or_none()
+    if role_row is None:
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR,
+            f"Unknown staff role: '{role_name}'.",
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        )
+
+    if clean_email and await repository.get_user_by_email(db, clean_email) is not None:
+        raise AppError(
+            ErrorCode.CONFLICT,
+            f"An account with email '{clean_email}' already exists.",
+            status_code=status.HTTP_409_CONFLICT,
+        )
+    if norm_phone and await repository.get_user_by_phone(db, norm_phone) is not None:
+        raise AppError(
+            ErrorCode.CONFLICT,
+            f"An account with phone '{norm_phone}' already exists.",
+            status_code=status.HTTP_409_CONFLICT,
+        )
+
+    password_hash: str | None = None
+    auth_providers: list[str] = []
+    if payload.password:
+        validate_password_strength(payload.password)
+        password_hash = hash_password(payload.password)
+        auth_providers.append(AuthProvider.PASSWORD.value)
+
+    user = await repository.create_user_with_profile(
+        db,
+        name=clean_name,
+        email=clean_email,
+        phone=norm_phone,
+        role_type=UserRoleType.STAFF.value,
+        auth_providers=auth_providers,
+        password_hash=password_hash,
+        is_verified=True,
+    )
+    await repository.replace_user_primary_role(
+        db, user_id=user.id, role_id=role_row.id, assigned_by=actor.id
+    )
+    if payload.assigned_venue_ids:
+        await repository.replace_user_venue_assignments(
+            db, user_id=user.id, venue_ids=payload.assigned_venue_ids
+        )
+
+    designation = (payload.designation or "").strip() or None
+    dept_code = (payload.department_code or "").strip().upper() or None
+    sms_roles = _normalize_sms_routing_roles(list(payload.sms_routing_roles))
+    if not sms_roles and "sms_routing_roles" not in payload.model_fields_set:
+        sms_roles = _derive_default_sms_roles(
+            staff_role=role_name,
+            designation=designation,
+            department_code=dept_code,
+        )
+
+    profile = await repository.get_or_create_profile(db, user.id)
+    extra = dict(profile.extra or {})
+    if designation:
+        extra["designation"] = designation
+    if dept_code:
+        extra["department_code"] = dept_code
+    extra["sms_routing_roles"] = sms_roles
+    profile.extra = extra
+    await db.flush()
+
+    updated_keys, updated_slugs = await sync_staff_contact_to_sms_routing(
+        db,
+        actor_id=actor.id,
+        user_name=user.name,
+        user_email=user.email,
+        old_phone=None,
+        new_phone=user.phone,
+        old_sms_roles=set(),
+        new_sms_roles=set(sms_roles),
+        old_department_code=None,
+        new_department_code=dept_code,
+    )
+
+    await audit_service.log(
+        db,
+        actor,
+        "admin.staff.create",
+        "user",
+        user.id,
+        after={
+            "name": user.name,
+            "email": user.email,
+            "phone": user.phone,
+            "designation": designation,
+            "department_code": dept_code,
+            "staff_role": role_name,
+            "sms_routing_roles": sms_roles,
+            "synced_settings": updated_keys,
+            "synced_venues": updated_slugs,
+        },
+        ip=ip,
+        request_id=request_id,
+    )
+    await db.commit()
+    await invalidate_rbac_cache(redis)
+    for key in set(updated_keys):
+        await settings_service.invalidate_setting_cache(redis, key)
+    if updated_slugs:
+        await invalidate_caches(
+            redis,
+            exact_keys=["venues:list", *[f"venue:{s}" for s in set(updated_slugs)]],
+            prefixes=["venues:list:"],
+        )
+
+    return (await _build_admin_user_reads(db, [user]))[0]
+
+
+async def update_admin_user(
+    db: AsyncSession,
+    redis: Redis,
+    *,
+    actor: User,
+    actor_permissions: frozenset[str],
+    target_user_id: uuid.UUID,
+    payload: AdminUserUpdateRequest,
+    ip: str | None = None,
+    request_id: str | None = None,
+) -> AdminUserRead:
+    from sqlalchemy import select
+
+    from app.core.enums import PermissionCode, StaffRoleName
+    from app.core.models.rbac import StaffRole, UserRole
+    from app.core.publishing import invalidate_caches
+    from app.modules.notifications.hod_resolver import (
+        normalize_e164_phone,
+        sync_staff_contact_to_sms_routing,
+    )
+    from app.modules.rbac.service import invalidate_rbac_cache
+    from app.modules.settings import service as settings_service
+
+    user = await repository.get_user_by_id(db, target_user_id)
+    if user is None:
+        raise AppError(
+            ErrorCode.NOT_FOUND,
+            "User account not found.",
+            status_code=status.HTTP_404_NOT_FOUND,
+        )
+
+    profile = await repository.get_or_create_profile(db, user.id)
+    extra = dict(profile.extra or {})
+
+    current_role_name = (
+        await db.execute(
+            select(StaffRole.name)
+            .join(UserRole, UserRole.role_id == StaffRole.id)
+            .where(UserRole.user_id == user.id)
+        )
+    ).scalar_one_or_none()
+
+    old_phone = user.phone
+    old_designation = str(extra.get("designation") or "").strip() or None
+    old_dept = str(extra.get("department_code") or "").strip().upper() or None
+    raw_old_sms = extra.get("sms_routing_roles")
+    old_sms_roles = set(
+        _normalize_sms_routing_roles([str(r) for r in raw_old_sms])
+        if isinstance(raw_old_sms, list)
+        else (
+            _derive_default_sms_roles(
+                staff_role=current_role_name,
+                designation=old_designation,
+                department_code=old_dept,
+            )
+            if user.role_type == UserRoleType.STAFF.value
+            else []
+        )
+    )
+
+    before_snapshot = {
+        "name": user.name,
+        "email": user.email,
+        "phone": user.phone,
+        "designation": old_designation,
+        "department_code": old_dept,
+        "staff_role": current_role_name,
+        "sms_routing_roles": sorted(old_sms_roles),
+        "is_verified": user.is_verified,
+        "is_blocked": user.is_blocked,
+    }
+
+    if "name" in payload.model_fields_set and payload.name is not None:
+        clean_name = payload.name.strip()
+        if not clean_name:
+            raise AppError(
+                ErrorCode.VALIDATION_ERROR,
+                "Name cannot be empty.",
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            )
+        user.name = clean_name
+
+    if "email" in payload.model_fields_set:
+        clean_email = str(payload.email).lower().strip() if payload.email else None
+        if clean_email:
+            dup = await repository.get_user_by_email_excluding(
+                db, clean_email, exclude_user_id=user.id
+            )
+            if dup is not None:
+                raise AppError(
+                    ErrorCode.CONFLICT,
+                    f"Another account already uses email '{clean_email}'.",
+                    status_code=status.HTTP_409_CONFLICT,
+                )
+        user.email = clean_email
+
+    if "phone" in payload.model_fields_set:
+        raw_phone = (payload.phone or "").strip()
+        if raw_phone:
+            norm_phone = normalize_e164_phone(raw_phone)
+            if norm_phone is None:
+                raise AppError(
+                    ErrorCode.VALIDATION_ERROR,
+                    f"Invalid phone number: '{raw_phone}'. Use 10-digit or E.164 format.",
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                )
+            dup = await repository.get_user_by_phone_excluding(
+                db, norm_phone, exclude_user_id=user.id
+            )
+            if dup is not None:
+                raise AppError(
+                    ErrorCode.CONFLICT,
+                    f"Another account already uses phone '{norm_phone}'.",
+                    status_code=status.HTTP_409_CONFLICT,
+                )
+            user.phone = norm_phone
+        else:
+            user.phone = None
+
+    new_role_name = current_role_name
+    role_changed = False
+    if "staff_role" in payload.model_fields_set and payload.staff_role is not None:
+        req_role = payload.staff_role.strip().lower()
+        if req_role != current_role_name:
+            if PermissionCode.ROLES_MANAGE.value not in actor_permissions:
+                raise AppError(
+                    ErrorCode.FORBIDDEN,
+                    "Only Super Admin can change staff roles.",
+                    status_code=status.HTTP_403_FORBIDDEN,
+                )
+            role_row = (
+                await db.execute(select(StaffRole).where(StaffRole.name == req_role))
+            ).scalar_one_or_none()
+            if role_row is None:
+                raise AppError(
+                    ErrorCode.VALIDATION_ERROR,
+                    f"Unknown staff role: '{req_role}'.",
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                )
+            await repository.replace_user_primary_role(
+                db, user_id=user.id, role_id=role_row.id, assigned_by=actor.id
+            )
+            new_role_name = req_role
+            role_changed = True
+
+    if "assigned_venue_ids" in payload.model_fields_set and payload.assigned_venue_ids is not None:
+        await repository.replace_user_venue_assignments(
+            db, user_id=user.id, venue_ids=payload.assigned_venue_ids
+        )
+
+    if "is_verified" in payload.model_fields_set and payload.is_verified is not None:
+        user.is_verified = payload.is_verified
+
+    if "is_blocked" in payload.model_fields_set and payload.is_blocked is not None:
+        if payload.is_blocked and user.id == actor.id:
+            raise AppError(
+                ErrorCode.VALIDATION_ERROR,
+                "You cannot block your own active account.",
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            )
+        user.is_blocked = payload.is_blocked
+        if payload.is_blocked:
+            await repository.revoke_all_user_refresh_tokens(db, user.id)
+            await _mark_sessions_revoked(redis, user.id)
+    if "block_reason" in payload.model_fields_set:
+        if payload.block_reason and payload.block_reason.strip():
+            extra["block_reason"] = payload.block_reason.strip()
+        else:
+            extra.pop("block_reason", None)
+
+    new_designation = old_designation
+    if "designation" in payload.model_fields_set:
+        clean_desig = (payload.designation or "").strip()
+        new_designation = clean_desig or None
+        if new_designation:
+            extra["designation"] = new_designation
+        else:
+            extra.pop("designation", None)
+
+    new_dept = old_dept
+    if "department_code" in payload.model_fields_set:
+        clean_dept = (payload.department_code or "").strip().upper()
+        new_dept = clean_dept or None
+        if new_dept:
+            extra["department_code"] = new_dept
+        else:
+            extra.pop("department_code", None)
+
+    if "sms_routing_roles" in payload.model_fields_set and payload.sms_routing_roles is not None:
+        new_sms_roles = _normalize_sms_routing_roles(list(payload.sms_routing_roles))
+    elif role_changed or (
+        "designation" in payload.model_fields_set and "sms_routing_roles" not in extra
+    ):
+        new_sms_roles = sorted(old_sms_roles)
+        if new_role_name == StaffRoleName.PRINCIPAL.value and "principal" not in new_sms_roles:
+            new_sms_roles.append("principal")
+    else:
+        new_sms_roles = sorted(old_sms_roles)
+
+    extra["sms_routing_roles"] = new_sms_roles
+    profile.extra = extra
+    await db.flush()
+
+    updated_keys: list[str] = []
+    updated_slugs: list[str] = []
+    if user.role_type == UserRoleType.STAFF.value:
+        effective_sms_roles = set() if user.is_blocked else set(new_sms_roles)
+        updated_keys, updated_slugs = await sync_staff_contact_to_sms_routing(
+            db,
+            actor_id=actor.id,
+            user_name=user.name,
+            user_email=user.email,
+            old_phone=old_phone,
+            new_phone=user.phone,
+            old_sms_roles=old_sms_roles,
+            new_sms_roles=effective_sms_roles,
+            old_department_code=old_dept,
+            new_department_code=new_dept,
+        )
+
+    await audit_service.log(
+        db,
+        actor,
+        "admin.user.update",
+        "user",
+        user.id,
+        before=before_snapshot,
+        after={
+            "name": user.name,
+            "email": user.email,
+            "phone": user.phone,
+            "designation": new_designation,
+            "department_code": new_dept,
+            "staff_role": new_role_name,
+            "sms_routing_roles": new_sms_roles,
+            "is_verified": user.is_verified,
+            "is_blocked": user.is_blocked,
+            "synced_settings": updated_keys,
+            "synced_venues": updated_slugs,
+        },
+        ip=ip,
+        request_id=request_id,
+    )
+    await db.commit()
+    await invalidate_rbac_cache(redis)
+    for key in set(updated_keys):
+        await settings_service.invalidate_setting_cache(redis, key)
+    if updated_slugs:
+        await invalidate_caches(
+            redis,
+            exact_keys=["venues:list", *[f"venue:{s}" for s in set(updated_slugs)]],
+            prefixes=["venues:list:"],
+        )
+
+    return (await _build_admin_user_reads(db, [user]))[0]
+
 
 
 MAX_ME_MEDIA_BYTES = 10 * 1024 * 1024

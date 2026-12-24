@@ -34,12 +34,12 @@ class AppColors extends ThemeExtension<AppColors> {
     required this.onNavyMuted,
     required this.scrimTop,
     required this.scrimBottom,
-    this.saffron300 = const Color(0xFFFFB067),
-    this.saffron500 = const Color(0xFFE8590C),
-    this.saffron600 = const Color(0xFFC84A0A),
-    this.saffron700 = const Color(0xFFA63A06),
+    this.saffron300 = const Color(0xFFFFB36B),
+    this.saffron500 = const Color(0xFFE06324),
+    this.saffron600 = const Color(0xFFC84E14),
+    this.saffron700 = const Color(0xFFA43D0C),
     this.royal = const Color(0xFF1B3A5C),
-    this.sacredRed = const Color(0xFFA31621),
+    this.sacredRed = const Color(0xFF8E2414),
   });
 
   static const String brandTheme =
@@ -49,27 +49,27 @@ class AppColors extends ThemeExtension<AppColors> {
   static const double pressedOpacity = 0.08;
   static const double disabledOpacity = 0.54;
 
-  static const Color heritageSurfaceLight = Color(0xFFFFF8F0);
+  static const Color heritageSurfaceLight = Color(0xFFFFF8EE);
   static const Color heritageSurfaceDark = Color(0xFF0F2238);
 
   static const LinearGradient gradKesari = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
-    colors: [Color(0xFFFF9A3D), Color(0xFFE8590C), Color(0xFFA63A06)],
+    colors: [Color(0xFFFFB36B), Color(0xFFE86A24), Color(0xFFC84E14)],
     stops: [0, 0.55, 1],
   );
 
   static const LinearGradient gradKesariCTA = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
-    colors: [Color(0xFFC84A0A), Color(0xFFA63A06)],
+    colors: [Color(0xFFC84E14), Color(0xFFB3420D)],
   );
 
   static const LinearGradient gradDawn = LinearGradient(
     begin: Alignment.topCenter,
     end: Alignment.bottomCenter,
-    colors: [Color(0xFFFFE2BF), Color(0xFFFFF1DF), Color(0xFFFFF8F0)],
-    stops: [0, 0.4, 1],
+    colors: [Color(0xFFFFEBD2), Color(0xFFFFF5E8), Color(0xFFFFFBF6)],
+    stops: [0, 0.42, 1],
   );
 
   static const LinearGradient gradDawnDark = LinearGradient(
@@ -130,35 +130,35 @@ class AppColors extends ThemeExtension<AppColors> {
 
   static const AppColors _saffronLight = AppColors(
     brightness: Brightness.light,
-    ink: Color(0xFF1C1411),
-    inkMuted: Color(0xFF5A4B42),
-    navy900: Color(0xFF0F2238),
-    navy700: Color(0xFF1B3A5C),
-    navy950: Color(0xFF0A1827),
-    brass500: Color(0xFFFF9A3D),
-    brassInk: Color(0xFFA63A06),
-    brass100: Color(0xFFFFE9D2),
-    ivory50: Color(0xFFFFF8F0),
-    ivory100: Color(0xFFFDEBD7),
+    ink: Color(0xFF1E242B),
+    inkMuted: Color(0xFF5C524A),
+    navy900: Color(0xFF1B2430),
+    navy700: Color(0xFF2E3C4E),
+    navy950: Color(0xFF101720),
+    brass500: Color(0xFFE88730),
+    brassInk: Color(0xFFA43D0C),
+    brass100: Color(0xFFFFF0DD),
+    ivory50: Color(0xFFFFFBF6),
+    ivory100: Color(0xFFFFF2E2),
     surface: Color(0xFFFFFFFF),
     surfaceRaised: Color(0xFFFFFFFF),
-    line: Color(0xFFEBD3BD),
-    lineStrong: Color(0xFFD9B999),
-    lineOnDark: Color(0xFF2A4260),
-    success: Color(0xFF2F7D5B),
-    successInk: Color(0xFF1E6346),
-    successSoft: Color(0xFFE7F2EC),
-    warning: Color(0xFFC99A06),
-    warningInk: Color(0xFF7A4A06),
-    warningSoft: Color(0xFFFFF4CC),
+    line: Color(0xFFF0DCC6),
+    lineStrong: Color(0xFFDFBE98),
+    lineOnDark: Color(0xFF334155),
+    success: Color(0xFF267B53),
+    successInk: Color(0xFF1A5E3F),
+    successSoft: Color(0xFFE9F5EF),
+    warning: Color(0xFFC98A08),
+    warningInk: Color(0xFF7A4B04),
+    warningSoft: Color(0xFFFFF5D6),
     danger: Color(0xFFC62828),
-    dangerSoft: Color(0xFFFBE9E9),
-    info: Color(0xFF2F5D8A),
-    infoSoft: Color(0xFFE8EFF6),
-    onNavy: Color(0xFFFFF6EA),
+    dangerSoft: Color(0xFFFDECEC),
+    info: Color(0xFF2B5B87),
+    infoSoft: Color(0xFFECF2F8),
+    onNavy: Color(0xFFFFF8F0),
     onNavyMuted: Color(0xFFD5DCE4),
-    scrimTop: Color(0x000F2238),
-    scrimBottom: Color(0xB80F2238),
+    scrimTop: Color(0x001B2430),
+    scrimBottom: Color(0xB81B2430),
   );
 
   static const AppColors _saffronDark = AppColors(

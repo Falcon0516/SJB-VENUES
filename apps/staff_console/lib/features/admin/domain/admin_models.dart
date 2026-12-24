@@ -1741,12 +1741,63 @@ class AdminUserAccount {
     required this.isBlocked,
     this.blockReason,
     this.organisationName,
+    this.designation,
+    this.departmentCode,
     this.staffRole,
+    this.smsRoutingRoles = const [],
     this.assignedVenueIds = const [],
     this.documents = const [],
     this.bookingsCount = 0,
     this.totpEnabled = true,
   });
+
+  factory AdminUserAccount.fromJson(Map<String, dynamic> json) {
+    final rawDocs = (json['documents'] as List?) ?? const [];
+    final rawSmsRoles = (json['sms_routing_roles'] as List?) ?? const [];
+    final rawVenues = (json['assigned_venue_ids'] as List?) ?? const [];
+    final staffRoleRaw = json['staff_role']?.toString();
+    return AdminUserAccount(
+      id: (json['id'] ?? '').toString(),
+      name: (json['name'] as String?) ?? '',
+      email: (json['email'] as String?) ?? '',
+      phone: (json['phone'] as String?) ?? '',
+      roleType: (json['role_type'] as String?) == 'staff'
+          ? UserRoleType.staff
+          : UserRoleType.renter,
+      isVerified: (json['is_verified'] as bool?) ?? false,
+      isBlocked: (json['is_blocked'] as bool?) ?? false,
+      blockReason: json['block_reason']?.toString(),
+      organisationName: json['organisation_name']?.toString(),
+      designation: json['designation']?.toString(),
+      departmentCode: json['department_code']?.toString(),
+      staffRole: staffRoleRaw != null && staffRoleRaw.isNotEmpty
+          ? StaffRoleName.fromWire(staffRoleRaw)
+          : null,
+      smsRoutingRoles: [
+        for (final r in rawSmsRoles)
+          if (r.toString().trim().isNotEmpty) r.toString().trim().toLowerCase(),
+      ],
+      assignedVenueIds: [
+        for (final v in rawVenues) v.toString(),
+      ],
+      documents: [
+        for (final d in rawDocs)
+          if (d is Map)
+            UserDocumentItem(
+              id: (d['id'] ?? '').toString(),
+              kind: DocumentKind.fromWire(
+                (d['kind'] as String?) ?? 'other',
+              ),
+              fileName: (d['file_name'] ?? d['filename'] ?? 'document').toString(),
+              status: DocumentStatus.fromWire(
+                (d['status'] as String?) ?? 'pending',
+              ),
+            ),
+      ],
+      bookingsCount: (json['bookings_count'] as num?)?.toInt() ?? 0,
+      totpEnabled: (json['totp_enabled'] as bool?) ?? false,
+    );
+  }
 
   final String id;
   final String name;
@@ -1757,32 +1808,88 @@ class AdminUserAccount {
   final bool isBlocked;
   final String? blockReason;
   final String? organisationName;
+  final String? designation;
+  final String? departmentCode;
   final StaffRoleName? staffRole;
+  final List<String> smsRoutingRoles; // 'principal' | 'management' | 'hod'
   final List<String> assignedVenueIds;
   final List<UserDocumentItem> documents;
   final int bookingsCount;
   final bool totpEnabled;
 
+  String get effectiveDesignationLabel {
+    final desig = (designation ?? '').trim();
+    if (desig.isNotEmpty) return desig;
+    if (staffRole != null) {
+      return staffRole!.wireValue
+          .replaceAll('_', ' ')
+          .split(' ')
+          .map(
+            (w) => w.isEmpty ? w : '${w[0].toUpperCase()}${w.substring(1)}',
+          )
+          .join(' ');
+    }
+    return roleType == UserRoleType.staff ? 'Faculty / Staff' : 'Renter';
+  }
+
+  String get smsRoutingSummaryText {
+    if (isBlocked) return 'Paused (account blocked)';
+    if (smsRoutingRoles.isEmpty) return 'No automatic venue SMS alerts';
+    final parts = <String>[];
+    if (smsRoutingRoles.contains('principal')) {
+      parts.add(
+        'Principal alerts (Main Auditorium, CSE/ISE Seminar Halls, all venues & payments)',
+      );
+    }
+    if (smsRoutingRoles.contains('management')) {
+      parts.add(
+        'Management alerts (Main Auditorium, all venues & payments)',
+      );
+    }
+    if (smsRoutingRoles.contains('hod')) {
+      final dept = (departmentCode ?? '').trim().toUpperCase();
+      parts.add(
+        dept.isNotEmpty
+            ? '$dept HOD alerts ($dept Seminar Hall bookings only)'
+            : 'Department HOD alerts (assign department code)',
+      );
+    }
+    return parts.join(' · ');
+  }
+
   AdminUserAccount copyWith({
+    String? name,
+    String? email,
+    String? phone,
     bool? isVerified,
     bool? isBlocked,
     String? blockReason,
+    String? organisationName,
+    String? designation,
+    bool clearDesignation = false,
+    String? departmentCode,
+    bool clearDepartmentCode = false,
     StaffRoleName? staffRole,
+    List<String>? smsRoutingRoles,
     List<String>? assignedVenueIds,
     List<UserDocumentItem>? documents,
     bool? totpEnabled,
   }) {
     return AdminUserAccount(
       id: id,
-      name: name,
-      email: email,
-      phone: phone,
+      name: name ?? this.name,
+      email: email ?? this.email,
+      phone: phone ?? this.phone,
       roleType: roleType,
       isVerified: isVerified ?? this.isVerified,
       isBlocked: isBlocked ?? this.isBlocked,
       blockReason: blockReason ?? this.blockReason,
-      organisationName: organisationName,
+      organisationName: organisationName ?? this.organisationName,
+      designation: clearDesignation ? null : (designation ?? this.designation),
+      departmentCode:
+          clearDepartmentCode ? null : (departmentCode ?? this.departmentCode),
       staffRole: staffRole ?? this.staffRole,
+      smsRoutingRoles: smsRoutingRoles ?? this.smsRoutingRoles,
       assignedVenueIds: assignedVenueIds ?? this.assignedVenueIds,
       documents: documents ?? this.documents,
       bookingsCount: bookingsCount,

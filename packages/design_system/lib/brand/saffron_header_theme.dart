@@ -8,60 +8,77 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 /// Single-place theme tokens & gradient builders for the institutional SJBIT
-/// Saffron header band (`--hdr-*`). Tune or revert here in one edit.
+/// Light Saffron header band matching the main college website aesthetic
+/// (clean sunlit ivory-saffron ground, warm saffron title, refined hairlines).
 abstract final class SjbSaffronHeaderTokens {
-  static const Color saffronBurnt = Color(0xFFB83D0E);
-  static const Color saffron = Color(0xFFDF671A);
-  static const Color marigold = Color(0xFFEC942C);
-  static const Color ink = Color(0xFF0B1B3A);
-  static const Color maroon = Color(0xFF3D0909);
-  static const Color cream = Color(0xFFFFF4E0);
+  static const Color saffronBurnt = Color(0xFFFFF6EA); // soft warm saffron left-mid
+  static const Color saffron = Color(0xFFFFF0DC); // luminous light saffron mid
+  static const Color marigold = Color(0xFFFFE6C8); // gentle warm saffron right
+  static const Color brandSaffron = Color(0xFFB84710); // WCAG AA title orange on light saffron
+  static const Color brandSaffronAccent = Color(0xFFE06324); // college website accent orange
+  static const Color brandSaffronSoft = Color(0xFFF5A258); // light saffron hairline accent
+  static const Color ink = Color(0xFF1E242B); // crisp refined charcoal
+  static const Color inkMuted = Color(0xFF4A423A); // warm slate subtitle
+  static const Color maroon = Color(0xFF8E2414); // sacred invocation tone
+  static const Color cream = Color(0xFFFFFFFF); // clean luminous white
 
-  static const Color inkChip = Color(0xEB0B1B3A); // #0B1B3A at 92% opacity
-  static const Color bottomLeftMaroonGlowColor = Color(0x38961414); // 22%
-  static const Color creamGlowColor = Color(0x45FFF4E0); // 27%
-  static const Color topEdgeHairline = Color(0x47FFFFFF); // 28% white
-  static const Color textShadowWhite = Color(0x4DFFFFFF); // 30% white
-  static const Color ringShadowNavy = Color(0x520B1B3A); // 32% #0B1B3A
-  static const Color searchShadowNavy = Color(0x4D0B1B3A); // 30% #0B1B3A
+  static const Color inkChip = Color(0xF5FFFFFF); // translucent crisp white pill
+  static const Color chipBorder = Color(0xFFEED0AE); // warm light-saffron hairline
+  static const Color chipForeground = Color(0xFF1E242B);
+  static const Color chipIconAccent = Color(0xFFC84E14);
+  static const Color bottomLeftMaroonGlowColor = Color(0x1AF28D38); // subtle warm blush
+  static const Color creamGlowColor = Color(0x99FFFFFF); // bright airy center halo
+  static const Color topEdgeHairline = Color(0xFFF2D5B3); // refined warm divider
+  static const Color textShadowWhite = Color(0x99FFFFFF); // crisp light edge
+  static const Color ringShadowNavy = Color(0x248A4514); // soft warm drop shadow
+  static const Color searchShadowNavy = Color(0x1F8A4514); // soft warm pill shadow
+  static const Color sidebarSurface = Color(0xFFFFFAF3); // elegant light saffron sidebar
+  static const Color sidebarActiveFill = Color(0xFFFDE8CF); // soft active nav pill
+  static const Color sidebarBorder = Color(0xFFF0DAC0); // subtle warm seam divider
 
-  /// Base 112-deg linear gradient: deep vermilion-saffron -> saffron -> marigold.
+  /// Base 112-deg linear gradient: sunlit ivory -> soft light saffron -> warm blush.
   static const LinearGradient bandBaseGradient = LinearGradient(
-    begin: Alignment(-1, -0.40),
-    end: Alignment(1, 0.40),
-    colors: <Color>[saffronBurnt, saffron, marigold],
-    stops: <double>[0, 0.38, 1],
+    begin: Alignment(-1, -0.35),
+    end: Alignment(1, 0.35),
+    colors: <Color>[Color(0xFFFFFDF9), saffronBurnt, marigold],
+    stops: <double>[0, 0.45, 1],
   );
 
-  /// Subtle bottom-left maroon depth tint (22% at corner, 0% by 65%).
+  /// Subtle bottom-left warm saffron depth tint.
   static const RadialGradient bottomLeftMaroonRadial = RadialGradient(
     center: Alignment.bottomLeft,
     radius: 0.95,
-    colors: <Color>[bottomLeftMaroonGlowColor, Color(0x00961414)],
+    colors: <Color>[bottomLeftMaroonGlowColor, Color(0x00F28D38)],
     stops: <double>[0, 0.65],
   );
 
-  /// Soft center-right cream halo highlighting the title block & guaranteeing
-  /// >= 4.5:1 WCAG AA contrast across desktop, tablet, and mobile.
+  /// Airy center-right white halo highlighting the college title block.
   static const RadialGradient centerCreamRadial = RadialGradient(
-    center: Alignment(0.16, 0),
+    center: Alignment(0.10, 0),
     radius: 1.15,
-    colors: <Color>[creamGlowColor, Color(0x00FFF4E0)],
+    colors: <Color>[creamGlowColor, Color(0x00FFFFFF)],
     stops: <double>[0, 0.85],
     transform: _BandEllipticalTransform(widthFraction: 0.72),
   );
 
-  /// Bottom 3 px navy -> maroon -> navy institutional accent bar.
+  /// Bottom 3 px refined light-saffron -> signature saffron -> light-saffron accent bar.
   static const LinearGradient bottomInkMaroonGradient = LinearGradient(
-    colors: <Color>[ink, maroon, ink],
+    colors: <Color>[brandSaffronSoft, brandSaffronAccent, brandSaffronSoft],
   );
 
-  /// Pill decoration for header chips (bell, avatar, quick-jump, role, live).
+  /// Crisp light elevated pill decoration for header chips (bell, avatar, quick-jump, role, live).
   static BoxDecoration navyChipDecoration(BorderRadius borderRadius) {
     return BoxDecoration(
       color: inkChip,
       borderRadius: borderRadius,
-      border: Border.all(color: cream.withValues(alpha: 0.24)),
+      border: Border.all(color: chipBorder),
+      boxShadow: const <BoxShadow>[
+        BoxShadow(
+          color: Color(0x148A4514),
+          blurRadius: 8,
+          offset: Offset(0, 2),
+        ),
+      ],
     );
   }
 }
@@ -105,7 +122,10 @@ class SjbSaffronHeaderBand extends StatelessWidget {
         gradient: SjbSaffronHeaderTokens.bandBaseGradient,
         border: showLeftSeamDivider
             ? const Border(
-                left: BorderSide(color: SjbSaffronHeaderTokens.ink, width: 2),
+                left: BorderSide(
+                  color: SjbSaffronHeaderTokens.sidebarBorder,
+                  width: 1,
+                ),
               )
             : null,
       ),
@@ -191,6 +211,7 @@ class SjbHeritageHeaderItem {
 /// 2. Nirmalanandanatha Mahaswamiji
 /// 3. Prakashnath Swamiji (the Swamiji in white)
 /// 4. SJB Institute of Technology seal
+/// 5. SJBIT Silver Jubilee – 25 Years of Excellence (2026)
 const List<SjbHeritageHeaderItem> kSjbHeritageHeaderItems =
     <SjbHeritageHeaderItem>[
   SjbHeritageHeaderItem(
@@ -219,6 +240,14 @@ const List<SjbHeritageHeaderItem> kSjbHeritageHeaderItems =
     assetPath: 'assets/heritage/provisional/college_emblem.webp',
     name: 'SJB Institute of Technology',
     designation: 'Sri Adichunchanagiri Shikshana Trust®',
+    isEmblem: true,
+  ),
+  SjbHeritageHeaderItem(
+    id: 'silver_jubilee_25',
+    assetPath: 'assets/heritage/provisional/silver_jubilee_25.webp',
+    name: 'SJBIT Silver Jubilee – 25 Years of Excellence',
+    designation:
+        '25 Years of Excellence in Education · Silver Jubilee Year 2026',
     isEmblem: true,
   ),
 ];
@@ -510,7 +539,8 @@ class _SjbHeritageLogosRowState extends State<SjbHeritageLogosRow> {
   }
 }
 
-/// Live selectable three-line display serif institutional lockup on Saffron.
+/// Live selectable three-line display serif institutional lockup styled
+/// after the main SJBIT college website on a luminous light saffron header.
 class SjbHeritageTitleLockup extends StatelessWidget {
   const SjbHeritageTitleLockup({
     this.allowMobileTwoLineTitle = false,
@@ -520,6 +550,8 @@ class SjbHeritageTitleLockup extends StatelessWidget {
   static const String line1Text = '|| Jai Sri Gurudev ||';
   static const String line2Text = 'Sri Adichunchanagiri Shikshana Trust ®';
   static const String line3Text = 'SJB INSTITUTE OF TECHNOLOGY';
+  static const String line4Text =
+      'AN AUTONOMOUS INSTITUTE UNDER VISVESVARAYA TECHNOLOGICAL UNIVERSITY';
 
   final bool allowMobileTwoLineTitle;
 
@@ -528,7 +560,7 @@ class SjbHeritageTitleLockup extends StatelessWidget {
     const crispShadows = <Shadow>[
       Shadow(
         color: SjbSaffronHeaderTokens.textShadowWhite,
-        offset: Offset(0, 1),
+        offset: Offset(0, 0.5),
       ),
     ];
 
@@ -547,13 +579,33 @@ class SjbHeritageTitleLockup extends StatelessWidget {
           AppTypography.packagedKannadaSansFontFamily,
         ],
         fontSize: fontSize,
-        height: 1.02,
+        height: 1.04,
         fontWeight: weight,
         fontVariations:
             AppTypography.frauncesVariations(144, weight: variationWeight),
         color: color,
         letterSpacing: letterSpacing,
         shadows: crispShadows,
+      );
+    }
+
+    TextStyle sansStyle({
+      required double fontSize,
+      required Color color,
+      required FontWeight weight,
+      double letterSpacing = 0.6,
+    }) {
+      return TextStyle(
+        fontFamily: AppTypography.packagedSansFontFamily,
+        package: AppTypography.fontPackage,
+        fontFamilyFallback: const <String>[
+          AppTypography.packagedKannadaSansFontFamily,
+        ],
+        fontSize: fontSize,
+        height: 1.05,
+        fontWeight: weight,
+        color: color,
+        letterSpacing: letterSpacing,
       );
     }
 
@@ -572,24 +624,24 @@ class SjbHeritageTitleLockup extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Expanded(
-                  flex: 20,
+                  flex: 16,
                   child: _SjbFluidLineFit(
                     child: Text(
                       line1Text,
                       maxLines: 1,
                       softWrap: false,
                       textAlign: TextAlign.center,
-                      style: serifStyle(
-                        fontSize: 16,
+                      style: sansStyle(
+                        fontSize: 13,
                         color: SjbSaffronHeaderTokens.maroon,
-                        weight: FontWeight.w700,
-                        letterSpacing: 3.4,
+                        weight: FontWeight.w600,
+                        letterSpacing: 2.2,
                       ),
                     ),
                   ),
                 ),
                 Expanded(
-                  flex: 26,
+                  flex: 22,
                   child: _SjbFluidLineFit(
                     child: Text(
                       line2Text,
@@ -597,17 +649,18 @@ class SjbHeritageTitleLockup extends StatelessWidget {
                       softWrap: false,
                       textAlign: TextAlign.center,
                       style: serifStyle(
-                        fontSize: 20,
+                        fontSize: 18,
                         color: SjbSaffronHeaderTokens.ink,
-                        weight: FontWeight.w700,
-                        letterSpacing: 1.5,
+                        weight: FontWeight.w600,
+                        variationWeight: 600,
+                        letterSpacing: 0.9,
                       ),
                     ),
                   ),
                 ),
                 if (splitTitle) ...[
                   Expanded(
-                    flex: 27,
+                    flex: 24,
                     child: _SjbFluidLineFit(
                       child: Text(
                         'SJB INSTITUTE OF',
@@ -616,16 +669,16 @@ class SjbHeritageTitleLockup extends StatelessWidget {
                         textAlign: TextAlign.center,
                         style: serifStyle(
                           fontSize: 28,
-                          color: SjbSaffronHeaderTokens.ink,
+                          color: SjbSaffronHeaderTokens.brandSaffron,
                           weight: FontWeight.w800,
                           variationWeight: 800,
-                          letterSpacing: 1.4,
+                          letterSpacing: 1.2,
                         ),
                       ),
                     ),
                   ),
                   Expanded(
-                    flex: 27,
+                    flex: 24,
                     child: _SjbFluidLineFit(
                       child: Text(
                         'TECHNOLOGY',
@@ -634,17 +687,17 @@ class SjbHeritageTitleLockup extends StatelessWidget {
                         textAlign: TextAlign.center,
                         style: serifStyle(
                           fontSize: 28,
-                          color: SjbSaffronHeaderTokens.ink,
+                          color: SjbSaffronHeaderTokens.brandSaffron,
                           weight: FontWeight.w800,
                           variationWeight: 800,
-                          letterSpacing: 1.8,
+                          letterSpacing: 1.5,
                         ),
                       ),
                     ),
                   ),
                 ] else
                   Expanded(
-                    flex: 54,
+                    flex: 44,
                     child: _SjbFluidLineFit(
                       child: Text(
                         line3Text,
@@ -652,15 +705,32 @@ class SjbHeritageTitleLockup extends StatelessWidget {
                         softWrap: false,
                         textAlign: TextAlign.center,
                         style: serifStyle(
-                          fontSize: 36,
-                          color: SjbSaffronHeaderTokens.ink,
+                          fontSize: 34,
+                          color: SjbSaffronHeaderTokens.brandSaffron,
                           weight: FontWeight.w800,
                           variationWeight: 800,
-                          letterSpacing: 1.6,
+                          letterSpacing: 1.2,
                         ),
                       ),
                     ),
                   ),
+                Expanded(
+                  flex: 14,
+                  child: _SjbFluidLineFit(
+                    child: Text(
+                      line4Text,
+                      maxLines: 1,
+                      softWrap: false,
+                      textAlign: TextAlign.center,
+                      style: sansStyle(
+                        fontSize: 10.5,
+                        color: SjbSaffronHeaderTokens.inkMuted,
+                        weight: FontWeight.w600,
+                        letterSpacing: 0.9,
+                      ),
+                    ),
+                  ),
+                ),
               ],
             );
           },
@@ -710,11 +780,12 @@ class _SjbHeritageLogoButton extends StatelessWidget {
         child: DecoratedBox(
           decoration: const BoxDecoration(
             shape: BoxShape.circle,
+            color: SjbSaffronHeaderTokens.cream,
             boxShadow: <BoxShadow>[
               BoxShadow(
                 color: SjbSaffronHeaderTokens.ringShadowNavy,
-                blurRadius: 16,
-                offset: Offset(0, 6),
+                blurRadius: 10,
+                offset: Offset(0, 3),
               ),
             ],
           ),
@@ -722,8 +793,8 @@ class _SjbHeritageLogoButton extends StatelessWidget {
             type: MaterialType.transparency,
             shape: const CircleBorder(
               side: BorderSide(
-                color: SjbSaffronHeaderTokens.cream,
-                width: 3,
+                color: SjbSaffronHeaderTokens.chipBorder,
+                width: 1.5,
               ),
             ),
             child: InkWell(

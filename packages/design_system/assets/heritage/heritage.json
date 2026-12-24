@@ -6,7 +6,8 @@
     "heritage_1",
     "heritage_2",
     "heritage_3",
-    "college_emblem"
+    "college_emblem",
+    "silver_jubilee_25"
   ],
   "banner": {
     "status": "final",
@@ -106,5 +107,15 @@
     "final_file": "final/college_emblem.svg",
     "position_in_banner": "right column, bottom",
     "semanticLabel": "SJB Institute of Technology emblem"
+  },
+  "silver_jubilee": {
+    "id": "silver_jubilee_25",
+    "file": "provisional/silver_jubilee_25.webp",
+    "final_file": "final/silver_jubilee_25.webp",
+    "position_in_banner": "header row, right of college emblem",
+    "name": "SJBIT Silver Jubilee – 25 Years of Excellence",
+    "designation": "25 Years of Excellence in Education · Silver Jubilee Year 2026",
+    "name_kn": "ಎಸ್.ಜೆ.ಬಿ. ತಾಂತ್ರಿಕ ಮಹಾವಿದ್ಯಾಲಯ ರಜತ ಮಹೋತ್ಸವ – 25 ವರ್ಷಗಳ ಶ್ರೇಷ್ಠತೆ",
+    "semanticLabel": "SJB Institute of Technology 25 Years Silver Jubilee 2026 logo"
   }
 }
