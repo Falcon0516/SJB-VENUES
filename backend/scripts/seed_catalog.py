@@ -110,7 +110,7 @@ def _venues_spec() -> list[dict[str, Any]]:
             "policy_name": "Principal only",
             "status": VenueStatus.ACTIVE.value,
             "buffer_minutes": 45,
-            "min_lead_hours": 48,
+            "min_lead_hours": 360,
             "max_advance_days": 30,
             "max_duration_hours": 14,
             "hours": hours,

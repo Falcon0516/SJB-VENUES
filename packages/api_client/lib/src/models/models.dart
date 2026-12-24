@@ -297,6 +297,7 @@ class VenueDetailDto {
     required this.facilities,
     required this.addons,
     this.needsPrincipalAlways = false,
+    this.minLeadHours,
   });
 
   final VenueSummaryDto summary;
@@ -309,6 +310,7 @@ class VenueDetailDto {
   final List<FacilityDto> facilities;
   final List<AddonDto> addons;
   final bool needsPrincipalAlways;
+  final int? minLeadHours;
 }
 
 @immutable

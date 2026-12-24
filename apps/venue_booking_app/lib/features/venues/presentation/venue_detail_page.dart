@@ -1320,12 +1320,27 @@ class _ExpandedBookingCard extends StatelessWidget {
                   ],
                 ),
                 SizedBox(height: s.md),
-                MonthCalendar(
-                  selectedDate: selection.selectedDate,
-                  onDateSelected: onDateSelected,
-                  availabilityByDay: availMap,
-                  firstDate: DateTime.now(),
-                  lastDate: DateTime.now().add(const Duration(days: 30)),
+                Builder(
+                  builder: (context) {
+                    final now = DateTime.now();
+                    final leadDays = (detail.minLeadHours ?? 0) > 0
+                        ? (detail.minLeadHours! / 24).ceil()
+                        : 0;
+                    final firstDate = DateTime(now.year, now.month, now.day)
+                        .add(Duration(days: leadDays));
+                    final safeSelected =
+                        selection.selectedDate.isBefore(firstDate)
+                            ? firstDate
+                            : selection.selectedDate;
+                    return MonthCalendar(
+                      selectedDate: safeSelected,
+                      onDateSelected: onDateSelected,
+                      availabilityByDay: availMap,
+                      firstDate: firstDate,
+                      lastDate: DateTime(now.year, now.month, now.day)
+                          .add(const Duration(days: 30)),
+                    );
+                  },
                 ),
                 SizedBox(height: s.md),
                 DayTimelineSlotPicker(
@@ -1529,6 +1544,23 @@ class _OverviewTab extends StatelessWidget {
                   ),
                 ],
               ),
+              if (detail.minLeadHours != null && detail.minLeadHours! >= 24) ...[
+                SizedBox(height: s.xs),
+                Row(
+                  children: [
+                    AppIcon(AppIcons.calendarCheck, size: 16, color: c.saffronInk),
+                    SizedBox(width: s.xs),
+                    Expanded(
+                      child: Text(
+                        detail.minLeadHours! % 24 == 0
+                            ? 'Must be booked at least ${detail.minLeadHours! ~/ 24} days prior.'
+                            : 'Must be booked at least ${detail.minLeadHours} hours prior.',
+                        style: t.caption.semibold.withColor(c.saffronInk),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
               if (detail.weekendSurchargePercent > 0) ...[
                 SizedBox(height: s.xs),
                 Row(

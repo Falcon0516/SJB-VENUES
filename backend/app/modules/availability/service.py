@@ -488,9 +488,14 @@ async def validate_booking_slot(
 
     if enforce_lead_and_window:
         if starts_utc < now + timedelta(hours=min_lead_hours):
+            lead_label = (
+                f"{min_lead_hours // 24} days"
+                if min_lead_hours >= 24 and min_lead_hours % 24 == 0
+                else f"{min_lead_hours} hours"
+            )
             raise AppError(
                 ErrorCode.LEAD_TIME_TOO_SHORT,
-                f"Bookings for this venue require at least {min_lead_hours} hours lead time.",
+                f"Bookings for this venue require at least {lead_label} lead time.",
                 details={
                     "min_lead_hours": min_lead_hours,
                     "earliest_bookable_at": (now + timedelta(hours=min_lead_hours)).isoformat(),

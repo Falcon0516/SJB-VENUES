@@ -590,6 +590,7 @@ VenueDetailDto mapVenueDetail(
     addons: addons,
     needsPrincipalAlways:
         tags.contains('principal_always') || tags.contains('needs_principal'),
+    minLeadHours: (json['min_lead_hours'] as num?)?.toInt(),
   );
 }
 
