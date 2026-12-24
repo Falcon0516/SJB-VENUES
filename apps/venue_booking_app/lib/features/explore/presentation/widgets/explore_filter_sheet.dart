@@ -340,7 +340,7 @@ class _FilterControlsBody extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: Text('Hourly rate range', style: t.caption.semibold),
+                child: Text('Half-day rate range (+ GST)', style: t.caption.semibold),
               ),
               Text(
                 '${formatInrFromPaise(safeStartPrice.round())} – ${formatInrFromPaise(safeEndPrice.round())}',

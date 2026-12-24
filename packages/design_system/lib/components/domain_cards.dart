@@ -20,6 +20,7 @@ class VenueCard extends StatefulWidget {
     required this.image,
     required this.capacity,
     required this.hourlyRatePaise,
+    this.halfDayRatePaise,
     this.campusLocation,
     this.rating,
     this.isInstantBook = false,
@@ -33,6 +34,7 @@ class VenueCard extends StatefulWidget {
   final Widget image;
   final int capacity;
   final int hourlyRatePaise;
+  final int? halfDayRatePaise;
   final String? campusLocation;
   final double? rating;
   final bool isInstantBook;
@@ -150,8 +152,10 @@ class _VenueCardState extends State<VenueCard> {
                           ),
                           AppMetaTag(
                             icon: AppIcons.rupee,
-                            label:
-                                'from ${formatInrFromPaise(widget.hourlyRatePaise)}/hr',
+                            label: widget.halfDayRatePaise != null &&
+                                    widget.halfDayRatePaise! > 0
+                                ? 'from ${formatInrFromPaise(widget.halfDayRatePaise!)} / half day + GST'
+                                : 'from ${formatInrFromPaise(widget.hourlyRatePaise)} + GST',
                             tabular: true,
                           ),
                           if (widget.rating != null)

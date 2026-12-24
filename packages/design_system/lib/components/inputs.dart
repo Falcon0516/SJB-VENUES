@@ -362,6 +362,7 @@ class AppCurrencyField extends StatefulWidget {
     this.hintText = '0',
     this.helperText,
     this.errorText,
+    this.suffixText,
     this.onChangedPaise,
     this.enabled = true,
     this.requiredField = false,
@@ -373,6 +374,7 @@ class AppCurrencyField extends StatefulWidget {
   final String hintText;
   final String? helperText;
   final String? errorText;
+  final String? suffixText;
   final ValueChanged<int>? onChangedPaise;
   final bool enabled;
   final bool requiredField;
@@ -452,6 +454,18 @@ class _AppCurrencyFieldState extends State<AppCurrencyField> {
             child: AppIcon(AppIcons.rupee, size: 16, color: c.inkMuted),
           ),
           prefixIconConstraints: const BoxConstraints(minWidth: 36),
+          suffixIcon: widget.suffixText == null
+              ? null
+              : Padding(
+                  padding: EdgeInsets.symmetric(horizontal: context.space.sm),
+                  child: Text(
+                    widget.suffixText!,
+                    style: context.text.caption.semibold
+                        .withColor(c.saffronInk),
+                  ),
+                ),
+          suffixIconConstraints:
+              widget.suffixText == null ? null : const BoxConstraints(),
           errorText: widget.errorText == null ? null : '',
           errorStyle: const TextStyle(height: 0, fontSize: 0),
         ),

@@ -817,10 +817,8 @@ class AdminApiRepository implements AdminRepository {
             for (final c in cards)
               {
                 'id': c.id,
-                'hourly_paise': c.hourlyPaise,
                 'half_day_paise': c.halfDayPaise,
                 'full_day_paise': c.fullDayPaise,
-                'cleaning_fee_paise': c.cleaningFeePaise,
               },
           ],
         },
@@ -2941,17 +2939,17 @@ class _FakeAdminStore {
           hourlyPaise: v.hourlyRatePaise,
           halfDayPaise: v.halfDayRatePaise,
           fullDayPaise: v.fullDayRatePaise,
-          cleaningFeePaise: v.cleaningFeePaise,
+          cleaningFeePaise: 0,
         ),
         AdminRateCardItem(
           id: 'rc-${v.id}-ind',
           venueId: v.id,
           venueName: v.name,
           renterCategory: RenterCategory.externalIndividual,
-          hourlyPaise: (v.hourlyRatePaise * 9) ~/ 10,
-          halfDayPaise: (v.halfDayRatePaise * 9) ~/ 10,
-          fullDayPaise: (v.fullDayRatePaise * 9) ~/ 10,
-          cleaningFeePaise: v.cleaningFeePaise,
+          hourlyPaise: v.hourlyRatePaise,
+          halfDayPaise: v.halfDayRatePaise,
+          fullDayPaise: v.fullDayRatePaise,
+          cleaningFeePaise: 0,
         ),
       ],
     ];
@@ -3711,7 +3709,43 @@ class _FakeAdminStore {
   }
 
   List<AdminRateCardItem> saveRateCards(List<AdminRateCardItem> cards) {
-    return _rateCards = cards;
+    final prevById = {for (final c in _rateCards) c.id: c};
+    final mirroredByVenue = <String, ({int half, int full})>{};
+    for (final c in cards) {
+      final prev = prevById[c.id];
+      if (prev != null &&
+          (prev.halfDayPaise != c.halfDayPaise ||
+              prev.fullDayPaise != c.fullDayPaise)) {
+        mirroredByVenue[c.venueId] = (
+          half: c.halfDayPaise,
+          full: c.fullDayPaise,
+        );
+      }
+    }
+    _rateCards = [
+      for (final c in cards)
+        if (mirroredByVenue.containsKey(c.venueId))
+          c.copyWith(
+            halfDayPaise: mirroredByVenue[c.venueId]!.half,
+            fullDayPaise: mirroredByVenue[c.venueId]!.full,
+            cleaningFeePaise: 0,
+          )
+        else
+          c.copyWith(cleaningFeePaise: 0),
+    ];
+    // Also keep fake venue summaries synced so Venues & Pricing never diverge.
+    _venues = [
+      for (final v in _venues)
+        if (mirroredByVenue.containsKey(v.id))
+          v.copyWith(
+            halfDayRatePaise: mirroredByVenue[v.id]!.half,
+            fullDayRatePaise: mirroredByVenue[v.id]!.full,
+            cleaningFeePaise: 0,
+          )
+        else
+          v,
+    ];
+    return _rateCards;
   }
 
   AdminPricingRuleItem savePricingRule(AdminPricingRuleItem rule) {
@@ -3758,10 +3792,6 @@ class _FakeAdminStore {
     if (renterCategory == RenterCategory.internal) {
       baseRentalPaise = 0;
       rateLabel = 'Internal booking (waived)';
-    } else if (durationHours <= 4) {
-      baseRentalPaise =
-          (card.hourlyPaise * durationHours.ceil()).clamp(0, card.halfDayPaise);
-      rateLabel = 'Hourly rate (${durationHours.ceil()} hrs)';
     } else if (durationHours <= 6) {
       baseRentalPaise = card.halfDayPaise;
       rateLabel = 'Half-day block (up to 6 hrs)';
@@ -3808,18 +3838,7 @@ class _FakeAdminStore {
       );
     }
 
-    final cleaning =
-        renterCategory == RenterCategory.internal ? 0 : card.cleaningFeePaise;
-    if (cleaning > 0) {
-      lines.add(
-        SimulatedPriceLine(
-          label: 'Cleaning charges',
-          amountPaise: cleaning,
-          subtitle: 'SAC 998533',
-        ),
-      );
-    }
-
+    const cleaning = 0;
     final taxableSubtotal =
         baseRentalPaise + weekendSurchargePaise + addonsPaise + cleaning;
     // Exact 18% GST rounded to nearest rupee on total per contract §8

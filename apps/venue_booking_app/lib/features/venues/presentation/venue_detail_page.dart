@@ -1312,7 +1312,9 @@ class _ExpandedBookingCard extends StatelessWidget {
                       child: Text('Estimate & availability', style: t.h2),
                     ),
                     Text(
-                      'from ${formatInrFromPaise(detail.summary.hourlyRatePaise)}/hr',
+                      detail.summary.halfDayRatePaise > 0
+                          ? 'from ${formatInrFromPaise(detail.summary.halfDayRatePaise)} / half day + GST'
+                          : 'from ${formatInrFromPaise(detail.summary.fullDayRatePaise)} / full day + GST',
                       style: t.caption.semibold.tabular.withColor(c.saffronInk),
                     ),
                   ],
@@ -1505,22 +1507,14 @@ class _OverviewTab extends StatelessWidget {
           child: Column(
             children: [
               PriceRow(
-                label: 'Hourly rate',
-                amountPaise: detail.summary.hourlyRatePaise,
-                subtitle: 'Minimum 1 hour',
-              ),
-              PriceRow(
                 label: 'Half-day slot (up to 6 hours)',
                 amountPaise: detail.summary.halfDayRatePaise,
+                badge: '+ GST',
               ),
               PriceRow(
                 label: 'Full-day slot',
                 amountPaise: detail.summary.fullDayRatePaise,
-              ),
-              PriceRow(
-                label: 'Cleaning charges',
-                amountPaise: detail.cleaningFeePaise,
-                subtitle: 'Applied once per booking',
+                badge: '+ GST',
               ),
               SizedBox(height: s.sm),
               Row(

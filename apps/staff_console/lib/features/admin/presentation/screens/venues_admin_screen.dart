@@ -280,7 +280,7 @@ class _VenuesAdminBodyState extends ConsumerState<_VenuesAdminBody> {
         minLeadHours: 24,
         maxAdvanceDays: 30,
         maxDurationHours: 24,
-        cleaningFeePaise: 50000,
+        cleaningFeePaise: 0,
         operatingDays: _defaultOperatingDays(),
         facilityIds: const [],
         media: const [],
@@ -1100,20 +1100,14 @@ class _VenuesAdminBodyState extends ConsumerState<_VenuesAdminBody> {
                         Text('Rate card snapshot', style: context.text.h3),
                         SizedBox(height: s.sm),
                         PriceRow(
-                          label: 'Hourly rate (External Organisation)',
-                          amountPaise: venue.hourlyRatePaise,
-                        ),
-                        PriceRow(
                           label: 'Half-day block (up to 6 hours)',
                           amountPaise: venue.halfDayRatePaise,
+                          badge: '+ GST',
                         ),
                         PriceRow(
                           label: 'Full-day block',
                           amountPaise: venue.fullDayRatePaise,
-                        ),
-                        PriceRow(
-                          label: 'Post-event cleaning charge',
-                          amountPaise: venue.cleaningFeePaise,
+                          badge: '+ GST',
                         ),
                         SizedBox(height: s.md),
                         Divider(color: c.line, height: 1),
@@ -2390,8 +2384,6 @@ class _NewVenuePricingTab extends StatelessWidget {
     final s = context.space;
     final c = context.colors;
     final t = context.text;
-    final indHourly =
-        venue.hourlyRatePaise <= 0 ? 0 : (venue.hourlyRatePaise * 9) ~/ 10;
 
     return LinenCard(
       child: Column(
@@ -2408,16 +2400,9 @@ class _NewVenuePricingTab extends StatelessWidget {
             expandedColumns: 2,
             children: [
               AppCurrencyField(
-                key: ValueKey('new-hr-${venue.id}'),
-                label: 'Hourly rate (External Org)',
-                initialPaise: venue.hourlyRatePaise,
-                enabled: canEdit,
-                onChangedPaise: (p) =>
-                    onChanged(venue.copyWith(hourlyRatePaise: p)),
-              ),
-              AppCurrencyField(
                 key: ValueKey('new-half-${venue.id}'),
-                label: 'Half-day block (up to 5h)',
+                label: 'Half-day block (up to 6h)',
+                suffixText: '+ GST',
                 initialPaise: venue.halfDayRatePaise,
                 enabled: canEdit,
                 onChangedPaise: (p) =>
@@ -2426,18 +2411,11 @@ class _NewVenuePricingTab extends StatelessWidget {
               AppCurrencyField(
                 key: ValueKey('new-full-${venue.id}'),
                 label: 'Full-day block',
+                suffixText: '+ GST',
                 initialPaise: venue.fullDayRatePaise,
                 enabled: canEdit,
                 onChangedPaise: (p) =>
                     onChanged(venue.copyWith(fullDayRatePaise: p)),
-              ),
-              AppCurrencyField(
-                key: ValueKey('new-clean-${venue.id}'),
-                label: 'Post-event cleaning charge',
-                initialPaise: venue.cleaningFeePaise,
-                enabled: canEdit,
-                onChangedPaise: (p) =>
-                    onChanged(venue.copyWith(cleaningFeePaise: p)),
               ),
             ],
           ),
@@ -2445,7 +2423,7 @@ class _NewVenuePricingTab extends StatelessWidget {
           Divider(color: c.line, height: 1),
           SizedBox(height: s.sm),
           Text(
-            'External Individual auto-tier: ${formatInrFromPaise(indHourly)}/hr (adjust anytime in Pricing).',
+            'Same Half-day and Full-day rates apply to both Organisations and Individuals (+ GST).',
             style: t.caption.withColor(c.inkMuted),
           ),
         ],

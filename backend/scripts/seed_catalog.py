@@ -907,7 +907,7 @@ async def seed_venues_and_rates(
                 hours=spec["hours"],
                 tags=spec["tags"],
                 rules_text=spec["rules_text"],
-                cleaning_fee_paise=spec["cleaning_fee_paise"],
+                cleaning_fee_paise=0,
                 sort_order=spec["sort_order"],
             )
             db.add(venue)
@@ -917,17 +917,23 @@ async def seed_venues_and_rates(
                 db.add(VenueFacility(venue_id=venue.id, facility_id=fac_map[f_slug].id))
             for a_slug in spec["addon_slugs"]:
                 db.add(VenueAddon(venue_id=venue.id, addon_id=addon_map[a_slug].id))
+            org_rates = spec["rates"][RenterCategory.EXTERNAL_ORGANISATION.value]
             for cat, rc_spec in spec["rates"].items():
+                eff = (
+                    org_rates
+                    if cat == RenterCategory.EXTERNAL_INDIVIDUAL.value
+                    else rc_spec
+                )
                 db.add(
                     RateCard(
                         venue_id=venue.id,
                         renter_category=cat,
-                        hourly_paise=rc_spec["hourly_paise"],
-                        half_day_paise=rc_spec["half_day_paise"],
-                        full_day_paise=rc_spec["full_day_paise"],
-                        half_day_hours=rc_spec["half_day_hours"],
-                        full_day_hours=rc_spec["full_day_hours"],
-                        weekend_rule=rc_spec.get("weekend_rule"),
+                        hourly_paise=eff["hourly_paise"],
+                        half_day_paise=eff["half_day_paise"],
+                        full_day_paise=eff["full_day_paise"],
+                        half_day_hours=eff["half_day_hours"],
+                        full_day_hours=eff["full_day_hours"],
+                        weekend_rule=eff.get("weekend_rule"),
                         is_active=True,
                     )
                 )

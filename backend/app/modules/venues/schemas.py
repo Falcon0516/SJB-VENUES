@@ -208,6 +208,8 @@ class VenueSummaryRead(BaseModel):
     status: str
     tags: list[str]
     starting_price_paise: int | None = None
+    half_day_price_paise: int | None = None
+    full_day_price_paise: int | None = None
     pricing_mode: str = "hourly"
     rating_avg: float | None = None
     review_count: int = 0

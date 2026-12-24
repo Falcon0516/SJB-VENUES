@@ -67,33 +67,35 @@ class _RateCardsTab extends ConsumerStatefulWidget {
 class _RateCardsTabState extends ConsumerState<_RateCardsTab> {
   List<AdminRateCardItem>? _editedCards;
   RenterCategory _categoryFilter = RenterCategory.externalOrganisation;
+  bool _hasUnsavedChanges = false;
 
   @override
   Widget build(BuildContext context) {
     final asyncCards = ref.watch(adminRateCardsProvider);
     final s = context.space;
+    final c = context.colors;
 
     return StaffAsyncView<List<AdminRateCardItem>>(
       value: asyncCards,
       onRetry: () => ref.invalidate(adminRateCardsProvider),
       data: (cards) {
         final edited = _editedCards;
-        if (edited == null) {
+        if (edited == null || !_hasUnsavedChanges) {
           _editedCards = List<AdminRateCardItem>.from(cards);
         } else {
-          final existingById = {for (final c in edited) c.id: c};
-          final incomingIds = {for (final c in cards) c.id};
+          final existingById = {for (final item in edited) item.id: item};
+          final incomingIds = {for (final item in cards) item.id};
           final hasDiff =
-              cards.any((c) => !existingById.containsKey(c.id)) ||
-              edited.any((c) => !incomingIds.contains(c.id));
+              cards.any((item) => !existingById.containsKey(item.id)) ||
+              edited.any((item) => !incomingIds.contains(item.id));
           if (hasDiff) {
             _editedCards = [
-              for (final c in cards) existingById[c.id] ?? c,
+              for (final item in cards) existingById[item.id] ?? item,
             ];
           }
         }
         final visible = _editedCards!
-            .where((c) => c.renterCategory == _categoryFilter)
+            .where((item) => item.renterCategory == _categoryFilter)
             .toList();
 
         return Column(
@@ -127,14 +129,17 @@ class _RateCardsTabState extends ConsumerState<_RateCardsTab> {
                       if (!context.mounted) return;
                       res.fold(
                         ok: (saved) {
-                          setState(
-                            () => _editedCards =
-                                List<AdminRateCardItem>.from(saved),
-                          );
-                          ref.invalidate(adminRateCardsProvider);
+                          setState(() {
+                            _editedCards = List<AdminRateCardItem>.from(saved);
+                            _hasUnsavedChanges = false;
+                          });
+                          ref
+                            ..invalidate(adminRateCardsProvider)
+                            ..invalidate(adminVenuesProvider);
                           AppToast.show(
                             context,
-                            message: 'Rate cards saved and applied to quotes.',
+                            message:
+                                'Rate cards saved for both Organisations & Individuals (+ GST).',
                             tone: AppToastTone.success,
                           );
                         },
@@ -148,6 +153,11 @@ class _RateCardsTabState extends ConsumerState<_RateCardsTab> {
                   ),
               ],
             ),
+            SizedBox(height: s.xs),
+            Text(
+              'Changing a Half-day or Full-day rate automatically mirrors to both Organisations and Individuals. All amounts are exclusive of GST (+ GST).',
+              style: context.text.caption.withColor(c.inkMuted),
+            ),
             SizedBox(height: s.md),
             for (final card in visible)
               Padding(
@@ -159,42 +169,28 @@ class _RateCardsTabState extends ConsumerState<_RateCardsTab> {
                       Text(card.venueName, style: context.text.h3),
                       SizedBox(height: s.sm),
                       ResponsiveGrid(
-                        expandedColumns: 4,
+                        expandedColumns: 2,
                         children: [
-                          AppCurrencyField(
-                            key: ValueKey('${card.id}-hr'),
-                            label: 'Hourly',
-                            initialPaise: card.hourlyPaise,
-                            enabled: widget.canEdit,
-                            onChangedPaise: (p) => _replaceCard(
-                              card.copyWith(hourlyPaise: p),
-                            ),
-                          ),
                           AppCurrencyField(
                             key: ValueKey('${card.id}-half'),
                             label: 'Half-day (up to 6h)',
+                            suffixText: '+ GST',
                             initialPaise: card.halfDayPaise,
                             enabled: widget.canEdit,
-                            onChangedPaise: (p) => _replaceCard(
-                              card.copyWith(halfDayPaise: p),
+                            onChangedPaise: (p) => _updateVenueDayRates(
+                              card.venueId,
+                              halfDayPaise: p,
                             ),
                           ),
                           AppCurrencyField(
                             key: ValueKey('${card.id}-full'),
                             label: 'Full-day',
+                            suffixText: '+ GST',
                             initialPaise: card.fullDayPaise,
                             enabled: widget.canEdit,
-                            onChangedPaise: (p) => _replaceCard(
-                              card.copyWith(fullDayPaise: p),
-                            ),
-                          ),
-                          AppCurrencyField(
-                            key: ValueKey('${card.id}-clean'),
-                            label: 'Cleaning charge',
-                            initialPaise: card.cleaningFeePaise,
-                            enabled: widget.canEdit,
-                            onChangedPaise: (p) => _replaceCard(
-                              card.copyWith(cleaningFeePaise: p),
+                            onChangedPaise: (p) => _updateVenueDayRates(
+                              card.venueId,
+                              fullDayPaise: p,
                             ),
                           ),
                         ],
@@ -209,13 +205,29 @@ class _RateCardsTabState extends ConsumerState<_RateCardsTab> {
     );
   }
 
-  void _replaceCard(AdminRateCardItem updated) {
+  void _updateVenueDayRates(
+    String venueId, {
+    int? halfDayPaise,
+    int? fullDayPaise,
+  }) {
     final list = _editedCards;
     if (list == null) return;
-    _editedCards = [
-      for (final item in list)
-        if (item.id == updated.id) updated else item,
-    ];
+    _hasUnsavedChanges = true;
+    // Keep Organisations and Individuals strictly synced for the same venue.
+    setState(() {
+      _editedCards = [
+        for (final item in list)
+          if (item.venueId == venueId &&
+              (item.renterCategory == RenterCategory.externalOrganisation ||
+                  item.renterCategory == RenterCategory.externalIndividual))
+            item.copyWith(
+              halfDayPaise: halfDayPaise ?? item.halfDayPaise,
+              fullDayPaise: fullDayPaise ?? item.fullDayPaise,
+            )
+          else
+            item,
+      ];
+    });
   }
 }
 
@@ -489,10 +501,11 @@ class _PriceSimulatorTabState extends ConsumerState<_PriceSimulatorTab> {
                 children: [
                   Expanded(
                     child: AppDropdown<int>(
-                      label: 'Duration',
-                      items: const [2, 4, 6, 8, 12],
-                      value: _hours,
-                      itemLabel: (h) => '$h hours',
+                      label: 'Slot tier',
+                      items: const [6, 10],
+                      value: _hours == 10 ? 10 : 6,
+                      itemLabel: (h) =>
+                          h == 6 ? 'Half-day (up to 6h) + GST' : 'Full-day + GST',
                       onChanged: (v) {
                         if (v != null) {
                           setState(() => _hours = v);
