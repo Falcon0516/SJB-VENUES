@@ -281,7 +281,7 @@ void main() {
               'expires_at': '2026-12-10T12:00:00Z',
               'user': {
                 'id': 'u-staff-1',
-                'name': 'Dr. Puttaraju K.',
+                'name': 'Dr. Mahendra Prashanth',
                 'email': 'principal@sjbit.edu.in',
                 'phone': null,
                 'role_type': 'staff',
@@ -298,7 +298,7 @@ void main() {
             body: {
               'user': {
                 'id': 'u-staff-1',
-                'name': 'Dr. Puttaraju K.',
+                'name': 'Dr. Mahendra Prashanth',
                 'email': 'principal@sjbit.edu.in',
                 'phone': null,
                 'role_type': 'staff',

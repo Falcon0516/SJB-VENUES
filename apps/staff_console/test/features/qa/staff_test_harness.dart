@@ -81,7 +81,7 @@ AuthState administrationAuthState() => principalAuthState();
 
 AuthState principalAuthState() => buildStaffAuthState(
       id: 'usr-staff-principal',
-      name: 'Dr. Puttaraju K.',
+      name: 'Dr. Mahendra Prashanth',
       email: 'principal@sjbit.edu.in',
       roles: const ['principal'],
       permissions: PermissionCode.all
