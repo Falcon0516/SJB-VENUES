@@ -879,6 +879,7 @@ class _ExploreAtriumHeaderDelegate extends SliverPersistentHeaderDelegate {
                       child: AnimatedContainer(
                         duration: context.motionPrefs
                             .effectiveDuration(context.motion.fast),
+                        alignment: Alignment.center,
                         constraints: const BoxConstraints(minHeight: 52),
                         decoration: BoxDecoration(
                           color: c.isDark
@@ -898,6 +899,7 @@ class _ExploreAtriumHeaderDelegate extends SliverPersistentHeaderDelegate {
                             controller: searchController,
                             onChanged: onSearchChanged,
                             onSubmitted: onSearchSubmitted,
+                            textAlignVertical: TextAlignVertical.center,
                             style: t.body.withColor(c.isDark ? c.onNavy : c.ink),
                             cursorColor: c.isDark
                                 ? c.saffron400
@@ -913,8 +915,8 @@ class _ExploreAtriumHeaderDelegate extends SliverPersistentHeaderDelegate {
                               focusedBorder: InputBorder.none,
                               filled: false,
                               isDense: true,
-                              contentPadding: EdgeInsets.symmetric(
-                                vertical: s.sm,
+                              contentPadding: const EdgeInsets.symmetric(
+                                vertical: 14,
                               ),
                               prefixIcon: Padding(
                                 padding: EdgeInsets.only(left: s.md, right: s.xs),
@@ -927,8 +929,11 @@ class _ExploreAtriumHeaderDelegate extends SliverPersistentHeaderDelegate {
                                 ),
                               ),
                               prefixIconConstraints: const BoxConstraints(
-                                minWidth: 38,
-                                minHeight: 38,
+                                minWidth: 42,
+                                minHeight: 36,
+                              ),
+                              suffixIconConstraints: const BoxConstraints(
+                                minHeight: 36,
                               ),
                               suffixIcon: Row(
                                 mainAxisSize: MainAxisSize.min,
@@ -954,10 +959,16 @@ class _ExploreAtriumHeaderDelegate extends SliverPersistentHeaderDelegate {
                                         onTap: onFilterTap,
                                         borderRadius: r.fullBorder,
                                         child: Container(
-                                          padding: EdgeInsets.symmetric(
-                                            horizontal: s.sm,
-                                            vertical: s.xs,
+                                          constraints: const BoxConstraints(
+                                            minWidth: 36,
+                                            minHeight: 36,
                                           ),
+                                          padding: EdgeInsets.symmetric(
+                                            horizontal: activeFilterCount > 0
+                                                ? s.sm
+                                                : s.xs,
+                                          ),
+                                          alignment: Alignment.center,
                                           decoration: BoxDecoration(
                                             color: activeFilterCount > 0
                                                 ? (c.isDark
