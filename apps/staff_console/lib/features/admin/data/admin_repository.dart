@@ -32,6 +32,7 @@ abstract interface class AdminRepository {
     String venueId,
     int version,
   );
+  Future<Result<String, AppFailure>> deleteOrArchiveVenue(String venueId);
   Future<Result<AdminVenueItem, AppFailure>> updateVenueBookingMode({
     required String venueId,
     required BookingMode mode,
@@ -575,6 +576,26 @@ class AdminApiRepository implements AdminRepository {
       return AdminVenueItem.fromJson(
         (updated.data as Map).cast<String, dynamic>(),
       );
+    });
+  }
+
+  @override
+  Future<Result<String, AppFailure>> deleteOrArchiveVenue(
+    String venueId,
+  ) async {
+    if (_useFakeApi) {
+      return Result.ok(_fake.deleteOrArchiveVenue(venueId));
+    }
+    return _guard(() async {
+      final client = _ref.read(dioProvider);
+      final resp = await client.delete<dynamic>('/admin/venues/$venueId');
+      final data = (resp.data as Map?)?.cast<String, dynamic>() ?? const {};
+      final status = (data['status'] as String?)?.toUpperCase();
+      final refs = (data['reference_count'] as num?)?.toInt() ?? 0;
+      if (status == 'ARCHIVED') {
+        return 'This venue has $refs booking(s), so it has been archived and hidden from Venue Hub.';
+      }
+      return 'Venue deleted permanently.';
     });
   }
 
@@ -3599,6 +3620,14 @@ class _FakeAdminStore {
           note: 'Updated operating hours and cleaning fee',
         ),
     ];
+  }
+
+  String deleteOrArchiveVenue(String venueId) {
+    final target = _venues.where((v) => v.id == venueId).firstOrNull;
+    if (target == null) return 'Venue removed.';
+    _venues = _venues.where((v) => v.id != venueId).toList();
+    _rateCards = _rateCards.where((rc) => rc.venueId != venueId).toList();
+    return '${target.name} deleted.';
   }
 
   AdminVenueItem restoreVenueVersion(String venueId, int version) {
