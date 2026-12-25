@@ -154,6 +154,7 @@ class _VenuesAdminBodyState extends ConsumerState<_VenuesAdminBody> {
   bool _isSavingDraft = false;
   bool _hasUnsavedLocalEdits = false;
   bool _showDetailOnCompact = false;
+  String? _deletingVenueId;
 
   @override
   void initState() {
@@ -169,7 +170,20 @@ class _VenuesAdminBodyState extends ConsumerState<_VenuesAdminBody> {
     if (_selectedVenueId != null) {
       final refreshed =
           widget.venues.where((v) => v.id == _selectedVenueId).firstOrNull;
-      if (refreshed != null && refreshed != _publishedSnapshot) {
+      if (refreshed == null) {
+        final wasPreviouslyInList =
+            oldWidget.venues.any((v) => v.id == _selectedVenueId);
+        if (wasPreviouslyInList) {
+          _autosaveDebouncer.cancel();
+          _hasUnsavedLocalEdits = false;
+          _publishedSnapshot = null;
+          _draftVenue = null;
+          _selectedVenueId = null;
+          if (!_isCreatingNew && widget.venues.isNotEmpty) {
+            _selectVenue(widget.venues.first);
+          }
+        }
+      } else if (refreshed != _publishedSnapshot) {
         _publishedSnapshot = refreshed;
         if (!_hasUnsavedLocalEdits && !_isSavingDraft) {
           _draftVenue = refreshed;
@@ -185,6 +199,67 @@ class _VenuesAdminBodyState extends ConsumerState<_VenuesAdminBody> {
     _searchCtrl.dispose();
     _autosaveDebouncer.dispose();
     super.dispose();
+  }
+
+  Future<void> _confirmAndDeleteVenue(AdminVenueItem venue) async {
+    if (_deletingVenueId != null) return;
+    final confirmed = await ConfirmationSheet.show(
+      context,
+      title: 'Delete ${venue.name}?',
+      consequenceText:
+          'If this venue has no bookings, it will be permanently deleted. '
+          'If it has existing bookings, it will be safely archived and hidden '
+          'from Venue Hub while preserving booking and invoice history.',
+      confirmLabel: 'Delete venue',
+      destructive: true,
+    );
+    if (!confirmed || !mounted) return;
+
+    setState(() => _deletingVenueId = venue.id);
+    if (_selectedVenueId == venue.id) {
+      _autosaveDebouncer.cancel();
+    }
+    final res = await ref
+        .read(adminRepositoryProvider)
+        .deleteOrArchiveVenue(venue.id);
+    if (!mounted) return;
+
+    res.fold(
+      ok: (message) {
+        setState(() {
+          _deletingVenueId = null;
+          if (_selectedVenueId == venue.id) {
+            _hasUnsavedLocalEdits = false;
+            _showDetailOnCompact = false;
+            final remaining =
+                widget.venues.where((v) => v.id != venue.id).toList();
+            if (remaining.isNotEmpty) {
+              _selectVenue(remaining.first);
+            } else {
+              _selectedVenueId = null;
+              _publishedSnapshot = null;
+              _draftVenue = null;
+            }
+          }
+        });
+        ref
+          ..invalidate(adminVenuesProvider)
+          ..invalidate(adminRateCardsProvider);
+        AppToast.show(
+          context,
+          message: message,
+          tone: AppToastTone.success,
+        );
+      },
+      err: (f) {
+        setState(() => _deletingVenueId = null);
+        AppToast.show(
+          context,
+          message: f.message,
+          tone: AppToastTone.danger,
+        );
+      },
+    );
   }
 
   void _selectVenue(AdminVenueItem venue) {
@@ -631,6 +706,11 @@ class _VenuesAdminBodyState extends ConsumerState<_VenuesAdminBody> {
                     return _VenueListCard(
                       venue: v,
                       selected: selected,
+                      canDelete: widget.canEdit,
+                      isDeleting: _deletingVenueId == v.id,
+                      onDelete: widget.canEdit
+                          ? () => _confirmAndDeleteVenue(v)
+                          : null,
                       onTap: () => setState(() {
                         _selectVenue(v);
                         _showDetailOnCompact = true;
@@ -884,16 +964,32 @@ class _VenuesAdminBodyState extends ConsumerState<_VenuesAdminBody> {
                 title: venue.name,
                 description:
                     '${venue.locationText} · ${formatPlural(venue.capacity, 'seat')}',
-                primaryAction: StatusPill(
-                  label: venue.bookingMode == BookingMode.instant
-                      ? 'Instant booking'
-                      : 'Request approval',
-                  tone: venue.bookingMode == BookingMode.instant
-                      ? StatusTone.success
-                      : StatusTone.brass,
-                  icon: venue.bookingMode == BookingMode.instant
-                      ? AppIcons.checkCircle
-                      : AppIcons.shieldCheck,
+                primaryAction: Wrap(
+                  spacing: s.sm,
+                  runSpacing: s.xs,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    StatusPill(
+                      label: venue.bookingMode == BookingMode.instant
+                          ? 'Instant booking'
+                          : 'Request approval',
+                      tone: venue.bookingMode == BookingMode.instant
+                          ? StatusTone.success
+                          : StatusTone.brass,
+                      icon: venue.bookingMode == BookingMode.instant
+                          ? AppIcons.checkCircle
+                          : AppIcons.shieldCheck,
+                    ),
+                    if (widget.canEdit)
+                      AppDestructiveButton(
+                        key: ValueKey('delete-venue-btn-${venue.id}'),
+                        label: 'Delete venue',
+                        leadingIcon: AppIcons.trash,
+                        onPressed: _deletingVenueId == venue.id
+                            ? null
+                            : () => _confirmAndDeleteVenue(venue),
+                      ),
+                  ],
                 ),
               ),
               DraftPublishBar(
@@ -1191,11 +1287,17 @@ class _VenueListCard extends StatelessWidget {
     required this.venue,
     required this.selected,
     required this.onTap,
+    this.canDelete = false,
+    this.isDeleting = false,
+    this.onDelete,
   });
 
   final AdminVenueItem venue;
   final bool selected;
   final VoidCallback onTap;
+  final bool canDelete;
+  final bool isDeleting;
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -1254,6 +1356,16 @@ class _VenueListCard extends StatelessWidget {
                 ],
               ),
             ),
+            if (canDelete && onDelete != null) ...[
+              SizedBox(width: s.xxs),
+              AppIconButton(
+                key: ValueKey('delete-venue-row-${venue.id}'),
+                icon: AppIcons.trash,
+                tooltip: 'Delete ${venue.name}',
+                color: c.danger,
+                onPressed: isDeleting ? null : onDelete,
+              ),
+            ],
           ],
         ),
       ),
