@@ -879,7 +879,8 @@ class _ExploreAtriumHeaderDelegate extends SliverPersistentHeaderDelegate {
                       child: AnimatedContainer(
                         duration: context.motionPrefs
                             .effectiveDuration(context.motion.fast),
-                        constraints: const BoxConstraints(minHeight: 52),
+                        height: 52,
+                        alignment: Alignment.center,
                         decoration: BoxDecoration(
                           color: c.isDark
                               ? c.navy950.withValues(alpha: 0.94)
@@ -892,133 +893,167 @@ class _ExploreAtriumHeaderDelegate extends SliverPersistentHeaderDelegate {
                             width: isSearchFocused ? 1.5 : 1,
                           ),
                         ),
-                        child: Focus(
-                          focusNode: searchFocusNode,
-                          child: TextField(
-                            controller: searchController,
-                            onChanged: onSearchChanged,
-                            onSubmitted: onSearchSubmitted,
-                            style: t.body.withColor(c.isDark ? c.onNavy : c.ink),
-                            cursorColor: c.isDark
-                                ? c.saffron400
-                                : SjbSaffronHeaderTokens.brandSaffronAccent,
-                            textInputAction: TextInputAction.search,
-                            decoration: InputDecoration(
-                              hintText: searchHint,
-                              hintStyle: t.body.withColor(
-                                c.isDark ? c.onNavyMuted : c.inkMuted,
-                              ),
-                              border: InputBorder.none,
-                              enabledBorder: InputBorder.none,
-                              focusedBorder: InputBorder.none,
-                              filled: false,
-                              isDense: true,
-                              contentPadding: EdgeInsets.symmetric(
-                                vertical: s.sm,
-                              ),
-                              prefixIcon: Padding(
-                                padding: EdgeInsets.only(left: s.md, right: s.xs),
-                                child: AppIcon(
-                                  AppIcons.search,
-                                  size: 18,
-                                  color: c.isDark
-                                      ? c.saffron400
-                                      : SjbSaffronHeaderTokens.chipIconAccent,
+                        child: Row(
+                          children: [
+                            SizedBox(width: s.md),
+                            AppIcon(
+                              AppIcons.search,
+                              size: 18,
+                              color: c.isDark
+                                  ? c.saffron400
+                                  : SjbSaffronHeaderTokens.chipIconAccent,
+                            ),
+                            SizedBox(width: s.sm),
+                            Expanded(
+                              child: DefaultTextHeightBehavior(
+                                textHeightBehavior: const TextHeightBehavior(
+                                  applyHeightToFirstAscent: false,
+                                  applyHeightToLastDescent: false,
+                                  leadingDistribution:
+                                      TextLeadingDistribution.even,
                                 ),
-                              ),
-                              prefixIconConstraints: const BoxConstraints(
-                                minWidth: 38,
-                                minHeight: 38,
-                              ),
-                              suffixIcon: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  if (searchController.text.isNotEmpty)
-                                    IconButton(
-                                      tooltip: 'Clear search',
-                                      onPressed: onSearchClear,
-                                      icon: AppIcon(
-                                        AppIcons.close,
-                                        size: 16,
-                                        color: c.isDark
-                                            ? c.onNavyMuted
-                                            : c.inkMuted,
-                                      ),
-                                    ),
-                                  Padding(
-                                    padding: EdgeInsets.only(right: s.xs),
-                                    child: Semantics(
-                                      button: true,
-                                      label: 'Filter venues',
-                                      child: InkWell(
-                                        onTap: onFilterTap,
-                                        borderRadius: r.fullBorder,
-                                        child: Container(
-                                          padding: EdgeInsets.symmetric(
-                                            horizontal: s.sm,
-                                            vertical: s.xs,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: activeFilterCount > 0
-                                                ? (c.isDark
-                                                    ? c.saffron400
-                                                    : SjbSaffronHeaderTokens
-                                                        .brandSaffronAccent)
-                                                : (c.isDark
-                                                    ? c.navy700
-                                                    : SjbSaffronHeaderTokens
-                                                        .sidebarActiveFill),
-                                            borderRadius: r.fullBorder,
-                                            border: Border.all(
-                                              color: activeFilterCount > 0
-                                                  ? (c.isDark
-                                                      ? c.saffron400
-                                                      : SjbSaffronHeaderTokens
-                                                          .brandSaffronAccent)
-                                                  : (c.isDark
-                                                      ? c.lineOnDark
-                                                      : SjbSaffronHeaderTokens
-                                                          .chipBorder),
-                                            ),
-                                          ),
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              AppIcon(
-                                                AppIcons.sliders,
-                                                size: 16,
-                                                color: activeFilterCount > 0
-                                                    ? (c.isDark
-                                                        ? c.navy950
-                                                        : c.surface)
-                                                    : (c.isDark
-                                                        ? c.onNavy
-                                                        : SjbSaffronHeaderTokens
-                                                            .brandSaffron),
-                                              ),
-                                              if (activeFilterCount > 0) ...[
-                                                SizedBox(width: s.xxs),
-                                                Text(
-                                                  '$activeFilterCount',
-                                                  style: t
-                                                      .caption.semibold.tabular
-                                                      .withColor(
-                                                    c.isDark
-                                                        ? c.navy950
-                                                        : c.surface,
-                                                  ),
-                                                ),
-                                              ],
-                                            ],
-                                          ),
+                                child: Focus(
+                                  focusNode: searchFocusNode,
+                                  child: TextField(
+                                    controller: searchController,
+                                    onChanged: onSearchChanged,
+                                    onSubmitted: onSearchSubmitted,
+                                    textAlignVertical: TextAlignVertical.center,
+                                    strutStyle: StrutStyle.disabled,
+                                    style: t.body
+                                        .withColor(
+                                          c.isDark ? c.onNavy : c.ink,
+                                        )
+                                        .copyWith(
+                                          height: 1,
+                                          leadingDistribution:
+                                              TextLeadingDistribution.even,
+                                          textBaseline: TextBaseline.alphabetic,
                                         ),
+                                    cursorColor: c.isDark
+                                        ? c.saffron400
+                                        : SjbSaffronHeaderTokens
+                                            .brandSaffronAccent,
+                                    textInputAction: TextInputAction.search,
+                                    decoration: InputDecoration(
+                                      hintText: searchHint,
+                                      hintStyle: t.body
+                                          .withColor(
+                                            c.isDark
+                                                ? c.onNavyMuted
+                                                : c.inkMuted,
+                                          )
+                                          .copyWith(
+                                            height: 1,
+                                            leadingDistribution:
+                                                TextLeadingDistribution.even,
+                                            textBaseline:
+                                                TextBaseline.alphabetic,
+                                          ),
+                                      border: InputBorder.none,
+                                      enabledBorder: InputBorder.none,
+                                      focusedBorder: InputBorder.none,
+                                      errorBorder: InputBorder.none,
+                                      disabledBorder: InputBorder.none,
+                                      filled: false,
+                                      isCollapsed: true,
+                                      constraints: const BoxConstraints(),
+                                      contentPadding: const EdgeInsets.only(
+                                        bottom: 6,
                                       ),
                                     ),
                                   ),
-                                ],
+                                ),
                               ),
                             ),
-                          ),
+                            if (searchController.text.isNotEmpty)
+                              IconButton(
+                                tooltip: 'Clear search',
+                                onPressed: onSearchClear,
+                                icon: AppIcon(
+                                  AppIcons.close,
+                                  size: 16,
+                                  color: c.isDark
+                                      ? c.onNavyMuted
+                                      : c.inkMuted,
+                                ),
+                              ),
+                            SizedBox(width: s.xs),
+                            Padding(
+                              padding: EdgeInsets.only(right: s.xs),
+                              child: Semantics(
+                                button: true,
+                                label: 'Filter venues',
+                                child: InkWell(
+                                  onTap: onFilterTap,
+                                  borderRadius: r.fullBorder,
+                                  child: Container(
+                                    height: 36,
+                                    constraints: const BoxConstraints(
+                                      minWidth: 36,
+                                    ),
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal:
+                                          activeFilterCount > 0 ? s.sm : s.xs,
+                                    ),
+                                    alignment: Alignment.center,
+                                    decoration: BoxDecoration(
+                                      color: activeFilterCount > 0
+                                          ? (c.isDark
+                                              ? c.saffron400
+                                              : SjbSaffronHeaderTokens
+                                                  .brandSaffronAccent)
+                                          : (c.isDark
+                                              ? c.navy700
+                                              : SjbSaffronHeaderTokens
+                                                  .sidebarActiveFill),
+                                      borderRadius: r.fullBorder,
+                                      border: Border.all(
+                                        color: activeFilterCount > 0
+                                            ? (c.isDark
+                                                ? c.saffron400
+                                                : SjbSaffronHeaderTokens
+                                                    .brandSaffronAccent)
+                                            : (c.isDark
+                                                ? c.lineOnDark
+                                                : SjbSaffronHeaderTokens
+                                                    .chipBorder),
+                                      ),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        AppIcon(
+                                          AppIcons.sliders,
+                                          size: 16,
+                                          color: activeFilterCount > 0
+                                              ? (c.isDark
+                                                  ? c.navy950
+                                                  : c.surface)
+                                              : (c.isDark
+                                                  ? c.onNavy
+                                                  : SjbSaffronHeaderTokens
+                                                      .brandSaffron),
+                                        ),
+                                        if (activeFilterCount > 0) ...[
+                                          SizedBox(width: s.xxs),
+                                          Text(
+                                            '$activeFilterCount',
+                                            style: t.caption.semibold.tabular
+                                                .withColor(
+                                              c.isDark
+                                                  ? c.navy950
+                                                  : c.surface,
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
