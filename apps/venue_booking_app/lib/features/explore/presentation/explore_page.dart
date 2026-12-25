@@ -905,43 +905,63 @@ class _ExploreAtriumHeaderDelegate extends SliverPersistentHeaderDelegate {
                             ),
                             SizedBox(width: s.sm),
                             Expanded(
-                              child: Focus(
-                                focusNode: searchFocusNode,
-                                child: TextField(
-                                  controller: searchController,
-                                  onChanged: onSearchChanged,
-                                  onSubmitted: onSearchSubmitted,
-                                  textAlignVertical: TextAlignVertical.center,
-                                  style: t.body.withColor(
-                                    c.isDark ? c.onNavy : c.ink,
-                                  ).copyWith(
-                                    leadingDistribution:
-                                        TextLeadingDistribution.even,
-                                  ),
-                                  cursorColor: c.isDark
-                                      ? c.saffron400
-                                      : SjbSaffronHeaderTokens
-                                          .brandSaffronAccent,
-                                  textInputAction: TextInputAction.search,
-                                  decoration: InputDecoration(
-                                    hintText: searchHint,
-                                    hintStyle: t.body
+                              child: DefaultTextHeightBehavior(
+                                textHeightBehavior: const TextHeightBehavior(
+                                  applyHeightToFirstAscent: false,
+                                  applyHeightToLastDescent: false,
+                                  leadingDistribution:
+                                      TextLeadingDistribution.even,
+                                ),
+                                child: Focus(
+                                  focusNode: searchFocusNode,
+                                  child: TextField(
+                                    controller: searchController,
+                                    onChanged: onSearchChanged,
+                                    onSubmitted: onSearchSubmitted,
+                                    textAlignVertical: TextAlignVertical.center,
+                                    strutStyle: StrutStyle.disabled,
+                                    style: t.body
                                         .withColor(
-                                          c.isDark ? c.onNavyMuted : c.inkMuted,
+                                          c.isDark ? c.onNavy : c.ink,
                                         )
                                         .copyWith(
+                                          height: 1,
                                           leadingDistribution:
                                               TextLeadingDistribution.even,
+                                          textBaseline: TextBaseline.alphabetic,
                                         ),
-                                    border: InputBorder.none,
-                                    enabledBorder: InputBorder.none,
-                                    focusedBorder: InputBorder.none,
-                                    errorBorder: InputBorder.none,
-                                    disabledBorder: InputBorder.none,
-                                    filled: false,
-                                    isCollapsed: true,
-                                    constraints: const BoxConstraints(),
-                                    contentPadding: EdgeInsets.zero,
+                                    cursorColor: c.isDark
+                                        ? c.saffron400
+                                        : SjbSaffronHeaderTokens
+                                            .brandSaffronAccent,
+                                    textInputAction: TextInputAction.search,
+                                    decoration: InputDecoration(
+                                      hintText: searchHint,
+                                      hintStyle: t.body
+                                          .withColor(
+                                            c.isDark
+                                                ? c.onNavyMuted
+                                                : c.inkMuted,
+                                          )
+                                          .copyWith(
+                                            height: 1,
+                                            leadingDistribution:
+                                                TextLeadingDistribution.even,
+                                            textBaseline:
+                                                TextBaseline.alphabetic,
+                                          ),
+                                      border: InputBorder.none,
+                                      enabledBorder: InputBorder.none,
+                                      focusedBorder: InputBorder.none,
+                                      errorBorder: InputBorder.none,
+                                      disabledBorder: InputBorder.none,
+                                      filled: false,
+                                      isCollapsed: true,
+                                      constraints: const BoxConstraints(),
+                                      contentPadding: const EdgeInsets.only(
+                                        bottom: 6,
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),
