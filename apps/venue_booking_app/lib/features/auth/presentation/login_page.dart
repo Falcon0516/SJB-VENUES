@@ -80,7 +80,7 @@ class LoginPage extends ConsumerWidget {
     final env = ref.watch(appEnvProvider);
     final actionState = ref.watch(renterAuthControllerProvider);
     final isExpanded = context.isExpanded;
-    final isShortViewport = MediaQuery.sizeOf(context).height < 720;
+    final isShortViewport = MediaQuery.sizeOf(context).height < 780;
 
     final formContent = Column(
       mainAxisSize: MainAxisSize.min,
@@ -206,7 +206,7 @@ class LoginPage extends ConsumerWidget {
             backgroundColor: c.ivory50,
             body: Column(
               children: [
-                const HeritageBannerArtwork(),
+                const _LoginFullWidthHeader(),
                 Expanded(
                   child: Row(
                     children: [
@@ -224,8 +224,9 @@ class LoginPage extends ConsumerWidget {
                             top: false,
                             child: Center(
                               child: SingleChildScrollView(
-                                padding: EdgeInsets.all(
-                                  isShortViewport ? s.sm : s.xl,
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: isShortViewport ? s.md : s.xl,
+                                  vertical: isShortViewport ? s.sm : s.md,
                                 ),
                                 child: ConstrainedBox(
                                   constraints:
@@ -275,7 +276,7 @@ class LoginPage extends ConsumerWidget {
               children: [
                 const SafeArea(
                   bottom: false,
-                  child: HeritageBannerArtwork(),
+                  child: _LoginCompactHeader(),
                 ),
                 // Compact dark Midnight Navy atrium header
                 SizedBox(
@@ -416,6 +417,203 @@ class _SplitPhotoPanel extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _LoginFullWidthHeader extends StatelessWidget {
+  const _LoginFullWidthHeader();
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final content = HeritageContent.of(context);
+
+    final leftTop = content.slots[0];
+    final leftBottom = content.slots[1];
+    final rightTop = content.slots[2];
+    final rightBottom = content.emblem;
+    final silverJubilee = content.silverJubilee;
+
+    Widget medallion(HeritageSlot slot, {double size = 40}) => HeritageMedallion(
+          image: slot.toImageProvider(),
+          semanticLabel: slot.semanticLabel,
+          size: size,
+          isEmblem: slot.isEmblem,
+          svgAssetPath: slot.isSvg ? slot.resolvedFile : null,
+          package: slot.package,
+          idleRotate: false,
+        );
+
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: dark
+              ? LinearGradient(
+                  colors: <Color>[c.navy900, c.navy700],
+                )
+              : SjbSaffronHeaderTokens.bandBaseGradient,
+          border: Border(
+            bottom: BorderSide(
+              color: dark
+                  ? c.lineOnDark
+                  : SjbSaffronHeaderTokens.brandSaffronAccent,
+              width: dark ? 1 : 2,
+            ),
+          ),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 6),
+          child: Row(
+            children: [
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  medallion(leftTop),
+                  const SizedBox(height: 4),
+                  medallion(leftBottom),
+                ],
+              ),
+              const SizedBox(width: 24),
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '|| Jai Sri Gurudev ||',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontFamily: AppTypography.packagedSansFontFamily,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 1.6,
+                        color:
+                            dark ? c.saffron300 : SjbSaffronHeaderTokens.maroon,
+                        height: 1.15,
+                      ),
+                    ),
+                    const SizedBox(height: 1),
+                    Text(
+                      'Sri Adichunchanagiri Shikshana Trust \u00AE',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontFamily: AppTypography.serifFontFamily,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: dark ? c.onNavy : SjbSaffronHeaderTokens.ink,
+                        height: 1.15,
+                      ),
+                    ),
+                    const SizedBox(height: 1),
+                    Text(
+                      'SJB INSTITUTE OF TECHNOLOGY',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontFamily: AppTypography.serifFontFamily,
+                        fontSize: 22,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.7,
+                        color: dark
+                            ? SjbSaffronHeaderTokens.cream
+                            : SjbSaffronHeaderTokens.brandSaffron,
+                        height: 1.12,
+                      ),
+                    ),
+                    const SizedBox(height: 1),
+                    Text(
+                      'AN AUTONOMOUS INSTITUTE UNDER VTU · Kengeri, Bengaluru – 560 060',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontFamily: AppTypography.packagedSansFontFamily,
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 0.4,
+                        color: dark
+                            ? c.onNavyMuted
+                            : SjbSaffronHeaderTokens.inkMuted,
+                        height: 1.15,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 420),
+                      child: Container(
+                        height: 1,
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: <Color>[
+                              Colors.transparent,
+                              (dark
+                                      ? c.saffron400
+                                      : SjbSaffronHeaderTokens
+                                          .brandSaffronAccent)
+                                  .withValues(alpha: 0.65),
+                              Colors.transparent,
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 24),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      medallion(rightTop),
+                      const SizedBox(height: 4),
+                      medallion(rightBottom),
+                    ],
+                  ),
+                  const SizedBox(width: 10),
+                  medallion(silverJubilee, size: 62),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LoginCompactHeader extends StatelessWidget {
+  const _LoginCompactHeader();
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final s = context.space;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: dark ? c.navy900 : null,
+        gradient: dark ? null : SjbSaffronHeaderTokens.bandBaseGradient,
+        border: Border(
+          bottom: BorderSide(
+            color: dark
+                ? c.lineOnDark
+                : SjbSaffronHeaderTokens.brandSaffronAccent
+                    .withValues(alpha: 0.45),
+          ),
+        ),
+      ),
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: s.md, vertical: 6),
+        child: const Center(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: SjbHeritageLogosRow(logoSize: 38),
+          ),
+        ),
       ),
     );
   }
