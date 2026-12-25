@@ -81,8 +81,35 @@ void main() {
       expect(xs[3], lessThan(xs[4]));
 
       final searchField = find.byType(TextField).first;
+      final searchPill = find
+          .ancestor(
+            of: searchField,
+            matching: find.byType(AnimatedContainer),
+          )
+          .first;
       final logosRect = tester.getRect(logosFinder);
-      final searchRect = tester.getRect(searchField);
+      final searchRect = tester.getRect(searchPill);
+      final searchFieldRect = tester.getRect(searchField);
+      final searchIconRect = tester.getRect(
+        find
+            .descendant(
+              of: searchPill,
+              matching: find.byType(AppIcon),
+            )
+            .first,
+      );
+      final filterContainer = find.descendant(
+        of: find.bySemanticsLabel('Filter venues'),
+        matching: find.byType(Container),
+      );
+      final filterRect = tester.getRect(filterContainer.first);
+
+      // Search pill stays 52px tall with icon, text field, and 36px filter button vertically centered.
+      expect(searchRect.height, closeTo(52.0, 0.5));
+      expect(searchIconRect.center.dy, closeTo(searchRect.center.dy, 0.5));
+      expect(searchFieldRect.center.dy, closeTo(searchRect.center.dy, 0.5));
+      expect(filterRect.height, closeTo(36.0, 0.5));
+      expect(filterRect.center.dy, closeTo(searchRect.center.dy, 0.5));
 
       if (viewport.width <= 640) {
         // Mobile omits the stacked 3-line title lockup so the compact header stays sleek.
