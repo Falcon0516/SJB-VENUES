@@ -132,6 +132,44 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('VENUE:main-auditorium'), findsOneWidget);
     });
+
+    testWidgets(
+        'LoginPage header fits tightly without excess space and full login card is visible without scrolling',
+        (tester) async {
+      for (final viewport in const [
+        Size(1280, 720),
+        Size(1366, 768),
+        Size(1440, 900),
+      ]) {
+        await pumpRouterLogin(
+          tester,
+          initialLocation: '/login',
+          screenSize: viewport,
+        );
+        expect(tester.takeException(), isNull);
+        final headerFinder = find
+            .ancestor(
+              of: find.text('SJB INSTITUTE OF TECHNOLOGY'),
+              matching: find.byType(DecoratedBox),
+            )
+            .first;
+        final headerRect = tester.getRect(headerFinder);
+        expect(headerRect.height, lessThanOrEqualTo(104.0));
+
+        final privacyRect = tester.getRect(find.text('Privacy notice'));
+        expect(privacyRect.bottom, lessThanOrEqualTo(viewport.height));
+      }
+
+      // Mobile compact header keeps all 5 logos in one tight row.
+      await pumpRouterLogin(
+        tester,
+        initialLocation: '/login',
+        screenSize: const Size(390, 844),
+      );
+      expect(tester.takeException(), isNull);
+      final logosRowRect = tester.getRect(find.byType(SjbHeritageLogosRow));
+      expect(logosRowRect.height, lessThanOrEqualTo(56.0));
+    });
   });
 
   group('GoogleOAuthIdentityProvider', () {
